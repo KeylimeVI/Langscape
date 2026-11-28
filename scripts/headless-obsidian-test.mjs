@@ -552,7 +552,7 @@ async function testSyntaxTreeDrag(cdp) {
   log("tree drag highlights and commits sibling ordering, reparenting, and blank-space cancellation");
 }
 
-async function clickExplorerMenuItem(cdp, selector, title) {
+async function clickExplorerMenuItem(cdp, selector, ...titles) {
   await waitFor(() => cdp.eval(`Boolean(document.querySelector(${JSON.stringify(selector)}))`),
     10_000, `the explorer target ${selector}`);
   const clicked = await cdp.eval(`(() => {
@@ -562,13 +562,16 @@ async function clickExplorerMenuItem(cdp, selector, title) {
     target.dispatchEvent(new MouseEvent('contextmenu', {
       bubbles: true, cancelable: true, button: 2, clientX: rect.left + 6, clientY: rect.top + 6,
     }));
-    const items = [...document.querySelectorAll('.menu-item-title')]
-      .filter((item) => item.textContent === ${JSON.stringify(title)});
-    if (items.length !== 1) return false;
-    items[0].closest('.menu-item').click();
+    const steps = ${JSON.stringify(titles)};
+    for (const step of steps) {
+      const items = [...document.querySelectorAll('.menu-item-title')]
+        .filter((item) => item.textContent?.trim() === step);
+      if (items.length === 0) return false;
+      items[items.length - 1].closest('.menu-item').click();
+    }
     return true;
   })()`);
-  await ensure(clicked, `Could not click ${title} in the menu for ${selector}.`);
+  await ensure(clicked, `Could not click ${titles.join(" > ")} in the menu for ${selector}.`);
 }
 
 async function testLexurgyUi(cdp, liveDocs) {
@@ -581,7 +584,7 @@ async function testLexurgyUi(cdp, liveDocs) {
     [".nav-files-container", "Sound Changes.lsc"],
     ['.nav-folder-title[data-path="Fonts"]', "Fonts/Sound Changes.lsc"],
   ]) {
-    await clickExplorerMenuItem(cdp, selector, "New Lexurgy file");
+    await clickExplorerMenuItem(cdp, selector, "Langscape", "New Lexurgy file");
     await waitFor(() => cdp.eval(
       `app.workspace.getActiveFile()?.path === ${JSON.stringify(expectedPath)}`,
     ), 10_000, `the new ${expectedPath} editor`);
@@ -692,7 +695,7 @@ async function testRecipe(cdp) {
     [".nav-files-container", "Recipe.recipe"],
     [`.nav-folder-title[data-path="${input}"]`, recipePath],
   ]) {
-    await clickExplorerMenuItem(cdp, selector, "New recipe");
+    await clickExplorerMenuItem(cdp, selector, "Langscape", "New recipe");
     await waitFor(() => cdp.eval(
       `${view}?.getViewType() === 'langscape-recipe' && ${view}?.file?.path === ${JSON.stringify(expectedPath)}`,
     ), 10_000, `the new ${expectedPath} card`);

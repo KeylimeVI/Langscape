@@ -6,6 +6,7 @@ import { EMPTY_RECIPE, serializeRecipe } from "./recipes/model";
 import { RECIPE_VIEW_TYPE, RecipeView } from "./recipes/view";
 import { NEW_LSC_TEMPLATE } from "./soundchange/template";
 import { SOUNDCHANGE_VIEW_TYPE, SoundChangeView } from "./soundchange/view";
+import { addLangscapeFileMenu } from "./ui/menus";
 
 export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService {
   const lexurgy = new LexurgyService(plugin);
@@ -46,10 +47,10 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
   // Obsidian passes the vault root for a right-click on blank explorer space.
   plugin.registerEvent(workspace.on("file-menu", (menu, file, source) => {
     if (source !== "file-explorer-context-menu" || !(file instanceof TFolder)) return;
-    menu.addItem((item) => item.setTitle("New Lexurgy file").setIcon("languages")
-      .setSection("action-primary").onClick(() => void createSoundChangeFile(file)));
-    menu.addItem((item) => item.setTitle("New recipe").setIcon("book-open")
-      .setSection("action-primary").onClick(() => void createRecipeFile(file)));
+    addLangscapeFileMenu(menu, {
+      onNewLexurgyFile: () => void createSoundChangeFile(file),
+      onNewRecipe: () => void createRecipeFile(file),
+    });
   }));
 
   const probe = window.setTimeout(() => void lexurgy.getEnvironment().catch(() => undefined), 1500);

@@ -7,8 +7,8 @@ import {
 } from "obsidian";
 import { createStarterVault } from "./demo";
 import { installFontClipboard } from "./fonts/clipboard";
-import { isFontFile } from "./fonts/css";
-import { findFontSpans } from "./fonts/spans";
+import { isFontFile, type FontRecord } from "./fonts/css";
+import { findFontSpans, formatFontSpan } from "./fonts/spans";
 import { FontManager } from "./fonts/manager";
 import { FontDomDecorator } from "./fonts/dom";
 import { FontPickerModal } from "./fonts/modal";
@@ -39,6 +39,7 @@ import {
 } from "./trees/editor";
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
+import { addLangscapeNoteMenu } from "./ui/menus";
 
 export default class LangscapePlugin extends Plugin {
   settings: LangscapeSettings = { ...DEFAULT_SETTINGS };
@@ -104,19 +105,11 @@ export default class LangscapePlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor) => {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return;
-        menu.addItem((item) => {
-          item
-            .setTitle("Syntax tree")
-            .setIcon("lucide-network")
-            .setSection("selection.insert.basic")
-            .onClick(() => this.insertSyntaxTree(editor));
-        });
-        menu.addItem((item) => {
-          item
-            .setTitle("Table")
-            .setIcon("table-2")
-            .setSection("selection.insert.basic")
-            .onClick(() => insertTable(editor));
+        addLangscapeNoteMenu(menu, {
+          fonts: this.fontManager.list(),
+          onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
+          onInsertTable: () => insertTable(editor),
+          onInsertFont: (font) => this.insertFontSpanForRecord(editor, font),
         });
       })
     );
@@ -222,18 +215,41 @@ export default class LangscapePlugin extends Plugin {
     }
     const editor = view.editor;
     const selection = editor.getSelection();
+    const hadSelection = selection.trim().length > 0;
     new FontPickerModal(this.app, {
       manager: this.fontManager,
       initialText: selection,
       onChoose: (markup) => {
-        const from = editor.getCursor("from");
-        editor.replaceSelection(markup);
-        const contentOffset = findFontSpans(markup)[0]?.contentStart ?? 0;
-        const offset = editor.posToOffset(from) + contentOffset;
-        editor.setCursor(editor.offsetToPos(offset));
-        editor.focus();
+        this.applyFontSpanMarkup(editor, markup, hadSelection);
       },
     }).open();
+  }
+
+  insertFontSpanForRecord(editor: Editor, font: FontRecord): void {
+    const selection = editor.getSelection();
+    const hadSelection = selection.trim().length > 0;
+    const content = hadSelection ? selection.trim() : "text";
+    const markup = formatFontSpan(font.nickname || font.displayName, content);
+    this.applyFontSpanMarkup(editor, markup, hadSelection);
+  }
+
+  private applyFontSpanMarkup(editor: Editor, markup: string, hadSelection: boolean): void {
+    const from = editor.getCursor("from");
+    editor.replaceSelection(markup);
+    const baseOffset = editor.posToOffset(from);
+    const span = findFontSpans(markup)[0];
+    if (!hadSelection && span) {
+      editor.setSelection(
+        editor.offsetToPos(baseOffset + span.contentStart),
+        editor.offsetToPos(baseOffset + span.contentEnd)
+      );
+    } else if (hadSelection) {
+      editor.setCursor(editor.offsetToPos(baseOffset + markup.length));
+    } else {
+      const contentOffset = span?.contentStart ?? 0;
+      editor.setCursor(editor.offsetToPos(baseOffset + contentOffset));
+    }
+    editor.focus();
   }
 
   insertSyntaxTree(editor?: Editor): void {

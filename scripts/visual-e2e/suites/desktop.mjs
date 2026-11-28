@@ -35,7 +35,7 @@ async function createAndOpenNote(cdp, filePath, content, mode = "source") {
   await openMarkdownNote(cdp, filePath, mode);
 }
 
-async function clickExplorerMenuItem(cdp, selector, title) {
+async function clickExplorerMenuItem(cdp, selector, ...titles) {
   await waitFor(
     () => cdp.eval(`Boolean(document.querySelector(${JSON.stringify(selector)}))`),
     10_000,
@@ -52,13 +52,16 @@ async function clickExplorerMenuItem(cdp, selector, title) {
       clientX: rect.left + 8,
       clientY: rect.top + 8,
     }));
-    const items = [...document.querySelectorAll('.menu-item-title')]
-      .filter((el) => el.textContent?.trim() === ${JSON.stringify(title)});
-    if (items.length !== 1) return false;
-    items[0].closest('.menu-item').click();
+    const steps = ${JSON.stringify(titles)};
+    for (const step of steps) {
+      const items = [...document.querySelectorAll('.menu-item-title')]
+        .filter((el) => el.textContent?.trim() === step);
+      if (items.length === 0) return false;
+      items[items.length - 1].closest('.menu-item').click();
+    }
     return true;
   })()`);
-  assert.equal(clicked, true, `Could not trigger explorer menu item "${title}" on ${selector}`);
+  assert.equal(clicked, true, `Could not trigger explorer menu path ${titles.join(" > ")} on ${selector}`);
 }
 
 export function getDesktopScenarios({ liveDocs = false } = {}) {
@@ -479,8 +482,8 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         const assertions = [];
         const screenshots = [];
 
-        // Create a new .lsc file via native File Explorer context menu.
-        await clickExplorerMenuItem(cdp, ".nav-files-container", "New Lexurgy file");
+        // Create a new .lsc file via native File Explorer Langscape submenu.
+        await clickExplorerMenuItem(cdp, ".nav-files-container", "Langscape", "New Lexurgy file");
         await waitFor(
           () => cdp.eval(`app.workspace.getActiveFile()?.path === 'Sound Changes.lsc'`),
           10_000,
@@ -871,6 +874,106 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           document.body.classList.add('theme-dark');
           return true;
         })()`);
+
+        return { assertions, screenshots };
+      },
+    },
+
+    {
+      id: "d11-langscape-submenus",
+      title: "Langscape right-click submenus in notes (inserts + separator + fonts) and File Explorer",
+      async run({ cdp, recorder }) {
+        const assertions = [];
+        const screenshots = [];
+
+        await createAndOpenNote(cdp, "Submenu Test.md", "\n", "source");
+        await waitFor(
+          () =>
+            cdp.eval(`Boolean(
+              app.workspace.getMostRecentLeaf()?.view?.contentEl?.querySelector('.markdown-source-view .cm-content .cm-line')
+            )`),
+          10_000,
+          "Submenu Test.md editor line"
+        );
+
+        const submenuInfo = await cdp.eval(`(() => {
+          const view = app.workspace.getMostRecentLeaf()?.view;
+          view?.editor?.setCursor({ line: 0, ch: 0 });
+          view?.editor?.focus();
+          const line = view?.contentEl?.querySelector('.markdown-source-view .cm-content .cm-line');
+          if (!line) return null;
+          const rect = line.getBoundingClientRect();
+          line.dispatchEvent(new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: rect.left + 8,
+            clientY: rect.top + Math.max(4, rect.height / 2),
+          }));
+          const topTitles = [...document.querySelectorAll('.menu .menu-item-title')]
+            .map((el) => el.textContent?.trim());
+          const langscapeTitle = [...document.querySelectorAll('.menu .menu-item-title')]
+            .find((el) => el.textContent?.trim() === 'Langscape');
+          if (!langscapeTitle) return { found: false, topTitles };
+          langscapeTitle.closest('.menu-item').click();
+          const menus = [...document.querySelectorAll('.menu')];
+          const submenu = menus[menus.length - 1];
+          const structure = [...submenu.querySelectorAll('.menu-scroll > *')].map((child) => {
+            if (child.classList.contains('menu-separator')) return '---';
+            return [...child.querySelectorAll('.menu-item-title')].map((el) => el.textContent?.trim());
+          });
+          return { found: true, topTitles, menuCount: menus.length, structure };
+        })()`);
+
+        assert.ok(submenuInfo?.found, `Expected Langscape submenu in editor context menu, got ${JSON.stringify(submenuInfo)}`);
+        assert.equal(submenuInfo.topTitles.includes("Syntax tree"), false, "Syntax tree should be inside Langscape submenu");
+        assert.deepEqual(submenuInfo.structure?.[0], ["Syntax tree", "Table"]);
+        assert.equal(submenuInfo.structure?.[1], "---");
+        assert.ok(
+          Array.isArray(submenuInfo.structure?.[2]) &&
+            submenuInfo.structure[2].some((title) => title.includes("Noto Sans Gothic")),
+          `Expected Noto Sans Gothic font below separator, got ${JSON.stringify(submenuInfo.structure)}`
+        );
+        assertions.push("Editor context menu opens Langscape submenu with Syntax tree, Table, separator, and vault fonts");
+
+        await sleep(200);
+        const shotPath = recorder.screenshotPath("d11-langscape-note-submenu.png");
+        await cdp.captureViewport(shotPath);
+        screenshots.push({
+          id: "d11-langscape-note-submenu",
+          filePath: shotPath,
+          caption: "Note right-click Langscape submenu showing Syntax tree and Table above a separator and Noto Sans Gothic below",
+          checkCriteria: [
+            "Editor right-click menu displays a Langscape item with a submenu chevron.",
+            "The Langscape submenu shows Syntax tree and Table in the top group, a separator line, and Noto Sans Gothic in the font group below.",
+          ],
+        });
+
+        // Click Noto Sans Gothic in the submenu and verify it inserts the font span.
+        const clickResult = await cdp.eval(`(() => {
+          const menus = [...document.querySelectorAll('.menu')];
+          const submenu = menus[menus.length - 1];
+          const fontItem = [...submenu.querySelectorAll('.menu-item-title')]
+            .find((el) => el.textContent?.trim().includes('Noto Sans Gothic'));
+          if (!fontItem) return { clicked: false, menuCount: menus.length };
+          fontItem.closest('.menu-item').click();
+          const leaf = app.workspace.getMostRecentLeaf();
+          const editor = leaf?.view?.editor;
+          return {
+            clicked: true,
+            title: fontItem.textContent?.trim(),
+            filePath: leaf?.view?.file?.path,
+            value: editor?.getValue?.(),
+            selection: editor?.getSelection?.(),
+          };
+        })()`);
+        assert.equal(clickResult.clicked, true, `Could not click Noto Sans Gothic: ${JSON.stringify(clickResult)}`);
+        assert.ok(
+          typeof clickResult.value === "string" && clickResult.value.includes("{Noto-Sans-Gothic: text}"),
+          `Expected font span in editor after clicking submenu item, got: ${JSON.stringify(clickResult)}`
+        );
+        assert.equal(clickResult.selection, "text", `Expected placeholder "text" to be selected, got: ${JSON.stringify(clickResult)}`);
+        assertions.push("Clicking a font in the Langscape note submenu inserts its inline font span and selects the placeholder");
 
         return { assertions, screenshots };
       },

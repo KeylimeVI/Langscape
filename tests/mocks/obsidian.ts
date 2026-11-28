@@ -36,7 +36,14 @@ export class Menu {
       },
       setWarning: () => item,
       setIsLabel: () => item,
-      setSection: () => item,
+      setSection: (section: string) => {
+        item.section = section;
+        return item;
+      },
+      setSubmenu: () => {
+        if (!item.submenu) item.submenu = new Menu();
+        return item.submenu;
+      },
       onClick: (handler: () => void) => {
         item.handler = handler;
         return item;
