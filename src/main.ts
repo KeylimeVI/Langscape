@@ -24,7 +24,6 @@ import { LangscapeSettingTab } from "./settings-ui";
 import {
   addTableMenuItems,
   hasTableAtCursor,
-  insertTable,
   mergeTableCells,
   splitTableCell,
 } from "./tables/actions";
@@ -108,7 +107,6 @@ export default class LangscapePlugin extends Plugin {
         addLangscapeNoteMenu(menu, {
           fonts: this.fontManager.list(),
           onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
-          onInsertTable: () => insertTable(editor),
           onInsertFont: (font) => this.insertFontSpanForRecord(editor, font),
         });
       })
@@ -322,18 +320,6 @@ export default class LangscapePlugin extends Plugin {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
         if (checking) return true;
         this.insertSyntaxTree();
-        return true;
-      },
-    });
-
-    this.addCommand({
-      id: "insert-table",
-      name: "Insert table",
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!view || view.getMode() === "preview") return false;
-        if (checking) return true;
-        insertTable(view.editor);
         return true;
       },
     });

@@ -3,7 +3,6 @@ import { Menu, type Editor } from "obsidian";
 import {
   addTableMenuItems,
   hasTableAtCursor,
-  insertTable,
   mergeTableCells,
   splitTableCell,
 } from "../../src/tables/actions";
@@ -136,13 +135,5 @@ describe("table commands", () => {
     const editor = new FakeEditor("no table here");
     const menu = new Menu();
     expect(addTableMenuItems(menu as any, editor as unknown as Editor)).toBe(false);
-  });
-
-  it("inserts a starter table", () => {
-    const editor = new FakeEditor("");
-    editor.setCursor({ line: 0, ch: 0 });
-    insertTable(editor as unknown as Editor);
-    expect(editor.value).toContain("| Column 1 | Column 2 | Column 3 |");
-    expect(editor.value).toContain("| --- | --- | --- |");
   });
 });

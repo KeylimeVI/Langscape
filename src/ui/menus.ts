@@ -56,7 +56,6 @@ export function formatFontMenuTitle(font: FontRecord): string {
 export interface NoteMenuActions {
   fonts: readonly FontRecord[];
   onInsertSyntaxTree: () => void;
-  onInsertTable: () => void;
   onInsertFont: (font: FontRecord) => void;
 }
 
@@ -79,13 +78,6 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       .setIcon("lucide-network")
       .setSection(NOTE_INSERT_SECTION)
       .onClick(() => actions.onInsertSyntaxTree());
-  });
-  menu.addItem((item) => {
-    item
-      .setTitle("Table")
-      .setIcon("table-2")
-      .setSection(NOTE_INSERT_SECTION)
-      .onClick(() => actions.onInsertTable());
   });
 
   for (const font of actions.fonts) {

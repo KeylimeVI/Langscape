@@ -52,13 +52,11 @@ describe("Langscape context submenus", () => {
       "danger",
     ];
     const onInsertSyntaxTree = vi.fn();
-    const onInsertTable = vi.fn();
     const onInsertFont = vi.fn();
 
     addLangscapeNoteMenu(menu, {
       fonts: [gothicFont, plainFont, matchingNicknameFont],
       onInsertSyntaxTree,
-      onInsertTable,
       onInsertFont,
     });
 
@@ -76,7 +74,6 @@ describe("Langscape context submenus", () => {
     const items = (menu as any).items;
     expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
       { title: "Syntax tree", section: NOTE_INSERT_SECTION },
-      { title: "Table", section: NOTE_INSERT_SECTION },
       { title: "Noto Sans Gothic (gothic)", section: NOTE_INSERT_FONTS_SECTION },
       { title: "Tengwar Annatar", section: NOTE_INSERT_FONTS_SECTION },
       { title: "Runes", section: NOTE_INSERT_FONTS_SECTION },
@@ -86,12 +83,9 @@ describe("Langscape context submenus", () => {
     expect(onInsertSyntaxTree).toHaveBeenCalledTimes(1);
 
     items[1].handler();
-    expect(onInsertTable).toHaveBeenCalledTimes(1);
-
-    items[2].handler();
     expect(onInsertFont).toHaveBeenCalledWith(gothicFont);
 
-    items[3].handler();
+    items[2].handler();
     expect(onInsertFont).toHaveBeenCalledWith(plainFont);
   });
 
@@ -101,7 +95,6 @@ describe("Langscape context submenus", () => {
     addLangscapeNoteMenu(menu, {
       fonts: [],
       onInsertSyntaxTree: vi.fn(),
-      onInsertTable: vi.fn(),
       onInsertFont: vi.fn(),
     });
 
@@ -114,7 +107,6 @@ describe("Langscape context submenus", () => {
     const items = (menu as any).items;
     expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
       { title: "Syntax tree", section: NOTE_INSERT_SECTION },
-      { title: "Table", section: NOTE_INSERT_SECTION },
     ]);
   });
 

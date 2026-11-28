@@ -937,7 +937,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         assert.equal(submenuInfo.topTitles.includes("Syntax tree"), false, "Syntax tree should be inside Insert submenu");
 
         const langscapeGroupIndex = submenuInfo.structure.findIndex(
-          (entry) => Array.isArray(entry) && entry[0] === "Syntax tree" && entry[1] === "Table"
+          (entry) => Array.isArray(entry) && entry.length === 1 && entry[0] === "Syntax tree"
         );
         assert.ok(
           langscapeGroupIndex >= 2,
@@ -960,7 +960,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
             ),
           `Expected Noto Sans Gothic font below separator, got ${JSON.stringify(submenuInfo.structure)}`
         );
-        assertions.push("Editor context menu places Syntax tree, Table, and vault fonts in separated sections inside Obsidian's Insert submenu");
+        assertions.push("Editor context menu places Syntax tree and vault fonts in separated sections inside Obsidian's Insert submenu");
 
         await sleep(200);
         const shotPath = recorder.screenshotPath("d11-langscape-note-submenu.png");
@@ -968,10 +968,10 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         screenshots.push({
           id: "d11-langscape-note-submenu",
           filePath: shotPath,
-          caption: "Note right-click Insert submenu showing Syntax tree and Table in their own separated section with Noto Sans Gothic below",
+          caption: "Note right-click Insert submenu showing Syntax tree in its own separated section with Noto Sans Gothic below",
           checkCriteria: [
             "Editor right-click menu displays Obsidian's regular Insert submenu (not a separate Langscape top-level item).",
-            "Inside the Insert submenu, Syntax tree and Table appear in their own section below a separator, with Noto Sans Gothic in a separated font section below.",
+            "Inside the Insert submenu, Syntax tree appears in its own section below a separator, with Noto Sans Gothic in a separated font section below.",
           ],
         });
 

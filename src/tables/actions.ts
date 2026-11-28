@@ -96,20 +96,6 @@ export function splitTableCell(editor: Editor): boolean {
   return true;
 }
 
-export function insertTable(editor: Editor): void {
-  const template = [
-    "| Column 1 | Column 2 | Column 3 |",
-    "| --- | --- | --- |",
-    "|  |  |  |",
-    "|  |  |  |",
-  ].join("\n");
-  const cursor = editor.getCursor();
-  const line = editor.getLine(cursor.line) ?? "";
-  const before = line.trim() ? "\n\n" : "";
-  editor.replaceSelection(`${before}${template}\n`);
-  editor.focus();
-}
-
 export function addTableMenuItems(menu: Menu, editor: Editor): boolean {
   const current = tableAtCursor(editor);
   if (!current) return false;

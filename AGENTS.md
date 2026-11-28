@@ -20,7 +20,7 @@
 ## Context Menus (Note "Insert" Submenu & File Explorer "Langscape" Submenu)
 
 - **Note right-click menu (`editor-menu`)**: All Langscape-specific note inserts MUST go inside Obsidian's regular `"Insert"` submenu (`selection.insert.*`, defined in `src/ui/menus.ts` and registered in `src/main.ts`), in Langscape's own sections separated from Obsidian's built-in inserts:
-  - Place non-font Langscape inserts (e.g., Syntax tree, Table, and any future Langscape inserts) in `NOTE_INSERT_SECTION` (`selection.insert.langscape`).
+  - Place non-font Langscape inserts (e.g., Syntax tree and any future Langscape inserts) in `NOTE_INSERT_SECTION` (`selection.insert.langscape`).
   - Place loaded vault/custom fonts in `NOTE_INSERT_FONTS_SECTION` (`selection.insert.langscape-fonts`), separated below the other Langscape inserts.
   - Register those section names right after Obsidian's existing `selection.insert.*` sections so Obsidian keeps them inside the single native `"Insert"` submenu with separators.
   - Context-sensitive editing actions on existing elements (such as `Merge cells` / `Split cells` inside a Markdown table) are not inserts and stay outside the inserts submenu.
