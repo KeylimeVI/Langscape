@@ -29,11 +29,17 @@ export interface FontSpanSegment {
   name?: string;
 }
 
+export interface FindFontSpansOptions {
+  /** Also match empty spans such as `{tengwar: }` (used during live editing). */
+  includeEmpty?: boolean;
+}
+
 const BRACE_OPEN = "{font:";
 const TRIPLE_OPEN = "'''";
 
 /** Find all well-formed font spans in a single line / text node. */
-export function findFontSpans(text: string): FontSpan[] {
+export function findFontSpans(text: string, options: FindFontSpansOptions = {}): FontSpan[] {
+  const includeEmpty = options.includeEmpty ?? false;
   const spans: FontSpan[] = [];
   let cursor = 0;
   while (cursor < text.length) {
@@ -48,7 +54,7 @@ export function findFontSpans(text: string): FontSpan[] {
       if (!isEscaped(text, brace)) {
         parsed = text.startsWith(BRACE_OPEN, brace)
           ? parseBraceSpan(text, brace)
-          : parseNamedBraceSpan(text, brace);
+          : parseNamedBraceSpan(text, brace, includeEmpty);
       }
     } else {
       next = triple + TRIPLE_OPEN.length;
@@ -65,7 +71,11 @@ export function findFontSpans(text: string): FontSpan[] {
   return spans;
 }
 
-function parseNamedBraceSpan(text: string, open: number): FontSpan | undefined {
+function parseNamedBraceSpan(
+  text: string,
+  open: number,
+  includeEmpty = false
+): FontSpan | undefined {
   const colon = text.indexOf(":", open + 1);
   if (colon < 0) return undefined;
   const close = text.indexOf("}", colon + 1);
@@ -73,9 +83,14 @@ function parseNamedBraceSpan(text: string, open: number): FontSpan | undefined {
   const name = text.slice(open + 1, colon).trim();
   if (!name || /[{}|\r\n"']/.test(name)) return undefined;
   let contentStart = colon + 1;
-  while (contentStart < close && /\s/.test(text[contentStart])) contentStart++;
+  if (includeEmpty) {
+    if (contentStart < close && text[contentStart] === " ") contentStart++;
+  } else {
+    while (contentStart < close && /\s/.test(text[contentStart])) contentStart++;
+  }
   const content = text.slice(contentStart, close);
-  if (!content || /[\r\n]/.test(content)) return undefined;
+  if (/[\r\n]/.test(content)) return undefined;
+  if (!includeEmpty && !content) return undefined;
   return {
     start: open,
     end: close + 1,
@@ -159,14 +174,13 @@ export function parseFontSpanSegments(
 }
 
 /** Build the inline markup inserted by the font picker. */
-export function formatFontSpan(name: string, content: string): string {
+export function formatFontSpan(name: string, content = ""): string {
   const safeName =
     name
       .trim()
       .replace(/\s+/g, "-")
       .replace(/[{}|'":\r\n]/g, "") || "font";
-  const safeContent =
-    content.replace(/[}\r\n]/g, " ").replace(/\s+/g, " ").trim() || "text";
+  const safeContent = content.replace(/[}\r\n]/g, " ").replace(/\s+/g, " ").trim();
   return `{${safeName}: ${safeContent}}`;
 }
 

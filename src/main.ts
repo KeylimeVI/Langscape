@@ -228,7 +228,7 @@ export default class LangscapePlugin extends Plugin {
   insertFontSpanForRecord(editor: Editor, font: FontRecord): void {
     const selection = editor.getSelection();
     const hadSelection = selection.trim().length > 0;
-    const content = hadSelection ? selection.trim() : "text";
+    const content = hadSelection ? selection.trim() : "";
     const markup = formatFontSpan(font.nickname || font.displayName, content);
     this.applyFontSpanMarkup(editor, markup, hadSelection);
   }
@@ -237,12 +237,16 @@ export default class LangscapePlugin extends Plugin {
     const from = editor.getCursor("from");
     editor.replaceSelection(markup);
     const baseOffset = editor.posToOffset(from);
-    const span = findFontSpans(markup)[0];
+    const span = findFontSpans(markup, { includeEmpty: true })[0];
     if (!hadSelection && span) {
-      editor.setSelection(
-        editor.offsetToPos(baseOffset + span.contentStart),
-        editor.offsetToPos(baseOffset + span.contentEnd)
-      );
+      if (span.contentEnd > span.contentStart) {
+        editor.setSelection(
+          editor.offsetToPos(baseOffset + span.contentStart),
+          editor.offsetToPos(baseOffset + span.contentEnd)
+        );
+      } else {
+        editor.setCursor(editor.offsetToPos(baseOffset + span.contentStart));
+      }
     } else if (hadSelection) {
       editor.setCursor(editor.offsetToPos(baseOffset + markup.length));
     } else {

@@ -82,7 +82,7 @@ export class FontPickerModal extends Modal {
       if (font.nickname) {
         meta.createDiv({
           cls: "langscape-font-nickname",
-          text: `{${font.nickname}: text}`,
+          text: `{${font.nickname}: …}`,
         });
       }
       meta.createDiv({
@@ -105,7 +105,7 @@ export class FontPickerModal extends Modal {
   }
 
   private choose(font: FontRecord): void {
-    const content = this.options.initialText?.trim() || "text";
+    const content = this.options.initialText?.trim() ?? "";
     this.options.onChoose(formatFontSpan(font.nickname || font.displayName, content), font);
     this.close();
   }

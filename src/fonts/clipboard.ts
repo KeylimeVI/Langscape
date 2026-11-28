@@ -54,6 +54,8 @@ const SKIP_SELECTOR = [
   ".table-row-drag-handle",
   ".table-col-drag-handle",
   ".langscape-table-covered",
+  ".langscape-font-live-preview",
+  ".langscape-font-empty-placeholder",
   '.langscape-tree-label[data-editing="true"]',
 ].join(",");
 

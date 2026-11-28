@@ -881,12 +881,12 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
 
     {
       id: "d11-langscape-submenus",
-      title: "Langscape right-click submenus in notes (inserts + separator + fonts) and File Explorer",
+      title: "Note Insert submenu sections, empty font insertion, and plaintext editing with live font preview",
       async run({ cdp, recorder }) {
         const assertions = [];
         const screenshots = [];
 
-        await createAndOpenNote(cdp, "Submenu Test.md", "\n", "source");
+        await createAndOpenNote(cdp, "Submenu Test.md", "Word: \n", "source");
         await waitFor(
           () =>
             cdp.eval(`Boolean(
@@ -898,7 +898,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
 
         const submenuInfo = await cdp.eval(`(() => {
           const view = app.workspace.getMostRecentLeaf()?.view;
-          view?.editor?.setCursor({ line: 0, ch: 0 });
+          view?.editor?.setCursor({ line: 0, ch: 6 });
           view?.editor?.focus();
           const line = view?.contentEl?.querySelector('.markdown-source-view .cm-content .cm-line');
           if (!line) return null;
@@ -912,29 +912,55 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           }));
           const topTitles = [...document.querySelectorAll('.menu .menu-item-title')]
             .map((el) => el.textContent?.trim());
-          const langscapeTitle = [...document.querySelectorAll('.menu .menu-item-title')]
-            .find((el) => el.textContent?.trim() === 'Langscape');
-          if (!langscapeTitle) return { found: false, topTitles };
-          langscapeTitle.closest('.menu-item').click();
+          const insertTitles = [...document.querySelectorAll('.menu .menu-item-title')]
+            .filter((el) => el.textContent?.trim() === 'Insert');
+          if (insertTitles.length === 0) return { found: false, topTitles };
+          insertTitles[0].closest('.menu-item').click();
           const menus = [...document.querySelectorAll('.menu')];
           const submenu = menus[menus.length - 1];
           const structure = [...submenu.querySelectorAll('.menu-scroll > *')].map((child) => {
             if (child.classList.contains('menu-separator')) return '---';
             return [...child.querySelectorAll('.menu-item-title')].map((el) => el.textContent?.trim());
           });
-          return { found: true, topTitles, menuCount: menus.length, structure };
+          return {
+            found: true,
+            topTitles,
+            insertCount: insertTitles.length,
+            menuCount: menus.length,
+            structure,
+          };
         })()`);
 
-        assert.ok(submenuInfo?.found, `Expected Langscape submenu in editor context menu, got ${JSON.stringify(submenuInfo)}`);
-        assert.equal(submenuInfo.topTitles.includes("Syntax tree"), false, "Syntax tree should be inside Langscape submenu");
-        assert.deepEqual(submenuInfo.structure?.[0], ["Syntax tree", "Table"]);
-        assert.equal(submenuInfo.structure?.[1], "---");
+        assert.ok(submenuInfo?.found, `Expected Insert submenu in editor context menu, got ${JSON.stringify(submenuInfo)}`);
+        assert.equal(submenuInfo.insertCount, 1, `Expected a single Insert submenu, got ${JSON.stringify(submenuInfo)}`);
+        assert.equal(submenuInfo.topTitles.includes("Langscape"), false, "Note menu should not have a separate Langscape submenu");
+        assert.equal(submenuInfo.topTitles.includes("Syntax tree"), false, "Syntax tree should be inside Insert submenu");
+
+        const langscapeGroupIndex = submenuInfo.structure.findIndex(
+          (entry) => Array.isArray(entry) && entry[0] === "Syntax tree" && entry[1] === "Table"
+        );
         assert.ok(
-          Array.isArray(submenuInfo.structure?.[2]) &&
-            submenuInfo.structure[2].some((title) => title.includes("Noto Sans Gothic")),
+          langscapeGroupIndex >= 2,
+          `Expected Langscape inserts in their own section inside Insert submenu, got ${JSON.stringify(submenuInfo.structure)}`
+        );
+        assert.equal(
+          submenuInfo.structure[langscapeGroupIndex - 1],
+          "---",
+          `Expected separator above Langscape inserts, got ${JSON.stringify(submenuInfo.structure)}`
+        );
+        assert.equal(
+          submenuInfo.structure[langscapeGroupIndex + 1],
+          "---",
+          `Expected separator between Langscape inserts and fonts, got ${JSON.stringify(submenuInfo.structure)}`
+        );
+        assert.ok(
+          Array.isArray(submenuInfo.structure[langscapeGroupIndex + 2]) &&
+            submenuInfo.structure[langscapeGroupIndex + 2].some((title) =>
+              title.includes("Noto Sans Gothic")
+            ),
           `Expected Noto Sans Gothic font below separator, got ${JSON.stringify(submenuInfo.structure)}`
         );
-        assertions.push("Editor context menu opens Langscape submenu with Syntax tree, Table, separator, and vault fonts");
+        assertions.push("Editor context menu places Syntax tree, Table, and vault fonts in separated sections inside Obsidian's Insert submenu");
 
         await sleep(200);
         const shotPath = recorder.screenshotPath("d11-langscape-note-submenu.png");
@@ -942,14 +968,14 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         screenshots.push({
           id: "d11-langscape-note-submenu",
           filePath: shotPath,
-          caption: "Note right-click Langscape submenu showing Syntax tree and Table above a separator and Noto Sans Gothic below",
+          caption: "Note right-click Insert submenu showing Syntax tree and Table in their own separated section with Noto Sans Gothic below",
           checkCriteria: [
-            "Editor right-click menu displays a Langscape item with a submenu chevron.",
-            "The Langscape submenu shows Syntax tree and Table in the top group, a separator line, and Noto Sans Gothic in the font group below.",
+            "Editor right-click menu displays Obsidian's regular Insert submenu (not a separate Langscape top-level item).",
+            "Inside the Insert submenu, Syntax tree and Table appear in their own section below a separator, with Noto Sans Gothic in a separated font section below.",
           ],
         });
 
-        // Click Noto Sans Gothic in the submenu and verify it inserts the font span.
+        // Click Noto Sans Gothic in the Insert submenu and verify it inserts an empty span without "text".
         const clickResult = await cdp.eval(`(() => {
           const menus = [...document.querySelectorAll('.menu')];
           const submenu = menus[menus.length - 1];
@@ -959,21 +985,99 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           fontItem.closest('.menu-item').click();
           const leaf = app.workspace.getMostRecentLeaf();
           const editor = leaf?.view?.editor;
+          const lineEl = leaf?.view?.contentEl?.querySelector('.markdown-source-view .cm-line');
+          const tooltip = document.querySelector('.cm-tooltip.langscape-font-live-preview');
           return {
             clicked: true,
             title: fontItem.textContent?.trim(),
-            filePath: leaf?.view?.file?.path,
             value: editor?.getValue?.(),
             selection: editor?.getSelection?.(),
+            lineText: lineEl?.textContent ?? '',
+            hasTooltip: Boolean(tooltip),
+            tooltipText: tooltip?.textContent ?? '',
           };
         })()`);
         assert.equal(clickResult.clicked, true, `Could not click Noto Sans Gothic: ${JSON.stringify(clickResult)}`);
         assert.ok(
-          typeof clickResult.value === "string" && clickResult.value.includes("{Noto-Sans-Gothic: text}"),
-          `Expected font span in editor after clicking submenu item, got: ${JSON.stringify(clickResult)}`
+          typeof clickResult.value === "string" && clickResult.value.includes("{Noto-Sans-Gothic: }"),
+          `Expected empty font span without default text, got: ${JSON.stringify(clickResult)}`
         );
-        assert.equal(clickResult.selection, "text", `Expected placeholder "text" to be selected, got: ${JSON.stringify(clickResult)}`);
-        assertions.push("Clicking a font in the Langscape note submenu inserts its inline font span and selects the placeholder");
+        assert.equal(clickResult.selection, "", `Expected empty selection inside new font span, got: ${JSON.stringify(clickResult)}`);
+        assert.equal(
+          clickResult.lineText.includes("{Noto-Sans-Gothic:"),
+          false,
+          `{fontname: } syntax should stay hidden while editing, got: ${JSON.stringify(clickResult)}`
+        );
+        assert.equal(clickResult.hasTooltip, true, `Expected live preview tooltip immediately after font insertion: ${JSON.stringify(clickResult)}`);
+        assertions.push("Clicking a font inserts {Noto-Sans-Gothic: } with no default 'text', hides markup, and opens the live preview");
+
+        // Type inside the font span and verify plaintext editing + live font preview.
+        const typedState = await cdp.eval(`(() => {
+          const leaf = app.workspace.getMostRecentLeaf();
+          const editor = leaf?.view?.editor;
+          editor.replaceSelection('𐌰𐍆𐌰');
+          editor.focus();
+          const lineEl = leaf?.view?.contentEl?.querySelector('.markdown-source-view .cm-line');
+          const editingEl = lineEl?.querySelector('.langscape-font-editing');
+          const inlineFontEl = lineEl?.querySelector('.langscape-font');
+          const previewEl = document.querySelector('.cm-tooltip.langscape-font-live-preview .langscape-font-live-preview-text');
+          return {
+            value: editor.getValue(),
+            lineText: lineEl?.textContent ?? '',
+            editingText: editingEl?.textContent ?? '',
+            editingFontFamily: editingEl ? getComputedStyle(editingEl).fontFamily : '',
+            hasInlineFontWhileEditing: Boolean(inlineFontEl),
+            previewText: previewEl?.textContent ?? '',
+            previewFontFamily: previewEl ? getComputedStyle(previewEl).fontFamily : '',
+          };
+        })()`);
+        assert.ok(typedState.value.includes("{Noto-Sans-Gothic: 𐌰𐍆𐌰}"), `Unexpected doc after typing: ${JSON.stringify(typedState)}`);
+        assert.equal(typedState.lineText.includes("{Noto-Sans-Gothic:"), false, "Markup must remain hidden while typing");
+        assert.equal(typedState.editingText, "𐌰𐍆𐌰", `Expected plaintext edit span: ${JSON.stringify(typedState)}`);
+        assert.equal(typedState.hasInlineFontWhileEditing, false, "Edited text should render as plaintext, not in custom font");
+        assert.equal(typedState.previewText, "𐌰𐍆𐌰", `Expected live preview text: ${JSON.stringify(typedState)}`);
+        assert.ok(
+          typedState.previewFontFamily.includes("Noto Sans Gothic"),
+          `Expected live preview to render in Noto Sans Gothic, got: ${JSON.stringify(typedState)}`
+        );
+        assertions.push("While editing a font span, text edits in plaintext with {fontname: } hidden and live custom-font preview below");
+
+        await sleep(250);
+        const editShotPath = recorder.screenshotPath("d11-font-live-edit-preview.png");
+        await cdp.captureViewport(editShotPath);
+        screenshots.push({
+          id: "d11-font-live-edit-preview",
+          filePath: editShotPath,
+          caption: "Editing a font span in plaintext with {fontname: } hidden and live Gothic font preview below",
+          checkCriteria: [
+            "No {Noto-Sans-Gothic: } syntax is visible on the edited line.",
+            "The editable span is highlighted in plaintext, and a live preview popover below renders Noto Sans Gothic glyphs cleanly.",
+          ],
+        });
+
+        // Leave editing by moving the cursor outside the font span.
+        const afterLeave = await cdp.eval(`(() => {
+          const leaf = app.workspace.getMostRecentLeaf();
+          const editor = leaf?.view?.editor;
+          editor.setCursor({ line: 0, ch: 0 });
+          const lineEl = leaf?.view?.contentEl?.querySelector('.markdown-source-view .cm-line');
+          const fontEl = lineEl?.querySelector('.langscape-font');
+          return {
+            lineText: lineEl?.textContent ?? '',
+            hasTooltip: Boolean(document.querySelector('.cm-tooltip.langscape-font-live-preview')),
+            hasEditingClass: Boolean(lineEl?.querySelector('.langscape-font-editing')),
+            renderedText: fontEl?.textContent ?? '',
+            renderedFontFamily: fontEl ? getComputedStyle(fontEl).fontFamily : '',
+          };
+        })()`);
+        assert.equal(afterLeave.hasTooltip, false, `Live preview should close after leaving editing: ${JSON.stringify(afterLeave)}`);
+        assert.equal(afterLeave.hasEditingClass, false, `Editing highlight should clear after leaving: ${JSON.stringify(afterLeave)}`);
+        assert.equal(afterLeave.renderedText, "𐌰𐍆𐌰", `Expected rendered font span after leaving: ${JSON.stringify(afterLeave)}`);
+        assert.ok(
+          afterLeave.renderedFontFamily.includes("Noto Sans Gothic"),
+          `Expected Gothic font rendering after leaving editing: ${JSON.stringify(afterLeave)}`
+        );
+        assertions.push("Leaving the font span hides the live preview and renders only the custom font version");
 
         return { assertions, screenshots };
       },

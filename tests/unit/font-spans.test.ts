@@ -72,8 +72,43 @@ describe("font span syntax", () => {
     ]);
   });
 
-  it("formats the preferred brace span for insertion", () => {
+  it("matches empty brace spans when includeEmpty is enabled", () => {
+    expect(findFontSpans("{tengwar: }", { includeEmpty: true })).toEqual([
+      {
+        start: 0,
+        end: 11,
+        contentStart: 10,
+        contentEnd: 10,
+        name: "tengwar",
+        content: "",
+      },
+    ]);
+    expect(findFontSpans("{tengwar:}", { includeEmpty: true })).toEqual([
+      {
+        start: 0,
+        end: 10,
+        contentStart: 9,
+        contentEnd: 9,
+        name: "tengwar",
+        content: "",
+      },
+    ]);
+    expect(findFontSpans("{tengwar:  }", { includeEmpty: true })).toEqual([
+      {
+        start: 0,
+        end: 12,
+        contentStart: 10,
+        contentEnd: 11,
+        name: "tengwar",
+        content: " ",
+      },
+    ]);
+  });
+
+  it("formats the preferred brace span for insertion without default placeholder text", () => {
     expect(formatFontSpan("Noto Sans", "hello")).toBe("{Noto-Sans: hello}");
+    expect(formatFontSpan("Noto Sans", "")).toBe("{Noto-Sans: }");
+    expect(formatFontSpan("Noto Sans", "   ")).toBe("{Noto-Sans: }");
     expect(formatFontSpan("Bad|Name", "a'b\nc")).toBe("{BadName: a'b c}");
   });
 });

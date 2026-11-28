@@ -4,6 +4,8 @@ import LangscapePlugin from "../../src/main";
 import type { FontRecord } from "../../src/fonts/css";
 import {
   LANGSCAPE_MENU_TITLE,
+  NOTE_INSERT_FONTS_SECTION,
+  NOTE_INSERT_SECTION,
   addLangscapeFileMenu,
   addLangscapeNoteMenu,
   formatFontMenuTitle,
@@ -39,8 +41,16 @@ const matchingNicknameFont: FontRecord = {
 };
 
 describe("Langscape context submenus", () => {
-  it("groups note inserts and fonts below a separator inside a Langscape submenu", () => {
+  it("adds note inserts and fonts to their own sections inside Obsidian's Insert submenu", () => {
     const menu = new Menu();
+    (menu as any).sections = [
+      "selection.insert.basic",
+      "selection.insert.advanced",
+      "insert",
+      "info.copy",
+      "",
+      "danger",
+    ];
     const onInsertSyntaxTree = vi.fn();
     const onInsertTable = vi.fn();
     const onInsertFont = vi.fn();
@@ -52,37 +62,42 @@ describe("Langscape context submenus", () => {
       onInsertFont,
     });
 
-    const topItems = (menu as any).items;
-    expect(topItems).toHaveLength(1);
-    expect(topItems[0].title).toBe(LANGSCAPE_MENU_TITLE);
-    expect(topItems[0].section).toBe("insert");
-    expect(topItems[0].submenu).toBeInstanceOf(Menu);
-
-    const subItems = topItems[0].submenu.items;
-    expect(subItems.map((entry: any) => (entry === "separator" ? "---" : entry.title))).toEqual([
-      "Syntax tree",
-      "Table",
-      "---",
-      "Noto Sans Gothic (gothic)",
-      "Tengwar Annatar",
-      "Runes",
+    expect((menu as any).sections).toEqual([
+      "selection.insert.basic",
+      "selection.insert.advanced",
+      NOTE_INSERT_SECTION,
+      NOTE_INSERT_FONTS_SECTION,
+      "insert",
+      "info.copy",
+      "",
+      "danger",
     ]);
 
-    subItems[0].handler();
+    const items = (menu as any).items;
+    expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
+      { title: "Syntax tree", section: NOTE_INSERT_SECTION },
+      { title: "Table", section: NOTE_INSERT_SECTION },
+      { title: "Noto Sans Gothic (gothic)", section: NOTE_INSERT_FONTS_SECTION },
+      { title: "Tengwar Annatar", section: NOTE_INSERT_FONTS_SECTION },
+      { title: "Runes", section: NOTE_INSERT_FONTS_SECTION },
+    ]);
+
+    items[0].handler();
     expect(onInsertSyntaxTree).toHaveBeenCalledTimes(1);
 
-    subItems[1].handler();
+    items[1].handler();
     expect(onInsertTable).toHaveBeenCalledTimes(1);
 
-    subItems[3].handler();
+    items[2].handler();
     expect(onInsertFont).toHaveBeenCalledWith(gothicFont);
 
-    subItems[4].handler();
+    items[3].handler();
     expect(onInsertFont).toHaveBeenCalledWith(plainFont);
   });
 
-  it("omits the separator in the note submenu when no fonts are loaded", () => {
+  it("omits the font insert section when no fonts are loaded", () => {
     const menu = new Menu();
+    (menu as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
     addLangscapeNoteMenu(menu, {
       fonts: [],
       onInsertSyntaxTree: vi.fn(),
@@ -90,10 +105,16 @@ describe("Langscape context submenus", () => {
       onInsertFont: vi.fn(),
     });
 
-    const subItems = (menu as any).items[0].submenu.items;
-    expect(subItems.map((entry: any) => (entry === "separator" ? "---" : entry.title))).toEqual([
-      "Syntax tree",
-      "Table",
+    expect((menu as any).sections).toEqual([
+      "selection.insert.basic",
+      "selection.insert.advanced",
+      NOTE_INSERT_SECTION,
+      "insert",
+    ]);
+    const items = (menu as any).items;
+    expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
+      { title: "Syntax tree", section: NOTE_INSERT_SECTION },
+      { title: "Table", section: NOTE_INSERT_SECTION },
     ]);
   });
 
@@ -129,12 +150,13 @@ describe("Langscape context submenus", () => {
     expect(onNewRecipe).toHaveBeenCalledTimes(1);
   });
 
-  it("inserts a font span and selects placeholder text when nothing is selected", () => {
+  it("inserts an empty font span without placeholder text and places the cursor inside", () => {
     const plugin = new LangscapePlugin({} as any, { id: "langscape" } as any);
     let value = "Hello ";
-    let from = { line: 0, ch: 6 };
-    let to = { line: 0, ch: 6 };
-    let selectionRange: [{ line: number; ch: number }, { line: number; ch: number }] | null = null;
+    const from = { line: 0, ch: 6 };
+    const to = { line: 0, ch: 6 };
+    const setSelection = vi.fn();
+    const setCursor = vi.fn();
     const focus = vi.fn();
     const editor = {
       getSelection: () => value.slice(from.ch, to.ch),
@@ -144,22 +166,15 @@ describe("Langscape context submenus", () => {
       },
       posToOffset: (pos: { line: number; ch: number }) => pos.ch,
       offsetToPos: (offset: number) => ({ line: 0, ch: offset }),
-      setSelection: (
-        anchor: { line: number; ch: number },
-        head: { line: number; ch: number }
-      ) => {
-        selectionRange = [anchor, head];
-      },
-      setCursor: vi.fn(),
+      setSelection,
+      setCursor,
       focus,
     };
 
     plugin.insertFontSpanForRecord(editor as unknown as Editor, gothicFont);
-    expect(value).toBe("Hello {gothic: text}");
-    expect(selectionRange).toEqual([
-      { line: 0, ch: 15 },
-      { line: 0, ch: 19 },
-    ]);
+    expect(value).toBe("Hello {gothic: }");
+    expect(setSelection).not.toHaveBeenCalled();
+    expect(setCursor).toHaveBeenCalledWith({ line: 0, ch: 15 });
     expect(focus).toHaveBeenCalledTimes(1);
   });
 

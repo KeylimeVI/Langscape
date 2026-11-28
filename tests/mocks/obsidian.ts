@@ -1,6 +1,8 @@
 /* Minimal Obsidian API stand-in for unit tests. */
 import { vi } from "vitest";
 
+export const editorLivePreviewField = undefined;
+
 export class Component {
   load(): void {}
   onload(): void {}
