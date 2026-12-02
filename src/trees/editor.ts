@@ -18,6 +18,7 @@ import {
 } from "./model";
 import { cancelTreeDrag } from "./drag";
 import { renderSyntaxTree, type TreeAlignmentPreference } from "./render";
+import { t } from "../i18n";
 
 /** Force tree widgets to re-render after asynchronous font loading. */
 export const refreshSyntaxTrees = StateEffect.define<null>();
@@ -78,14 +79,15 @@ class SyntaxTreeWidget extends WidgetType {
         ? (() => {
             const app = this.app;
             return async (node: SyntaxTreeNode, count: number) => {
-              const label = node.label.trim() || "this node";
+              const label = node.label.trim() || t("tree.thisNode");
               const descendants = count - 1;
               return confirmAction(app, {
-                title: "Delete subtree?",
-                body: `Delete “${label}” and its ${descendants} descendant${
-                  descendants === 1 ? "" : "s"
-                }?`,
-                confirmText: "Delete",
+                title: t("tree.confirmDeleteTitle"),
+                body:
+                  descendants === 1
+                    ? t("tree.confirmDeleteBodyOne", { label })
+                    : t("tree.confirmDeleteBodyMany", { label, count: descendants }),
+                confirmText: t("common.delete"),
                 warning: true,
               });
             };

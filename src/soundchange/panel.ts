@@ -3,8 +3,9 @@ import type { LexurgyEnvironment } from "../lexurgy/locator";
 import { LexurgyError, type LexurgyApplyResult } from "../lexurgy/server";
 import { cleanLexurgyMessage } from "../lexurgy/protocol";
 import { openJavaDownload } from "../lexurgy/java";
-import { LEXURGY_RELEASES_URL, LEXURGY_SETUP_HINT } from "../lexurgy/setup";
+import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "../lexurgy/setup";
 import type { LexurgyOutline } from "./outline";
+import { t } from "../i18n";
 
 export interface TestPanelOptions {
   getSource: () => string;
@@ -52,35 +53,35 @@ export class SoundChangeTestPanel {
 
     const header = this.root.createDiv({ cls: "langscape-test-header" });
     const title = header.createDiv({ cls: "langscape-test-title" });
-    title.createSpan({ text: "Test bench" });
+    title.createSpan({ text: t("soundchange.testBench") });
     this.compileEl = title.createSpan({
       cls: "langscape-validation-status is-unknown",
-      text: "Not checked",
+      text: t("soundchange.notChecked"),
     });
     this.statusEl = title.createSpan({ cls: "langscape-lexurgy-status is-unknown", text: "Lexurgy" });
     const actions = header.createDiv({ cls: "langscape-test-header-actions" });
     this.runButton = actions.createEl("button", {
       cls: "mod-cta langscape-run-button",
-      attr: { "aria-label": "Apply sound changes to the test words" },
+      attr: { "aria-label": t("soundchange.runAria") },
     });
     setIcon(this.runButton, "play");
-    this.runButton.createSpan({ text: "Run" });
+    this.runButton.createSpan({ text: t("soundchange.run") });
     this.runButton.addEventListener("click", () => void this.run());
 
     const docsButton = actions.createEl("button", {
       cls: "langscape-docs-button",
-      attr: { "aria-label": "Open Lexurgy documentation" },
+      attr: { "aria-label": t("soundchange.docsAria") },
     });
     setIcon(docsButton, "book-open");
-    docsButton.createSpan({ text: "Docs" });
+    docsButton.createSpan({ text: t("soundchange.docs") });
     docsButton.addEventListener("click", () => {
-      void this.options.onOpenDocs().catch(() => new Notice("Could not open the Lexurgy Docs tab."));
+      void this.options.onOpenDocs().catch(() => new Notice(t("soundchange.openDocsFailed")));
     });
 
     this.setupEl = this.root.createDiv({ cls: "langscape-setup-banner is-hidden" });
 
     const wordsSetting = this.root.createDiv({ cls: "langscape-panel-field" });
-    wordsSetting.createEl("label", { text: "Words", cls: "langscape-field-label" });
+    wordsSetting.createEl("label", { text: t("soundchange.words"), cls: "langscape-field-label" });
     this.wordsEl = wordsSetting.createEl("textarea", {
       cls: "langscape-words-input",
       attr: {
@@ -102,14 +103,14 @@ export class SoundChangeTestPanel {
     });
 
     const rangeRow = this.root.createDiv({ cls: "langscape-range-row" });
-    this.fromEl = this.selectField(rangeRow, "From rule", "All rules");
-    this.stopEl = this.selectField(rangeRow, "Stop before", "End of file");
+    this.fromEl = this.selectField(rangeRow, t("soundchange.fromRule"), t("soundchange.allRules"));
+    this.stopEl = this.selectField(rangeRow, t("soundchange.stopBefore"), t("soundchange.endOfFile"));
 
     const optionsRow = this.root.createDiv({ cls: "langscape-options-row" });
     const traceLabel = optionsRow.createEl("label", { cls: "langscape-checkbox-label" });
     this.traceEl = traceLabel.createEl("input", { type: "checkbox" });
     this.traceEl.checked = options.traceDefault;
-    traceLabel.createSpan({ text: "Trace applied rules" });
+    traceLabel.createSpan({ text: t("soundchange.traceAppliedRules") });
     this.traceEl.addEventListener("change", () => {
       if (this.lastResult) {
         this.renderResults(this.lastResult, this.lastWords);
@@ -142,30 +143,32 @@ export class SoundChangeTestPanel {
   }
 
   refreshOutline(outline: LexurgyOutline): void {
-    this.fillRuleSelect(this.fromEl, outline, "All rules");
-    this.fillRuleSelect(this.stopEl, outline, "End of file");
+    this.fillRuleSelect(this.fromEl, outline, t("soundchange.allRules"));
+    this.fillRuleSelect(this.stopEl, outline, t("soundchange.endOfFile"));
   }
 
   async refreshEnvironment(): Promise<LexurgyEnvironment> {
     this.statusEl.className = "langscape-lexurgy-status is-checking";
-    this.statusEl.textContent = "Checking Lexurgy…";
+    this.statusEl.textContent = t("soundchange.checkingLexurgy");
     try {
       const env = await this.options.getEnvironment();
       if (env.installation) {
         this.statusEl.className = "langscape-lexurgy-status is-ready";
-        this.statusEl.textContent = `Lexurgy ready${env.installation.version ? ` · ${env.installation.version}` : ""}`;
+        this.statusEl.textContent = env.installation.version
+          ? t("soundchange.lexurgyReadyVersion", { version: env.installation.version })
+          : t("soundchange.lexurgyReady");
         this.statusEl.title = env.installation.label;
         this.setupEl.addClass("is-hidden");
       } else {
         this.statusEl.className = "langscape-lexurgy-status is-missing";
-        this.statusEl.textContent = "Lexurgy not found";
+        this.statusEl.textContent = t("soundchange.lexurgyNotFound");
         this.statusEl.title = env.error ?? "";
         this.renderSetup(env);
       }
       return env;
     } catch (error) {
       this.statusEl.className = "langscape-lexurgy-status is-missing";
-      this.statusEl.textContent = "Lexurgy unavailable";
+      this.statusEl.textContent = t("soundchange.lexurgyUnavailable");
       this.setupEl.removeClass("is-hidden");
       this.setupEl.empty();
       this.setupEl.createDiv({
@@ -179,16 +182,18 @@ export class SoundChangeTestPanel {
     if (this.busy) return;
     const words = parseWords(this.wordsEl.value);
     if (words.length === 0) {
-      this.showError("Enter at least one word to test.");
+      this.showError(t("soundchange.enterWordError"));
       return;
     }
     if (words.length > MAX_WORDS) {
-      this.showError(`Too many words (${words.length}); the test bench is limited to ${MAX_WORDS}.`);
+      this.showError(
+        t("soundchange.tooManyWordsError", { count: words.length, max: MAX_WORDS })
+      );
       return;
     }
     const changes = this.options.getSource();
     if (!changes.trim()) {
-      this.showError("The sound-change file is empty.");
+      this.showError(t("soundchange.emptyFileError"));
       return;
     }
 
@@ -217,7 +222,10 @@ export class SoundChangeTestPanel {
       this.resultsEl.empty();
       this.traceOutEl.empty();
       this.lastResult = null;
-      if (/java|install|not found|not installed/i.test(message)) {
+      if (
+        (error instanceof LexurgyError && error.environmentError) ||
+        /java|install|not found|not installed/i.test(message)
+      ) {
         void this.refreshEnvironment();
       }
     } finally {
@@ -230,33 +238,31 @@ export class SoundChangeTestPanel {
     this.runButton.disabled = busy;
     this.runButton.toggleClass("is-loading", busy);
     const label = this.runButton.querySelector("span");
-    if (label) label.setText(busy ? "Running…" : "Run");
+    if (label) label.setText(busy ? t("soundchange.running") : t("soundchange.run"));
   }
 
   private renderSetup(env: LexurgyEnvironment): void {
     this.setupEl.removeClass("is-hidden");
     this.setupEl.empty();
-    this.setupEl.createDiv({ cls: "langscape-setup-title", text: "Lexurgy is required" });
+    this.setupEl.createDiv({ cls: "langscape-setup-title", text: t("soundchange.lexurgyRequired") });
     this.setupEl.createDiv({
       cls: "langscape-setup-text",
-      text:
-        env.error ??
-        LEXURGY_SETUP_HINT,
+      text: env.error ?? getLexurgySetupHint(),
     });
     const row = this.setupEl.createDiv({ cls: "langscape-setup-actions" });
     if (!env.java) {
-      const java = row.createEl("button", { cls: "mod-cta", text: "Get Java" });
+      const java = row.createEl("button", { cls: "mod-cta", text: t("settings.lexurgy.getJava") });
       java.addEventListener("click", () => openJavaDownload());
     }
     row.createEl("a", {
-      text: "Open official Lexurgy releases",
+      text: t("settings.lexurgy.openReleases"),
       href: LEXURGY_RELEASES_URL,
       attr: { target: "_blank", rel: "noopener noreferrer" },
     });
-    const settings = row.createEl("button", { text: "Settings" });
+    const settings = row.createEl("button", { text: t("common.settings") });
     settings.addEventListener("click", () => this.options.onOpenSettings());
     const link = row.createEl("a", {
-      text: "What is Lexurgy?",
+      text: t("soundchange.whatIsLexurgy"),
       href: "https://www.lexurgy.com/sc",
     });
     link.setAttr("target", "_blank");
@@ -285,9 +291,9 @@ export class SoundChangeTestPanel {
     const table = this.resultsEl.createEl("table", { cls: "langscape-results-table" });
     const head = table.createTHead().insertRow();
     head.createEl("th", { text: "#" });
-    head.createEl("th", { text: "Input" });
-    head.createEl("th", { text: "Output" });
-    if (traceEnabled) head.createEl("th", { text: "Trace" });
+    head.createEl("th", { text: t("soundchange.tableInput") });
+    head.createEl("th", { text: t("soundchange.tableOutput") });
+    if (traceEnabled) head.createEl("th", { text: t("soundchange.tableTrace") });
     const body = table.createTBody();
 
     const syncSelection = (): void => {
@@ -311,7 +317,7 @@ export class SoundChangeTestPanel {
         const box = traceCell.createEl("input", {
           type: "checkbox",
           cls: "langscape-trace-check",
-          attr: { "aria-label": `Show trace for ${inputs[index]}` },
+          attr: { "aria-label": t("soundchange.showTraceForAria", { word: inputs[index] }) },
         });
         box.checked = this.lastTraceWords.has(inputs[index]);
         box.addEventListener("click", (event) => event.stopPropagation());
@@ -350,7 +356,7 @@ export class SoundChangeTestPanel {
     if (!result.traceLines.length) {
       this.traceOutEl.createDiv({
         cls: "langscape-muted",
-        text: "No trace was collected for this run. Run again with “Trace applied rules” enabled.",
+        text: t("soundchange.noTraceCollected"),
       });
       return;
     }
@@ -366,7 +372,7 @@ export class SoundChangeTestPanel {
     if (!traces.some((entry) => entry.trace && entry.trace.stages.length > 0)) {
       this.traceOutEl.createDiv({
         cls: "langscape-muted",
-        text: "No rules changed the selected words.",
+        text: t("soundchange.noRulesChanged"),
       });
       return;
     }
@@ -380,16 +386,16 @@ export class SoundChangeTestPanel {
 
     const card = this.traceOutEl.createDiv({ cls: "langscape-trace-card" });
     const header = card.createDiv({ cls: "langscape-trace-head" });
-    header.createSpan({ cls: "langscape-trace-title", text: "Trace" });
+    header.createSpan({ cls: "langscape-trace-title", text: t("soundchange.tableTrace") });
     const nav = header.createDiv({ cls: "langscape-trace-nav" });
     const scrollLeft = nav.createEl("button", {
       cls: "langscape-trace-nav-button",
-      attr: { "aria-label": "Scroll trace left", type: "button" },
+      attr: { "aria-label": t("soundchange.scrollTraceLeft"), type: "button" },
     });
     setIcon(scrollLeft, "chevron-left");
     const scrollRight = nav.createEl("button", {
       cls: "langscape-trace-nav-button",
-      attr: { "aria-label": "Scroll trace right", type: "button" },
+      attr: { "aria-label": t("soundchange.scrollTraceRight"), type: "button" },
     });
     setIcon(scrollRight, "chevron-right");
 
@@ -397,13 +403,13 @@ export class SoundChangeTestPanel {
       cls: "langscape-trace-scroll",
       attr: {
         tabindex: "0",
-        "aria-label": "Trace table; scroll sideways to see more words",
-        title: "Scroll sideways to see more words",
+        "aria-label": t("soundchange.traceTableAria"),
+        title: t("soundchange.traceTableTitle"),
       },
     });
     const table = scroll.createEl("table", { cls: "langscape-trace-table" });
     const head = table.createTHead().insertRow();
-    head.createEl("th", { text: "Iteration" });
+    head.createEl("th", { text: t("soundchange.tableIteration") });
     for (const { word } of traces) {
       head.createEl("th", { text: word, cls: "langscape-trace-word" });
     }
@@ -411,7 +417,7 @@ export class SoundChangeTestPanel {
     const body = table.createTBody();
     const inputRow = body.insertRow();
     inputRow.addClass("is-input");
-    inputRow.insertCell().textContent = "Input";
+    inputRow.insertCell().textContent = t("soundchange.tableInput");
     const current = traces.map((entry) => entry.trace?.input || entry.word);
     current.forEach((value) => {
       inputRow.insertCell().textContent = value;
@@ -459,7 +465,7 @@ export class SoundChangeTestPanel {
 
   private showError(message: string, line?: number): void {
     this.errorEl.removeClass("is-hidden");
-    this.errorEl.setText(line ? `Line ${line}: ${message}` : message);
+    this.errorEl.setText(line ? t("soundchange.lineError", { line, message }) : message);
   }
 
   private hideError(): void {

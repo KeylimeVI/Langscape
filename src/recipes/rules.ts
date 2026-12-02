@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 // Structural recognition for Lexurgy 1.7.7. The engine remains responsible for
 // validating expressions, declarations and references. Indentation is not
 // significant, the interpreter requires a colon, and Then/Else are clauses
@@ -30,14 +32,16 @@ export function filterRecipeRules(source: string, disabledRules: string[]): { so
   const disabled = new Set(disabledRules);
   const known = new Set(names);
   for (const name of disabled) {
-    if (!known.has(name)) throw new Error(`Disabled rule "${name}" was not found.`);
+    if (!known.has(name)) throw new Error(t("recipe.error.disabledRuleNotFound", { name }));
   }
   // A persistent Cleanup rule and its Off statement can share one name.
   // Disabling that name disables both occurrences.
   let hasCode = false;
   const filtered = lines.map(({ original, ending, code, comment, owner, ambiguous }, index) => {
     if (code && owner !== undefined && disabled.has(owner)) {
-      if (ambiguous) throw new Error(`Cannot identify the body of rule "${owner}" at line ${index + 1}.`);
+      if (ambiguous) {
+        throw new Error(t("recipe.error.ambiguousRuleBody", { name: owner, line: index + 1 }));
+      }
       // Keep comments and newlines, including inline comments, to avoid
       // changing line numbers or removing non-rule text from the script.
       return (comment < original.length ? original.slice(comment) : "") + ending;

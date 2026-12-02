@@ -4,6 +4,7 @@ import { ensureVaultFolder } from "../utils/vault";
 import type { Recipe } from "./model";
 import { assertRecipeFolder, getRecipeDisk, type RecipeDisk } from "./paths";
 import { filterRecipeRules } from "./rules";
+import { t } from "../i18n";
 
 interface Frontmatter {
   start: number;
@@ -44,15 +45,17 @@ export async function runRecipe({ app, recipe, apply }: {
   apply: (source: string, words: string[]) => Promise<{ words: string[] }>;
 }): Promise<{ written: number; skipped: number; paths: string[] }> {
   if (recipe.inputFolder === null || recipe.outputFolder === null) {
-    throw new Error("Choose an input and an output folder before running the recipe.");
+    throw new Error(t("recipe.error.chooseFolders"));
   }
   const evolveTitle = recipe.target === "title";
-  if (!evolveTitle && !recipe.property.trim()) throw new Error("Choose the note title or a text frontmatter property before running the recipe.");
-  if (!recipe.changes.length) throw new Error("Add a sound-change file before running the recipe.");
+  if (!evolveTitle && !recipe.property.trim()) {
+    throw new Error(t("recipe.error.chooseProperty"));
+  }
+  if (!recipe.changes.length) throw new Error(t("recipe.error.addChange"));
   const inputFolder = vaultPath(recipe.inputFolder);
   const outputFolder = vaultPath(recipe.outputFolder);
   if (inputFolder.toLowerCase() === outputFolder.toLowerCase()) {
-    throw new Error("The recipe input and output folders must be different.");
+    throw new Error(t("recipe.error.differentFolders"));
   }
   const disk = await getRecipeDisk(app.vault);
   const files = await directMarkdownFiles(app, inputFolder, disk);
@@ -78,7 +81,7 @@ export async function runRecipe({ app, recipe, apply }: {
     try {
       const path = vaultPath(change.path);
       const file = app.vault.getAbstractFileByPath(path);
-      if (!isFile(file, "lsc")) throw new Error("Sound-change file (.lsc) not found.");
+      if (!isFile(file, "lsc")) throw new Error(t("recipe.error.lscMissing"));
       const filtered = filterRecipeRules(await app.vault.read(file), change.disabledRules);
       if (filtered.hasCode) stages.push({ path, source: filtered.source });
     } catch (error) {
@@ -92,7 +95,7 @@ export async function runRecipe({ app, recipe, apply }: {
     try {
       const result = await apply(source, words);
       if (result.words.length !== notes.length || result.words.some((word) => typeof word !== "string")) {
-        throw new Error(`Lexurgy did not return one text result for each of the ${notes.length} inputs.`);
+        throw new Error(t("recipe.error.lexurgyResultCount", { count: notes.length }));
       }
       words = result.words;
     } catch (error) {
@@ -127,7 +130,7 @@ export async function runRecipe({ app, recipe, apply }: {
 async function directMarkdownFiles(app: App, path: string, disk?: RecipeDisk): Promise<TFile[]> {
   if (disk) await assertRecipeFolder(disk, path);
   const folder = path === "/" ? app.vault.getRoot() : app.vault.getAbstractFileByPath(path);
-  if (!isFolder(folder)) throw new Error(`Input folder "${path}" does not exist.`);
+  if (!isFolder(folder)) throw new Error(t("recipe.error.inputFolderMissing", { path }));
   const files: TFile[] = [];
   for (const file of folder.children) {
     if (isFile(file, "md") && (!disk || (await disk.stat(file.path))?.isFile())) files.push(file);
@@ -145,7 +148,9 @@ function isFolder(file: TAbstractFile | null): file is TFolder {
 }
 
 function vaultPath(path: string): string {
-  if (!path.trim() || path.split(/[\\/]/).includes("..")) throw new Error(`Invalid vault path "${path}".`);
+  if (!path.trim() || path.split(/[\\/]/).includes("..")) {
+    throw new Error(t("recipe.error.invalidVaultPath", { path }));
+  }
   // Treat repeated separators and '.' as aliases for the same vault location.
   const parts = normalizePath(path).split("/").filter((part) => part && part !== ".");
   return parts.length ? parts.join("/") : "/";
@@ -159,14 +164,14 @@ async function checkDestinations(app: App, folder: string, paths: string[], disk
       current = current ? `${current}/${part}` : part;
       const entry = app.vault.getAbstractFileByPath(current);
       if (entry ? !isFolder(entry) : (await app.vault.adapter.stat(current))?.type === "file") {
-        throw new Error(`Output folder path "${current}" is occupied by a file.`);
+        throw new Error(t("recipe.error.outputFolderOccupied", { path: current }));
       }
     }
   }
   const claimed = new Set<string>();
   for (const path of paths) {
     const key = path.normalize("NFC").toLowerCase();
-    if (claimed.has(key)) throw new Error(`More than one input note would create "${path}".`);
+    if (claimed.has(key)) throw new Error(t("recipe.error.duplicateOutput", { path }));
     claimed.add(key);
     await writableNoteAt(app, path, disk);
   }
@@ -176,11 +181,11 @@ async function writableNoteAt(app: App, path: string, disk?: RecipeDisk): Promis
   const stats = await disk?.stat(path);
   const entry = app.vault.getAbstractFileByPath(path);
   if (stats && (!stats.isFile() || stats.nlink > 1)) {
-    throw new Error(`Output path "${path}" is not an ordinary file; the recipe won't replace it.`);
+    throw new Error(t("recipe.error.outputNotOrdinaryFile", { path }));
   }
   if (isFile(entry, "md")) return entry;
   if (entry || stats || (!disk && await app.vault.adapter.exists(path))) {
-    throw new Error(`Output path "${path}" already exists but is not a writable Markdown note.`);
+    throw new Error(t("recipe.error.outputNotWritableNote", { path }));
   }
   return null;
 }
@@ -197,13 +202,18 @@ function hasIllegalFilenameChar(title: string): boolean {
 function markdownFilename(title: string): string {
   // Reject illegal names instead of silently changing the Lexurgy result.
   const filename = title + ".md";
-  const reason = !title.trim() ? "it is empty or whitespace only"
-    : title.startsWith(".") ? "it begins with a dot, which Obsidian treats as hidden"
-    : hasIllegalFilenameChar(title) ? "it contains a character not allowed in filenames"
-    : /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(title) ? "it is a reserved device name"
-    : Buffer.byteLength(filename) > 255 ? "the filename exceeds 255 bytes"
-    : "";
-  if (reason) throw new Error(`Invalid note title ${JSON.stringify(title)}: ${reason}.`);
+  const quotedTitle = JSON.stringify(title);
+  if (!title.trim()) throw new Error(t("recipe.error.invalidTitleEmpty", { title: quotedTitle }));
+  if (title.startsWith(".")) throw new Error(t("recipe.error.invalidTitleDot", { title: quotedTitle }));
+  if (hasIllegalFilenameChar(title)) {
+    throw new Error(t("recipe.error.invalidTitleIllegalChar", { title: quotedTitle }));
+  }
+  if (/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(title)) {
+    throw new Error(t("recipe.error.invalidTitleReserved", { title: quotedTitle }));
+  }
+  if (Buffer.byteLength(filename) > 255) {
+    throw new Error(t("recipe.error.invalidTitleTooLong", { title: quotedTitle }));
+  }
   return filename;
 }
 
@@ -240,11 +250,11 @@ function replaceText({ source, field, word }: RecipeNote, property: string, outp
   if (!field || word === output) return source;
   const { frontmatter, node } = field;
   const { document, text, start, end } = frontmatter;
-  if (!node.range) throw new Error("Could not locate the selected YAML value.");
+  if (!node.range) throw new Error(t("recipe.error.yamlLocateFailed"));
   if (isScalar(node) && node.anchor) {
     let referenced = false;
     visit(document, { Alias: (_, alias) => { if (alias.resolve(document) === node) referenced = true; } });
-    if (referenced) throw new Error("The selected YAML value is an anchor used elsewhere in the note.");
+    if (referenced) throw new Error(t("recipe.error.yamlAnchorReferenced"));
   }
   const [valueStart, valueEnd] = node.range;
   const token = node.srcToken;
@@ -269,7 +279,7 @@ function replaceText({ source, field, word }: RecipeNote, property: string, outp
     const value = check && isMap(check.document.contents) ? check.document.contents.get(property) : undefined;
     if (value === output) return source.slice(0, start) + updated + source.slice(end);
   }
-  throw new Error("Could not safely replace the selected YAML text.");
+  throw new Error(t("recipe.error.yamlReplaceFailed"));
 }
 
 function fileError(path: string, error: unknown): Error {

@@ -896,6 +896,40 @@ async function testManualLexurgySetup(cdp) {
   log("Lexurgy setup links to the official releases and accepts a configured path without an in-app installer");
 }
 
+async function testObsidianLanguageFollowing(cdp) {
+  await cdp.eval('localStorage.setItem("language", "ja")');
+  await cdp.send("Page.reload");
+
+  await waitFor(
+    () => cdp.eval(`document.documentElement.lang === "ja" &&
+      Boolean(window.app?.commands?.commands["langscape:insert-syntax-tree"])`),
+    30_000,
+    "Obsidian and Langscape to load after the language change"
+  );
+
+  const localized = await cdp.eval(`(() => {
+    const tab = app.setting?.pluginTabs?.find((item) => item.id === "langscape");
+    const defs = tab?.getSettingDefinitions?.() ?? [];
+    return {
+      lang: localStorage.getItem("language"),
+      insertTreeCmd: app.commands.commands["langscape:insert-syntax-tree"]?.name ?? "",
+      createRecipeCmd: app.commands.commands["langscape:create-recipe"]?.name ?? "",
+      fontsHeading: defs[0]?.heading ?? "",
+    };
+  })()`);
+  assert.equal(localized.lang, "ja");
+  assert.ok(
+    localized.insertTreeCmd.includes("構文木を挿入"),
+    `Expected Japanese syntax tree command, got: ${localized.insertTreeCmd}`
+  );
+  assert.ok(
+    localized.createRecipeCmd.includes("レシピを作成"),
+    `Expected Japanese recipe command, got: ${localized.createRecipeCmd}`
+  );
+  assert.equal(localized.fontsHeading, "フォント");
+  log("Langscape follows Obsidian's configured interface language");
+}
+
 async function testMobileReading(cdp) {
   const check = await cdp.eval(`(() => {
     const plugin = app.plugins.plugins.langscape;
@@ -982,6 +1016,7 @@ async function main() {
     await testLexurgyUi(cdp, process.argv.includes("--live-docs"));
     await testRecipe(cdp);
     await testManualLexurgySetup(cdp);
+    await testObsidianLanguageFollowing(cdp);
     passed = true;
     log("all checks passed");
   } catch (error) {

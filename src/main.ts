@@ -39,6 +39,7 @@ import {
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import { addLangscapeNoteMenu } from "./ui/menus";
+import { t } from "./i18n";
 
 export default class LangscapePlugin extends Plugin {
   settings: LangscapeSettings = { ...DEFAULT_SETTINGS };
@@ -203,11 +204,11 @@ export default class LangscapePlugin extends Plugin {
   async insertFontSpan(): Promise<void> {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view) {
-      new Notice("Open a Markdown note to insert custom-font text.");
+      new Notice(t("notices.openMarkdownForFont"));
       return;
     }
     if (this.fontManager.list().length === 0) {
-      new Notice("No fonts are loaded. Drop a font file anywhere in the vault.");
+      new Notice(t("notices.noFontsLoaded"));
       this.openSettings();
       return;
     }
@@ -257,7 +258,7 @@ export default class LangscapePlugin extends Plugin {
   insertSyntaxTree(editor?: Editor): void {
     const target = editor ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.editor;
     if (!target) {
-      new Notice("Open a Markdown note to insert a syntax tree.");
+      new Notice(t("notices.openMarkdownForTree"));
       return;
     }
     const template = '{tree: ""}';
@@ -304,7 +305,7 @@ export default class LangscapePlugin extends Plugin {
   private addCommands(): void {
     this.addCommand({
       id: "insert-font-span",
-      name: "Insert custom-font text",
+      name: t("commands.insertFontSpan"),
       checkCallback: (checking) => {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
         if (checking) return true;
@@ -315,7 +316,7 @@ export default class LangscapePlugin extends Plugin {
 
     this.addCommand({
       id: "insert-syntax-tree",
-      name: "Insert syntax tree",
+      name: t("commands.insertSyntaxTree"),
       checkCallback: (checking) => {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
         if (checking) return true;
@@ -326,7 +327,7 @@ export default class LangscapePlugin extends Plugin {
 
     this.addCommand({
       id: "merge-table-cells",
-      name: "Merge table cells",
+      name: t("commands.mergeTableCells"),
       checkCallback: (checking) => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view || view.getMode() === "preview" || !hasTableAtCursor(view.editor)) {
@@ -340,7 +341,7 @@ export default class LangscapePlugin extends Plugin {
 
     this.addCommand({
       id: "split-table-cell",
-      name: "Split merged table cell",
+      name: t("commands.splitTableCell"),
       checkCallback: (checking) => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view || view.getMode() === "preview" || !hasTableAtCursor(view.editor)) {
@@ -354,29 +355,34 @@ export default class LangscapePlugin extends Plugin {
 
     this.addCommand({
       id: "rescan-fonts",
-      name: "Rescan vault fonts",
+      name: t("commands.rescanFonts"),
       callback: async () => {
         await this.refreshFonts();
-        new Notice(`Langscape loaded ${this.fontManager.list().length} font(s).`);
+        const count = this.fontManager.list().length;
+        new Notice(
+          count === 1
+            ? t("notices.loadedFontsOne")
+            : t("notices.loadedFontsMany", { count })
+        );
       },
     });
 
     this.addCommand({
       id: "create-starter-vault",
-      name: "Create starter vault",
+      name: t("commands.createStarterVault"),
       callback: () =>
         void this.createStarterVault().catch((error: unknown) => {
           new Notice(
-            `Could not create the starter vault: ${
-              error instanceof Error ? error.message : String(error)
-            }`
+            t("notices.createStarterVaultFailed", {
+              error: error instanceof Error ? error.message : String(error),
+            })
           );
         }),
     });
 
     this.addCommand({
       id: "open-settings",
-      name: "Open settings",
+      name: t("commands.openSettings"),
       callback: () => this.openSettings(),
     });
   }

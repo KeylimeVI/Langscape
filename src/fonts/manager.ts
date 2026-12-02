@@ -1,6 +1,7 @@
 import { TFile, type App } from "obsidian";
 import { listVaultFiles } from "../utils/vault";
 import { humanizeFontFilename, inspectFontData, sanitizeFamilyName } from "./font-name";
+import { t } from "../i18n";
 import {
   classNameForId,
   fontFaceSource,
@@ -166,7 +167,7 @@ export class FontManager {
       if (config.path) {
         const file = this.app.vault.getAbstractFileByPath(config.path);
         if (!(file instanceof TFile)) {
-          warnings.push(`Custom font file not found: ${config.path}`);
+          warnings.push(t("fonts.manager.fileNotFound", { path: config.path }));
           continue;
         }
         if (seenPaths.has(file.path)) continue;
@@ -298,7 +299,7 @@ export class FontManager {
       const hasBytes = Boolean(payload?.bytes && payload.bytes.byteLength > 0);
       if (!hasBytes && !resourceUrl) {
         if (!record.loadError) {
-          this.setRecordStatus(record, "error", "Font source could not be read.");
+          this.setRecordStatus(record, "error", t("fonts.manager.sourceUnreadable"));
         }
         continue;
       }
@@ -431,7 +432,10 @@ export class FontManager {
         detectedFormat = inspection.detectedFormat;
         autoSample = inspection.autoSample;
       } catch (err) {
-        error = `Could not read ${file.path}: ${formatFontError(err)}`;
+        error = t("fonts.manager.couldNotRead", {
+          path: file.path,
+          error: formatFontError(err),
+        });
       }
       entry = {
         mtime: file.stat.mtime,
@@ -478,7 +482,7 @@ export class FontManager {
 
 function formatFontError(error: unknown): string {
   if (error instanceof Error) return error.message || error.name;
-  return String(error || "Unknown font error");
+  return String(error || t("fonts.manager.unknownError"));
 }
 
 function stripSpaces(value: string): string {

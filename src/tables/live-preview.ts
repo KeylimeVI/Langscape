@@ -3,6 +3,7 @@ import { Transaction, type Extension, type Text } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { FontManager } from "../fonts/manager";
 import { decorateFontSpans } from "../fonts/render";
+import { t } from "../i18n";
 import {
   expandRect,
   findTables,
@@ -622,7 +623,7 @@ export class MergedTableController {
 
         const result = mergeDirectionally(meta.table, r, c, direction);
         if (!result.ok) {
-          if (result.reason.includes("header")) {
+          if (result.code === "crosses_header") {
             event.preventDefault();
             event.stopPropagation();
             new Notice(result.reason);
@@ -696,7 +697,7 @@ export class MergedTableController {
     menu.addSeparator();
     menu.addItem((item) =>
       item
-        .setTitle("Merge cells")
+        .setTitle(t("menus.mergeCells"))
         .setIcon("merge")
         .setDisabled(!canMerge)
         .onClick(() => {
@@ -713,7 +714,7 @@ export class MergedTableController {
     );
     menu.addItem((item) =>
       item
-        .setTitle("Split cells")
+        .setTitle(t("menus.splitCells"))
         .setIcon("scissors")
         .setDisabled(!canSplit)
         .onClick(() => {

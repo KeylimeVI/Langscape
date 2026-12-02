@@ -1,4 +1,5 @@
 import { html, parse, type DefaultTreeAdapterTypes } from "parse5";
+import { t } from "../i18n";
 
 export const LEXURGY_DOCS_URL = "https://www.lexurgy.com/sc/docs";
 
@@ -54,7 +55,10 @@ function readExamples(mdx: string): DocsExample[] {
 
 function renderExample(parent: DocumentFragment | HTMLElement, example: DocsExample): void {
   const block = parent.createDiv({ cls: "langscape-docs-example" });
-  for (const [label, text] of [["Sound changes", example.changes], ["Input words", example.inputs.join("\n")]]) {
+  for (const [label, text] of [
+    [t("soundchange.viewTitle"), example.changes],
+    [t("lexurgy.docs.inputWords"), example.inputs.join("\n")],
+  ]) {
     block.createEl("strong", { text: label });
     block.createEl("pre").createEl("code", { text });
   }
@@ -100,7 +104,7 @@ export async function loadDocsArticle(
   // Parse to a data tree: embedded browsers must never see the upstream HTML.
   const article = Array.from(elements(parse(await read(url)))).find((node) => node.tagName === "main" && hasClass(node, "md-main"));
   if (!article || !Array.from(elements(article)).some((node) => node.tagName === "h1")) {
-    throw new Error("The official manual did not return an article.");
+    throw new Error(t("lexurgy.docs.noArticle"));
   }
   const cards = Array.from(elements(article)).filter(isCard);
   let examples: DocsExample[] = [];
@@ -126,9 +130,9 @@ export async function loadDocsArticle(
       const example = examples[exampleIndex++];
       if (example) renderExample(parent, example);
       else if (exampleIndex === 1) {
-        const note = parent.createEl("p", { text: "Examples are unavailable in this tab. " });
+        const note = parent.createEl("p", { text: t("lexurgy.docs.examplesUnavailable") });
         const link = note.createEl("a", {
-          text: "View the interactive examples online",
+          text: t("lexurgy.docs.viewInteractiveOnline"),
           href: url,
           attr: { target: "_blank", rel: "noopener noreferrer" },
         });

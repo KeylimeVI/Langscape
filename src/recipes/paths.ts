@@ -1,5 +1,6 @@
 import type { Vault } from "obsidian";
 import { getVaultDisk, listVaultFiles, listVaultFolders, type VaultDisk } from "../utils/vault";
+import { t } from "../i18n";
 
 export type RecipeDisk = VaultDisk;
 
@@ -24,8 +25,10 @@ export async function assertRecipeFolder(disk: RecipeDisk, path: string): Promis
     current = current ? `${current}/${part}` : part;
     const entry = await disk.stat(current);
     if (!entry) return; // A new output folder can be created below this path.
-    if (entry.isSymbolicLink()) throw new Error(`Folder "${current}" is a link. Choose its original location instead.`);
-    if (!entry.isDirectory()) throw new Error(`Folder path "${current}" is occupied by a file.`);
-    if (await disk.isNestedVault(current)) throw new Error(`Folder "${current}" belongs to another Obsidian vault.`);
+    if (entry.isSymbolicLink()) throw new Error(t("recipe.error.folderIsLink", { path: current }));
+    if (!entry.isDirectory()) throw new Error(t("recipe.error.folderOccupied", { path: current }));
+    if (await disk.isNestedVault(current)) {
+      throw new Error(t("recipe.error.folderNestedVault", { path: current }));
+    }
   }
 }

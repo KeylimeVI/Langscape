@@ -1,4 +1,5 @@
 import type { SyntaxTreeNode } from "./model";
+import { t } from "../i18n";
 
 interface TreeDragNode {
   node: SyntaxTreeNode;
@@ -21,11 +22,11 @@ interface Destination {
 }
 
 const activeGestures = new WeakMap<HTMLElement, () => void>();
-const dropDescriptions: Record<DropKind, string> = {
-  child: "Add as last child",
-  before: "Insert before",
-  after: "Insert after",
-};
+function dropDescription(kind: DropKind): string {
+  if (kind === "child") return t("tree.drag.child");
+  if (kind === "before") return t("tree.drag.before");
+  return t("tree.drag.after");
+}
 
 export function cancelTreeDrag(block: HTMLElement): void {
   activeGestures.get(block)?.();
@@ -90,7 +91,7 @@ export function createTreeDrag(block: HTMLElement, onChange: () => void) {
         replica.removeAttribute("tabindex");
         replica.removeAttribute("role");
         preview.appendChild(replica);
-        hint = preview.createEl("small", { text: "Drop on a label or a side mark" });
+        hint = preview.createEl("small", { text: t("tree.drag.hint") });
       };
 
       const hit = (pointer: PointerEvent) => {
@@ -110,7 +111,7 @@ export function createTreeDrag(block: HTMLElement, onChange: () => void) {
           highlighted?.element.classList.remove("is-tree-drop-active");
           next?.element.classList.add("is-tree-drop-active");
           highlighted = next;
-          hint.textContent = next ? dropDescriptions[next.kind] : "Drop on a label or a side mark";
+          hint.textContent = next ? dropDescription(next.kind) : t("tree.drag.hint");
         }
         preview.style.left = `${Math.max(4, Math.min(pointer.clientX + 14, win.innerWidth - preview.offsetWidth - 4))}px`;
         preview.style.top = `${Math.max(4, pointer.clientY - preview.offsetHeight - 12)}px`;

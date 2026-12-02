@@ -1,5 +1,6 @@
 import type { Menu, MenuItem } from "obsidian";
 import type { FontRecord } from "../fonts/css";
+import { t } from "../i18n";
 
 export const LANGSCAPE_MENU_TITLE = "Langscape";
 export const LANGSCAPE_MENU_ICON = "languages";
@@ -74,7 +75,7 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
 
   menu.addItem((item) => {
     item
-      .setTitle("Syntax tree")
+      .setTitle(t("menus.syntaxTree"))
       .setIcon("lucide-network")
       .setSection(NOTE_INSERT_SECTION)
       .onClick(() => actions.onInsertSyntaxTree());
@@ -111,13 +112,13 @@ export function addLangscapeFileMenu(menu: Menu, actions: FileMenuActions): void
 
     submenu.addItem((sub) => {
       sub
-        .setTitle("New Lexurgy file")
+        .setTitle(t("menus.newLexurgyFile"))
         .setIcon("languages")
         .onClick(() => actions.onNewLexurgyFile());
     });
     submenu.addItem((sub) => {
       sub
-        .setTitle("New recipe")
+        .setTitle(t("menus.newRecipe"))
         .setIcon("book-open")
         .onClick(() => actions.onNewRecipe());
     });

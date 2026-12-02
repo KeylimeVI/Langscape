@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { t } from "../i18n";
 
 export interface PathOption {
   path: string;
@@ -139,7 +140,7 @@ export class PathPickerPopover {
     if (this.items.length === 0) {
       this.listEl.createDiv({
         cls: "langscape-path-empty",
-        text: "No matches",
+        text: t("pathPicker.noMatches"),
       });
       return;
     }
@@ -155,7 +156,7 @@ export class PathPickerPopover {
       );
       row.createSpan({
         cls: "langscape-path-label",
-        text: item.kind === "create" ? `Create “${item.path}”` : item.path,
+        text: item.kind === "create" ? t("pathPicker.create", { path: item.path }) : item.path,
       });
       row.addEventListener("click", () => this.choose(item.path));
     });

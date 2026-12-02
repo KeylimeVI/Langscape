@@ -311,6 +311,27 @@ export async function requestUrl(): Promise<any> {
 
 export function setIcon(): void {}
 
+let mockLanguage: string | null = null;
+
+export function setMockLanguage(language: string | null): void {
+  mockLanguage = language;
+}
+
+export function getLanguage(): string {
+  if (mockLanguage !== null) return mockLanguage;
+  try {
+    const stored = globalThis.localStorage?.getItem("language");
+    if (stored && stored.trim()) return stored.trim();
+  } catch {
+    // Ignore storage errors in non-DOM test environments.
+  }
+  return "en";
+}
+
+export const moment = {
+  locale: () => getLanguage(),
+};
+
 export const MarkdownRenderer = {
   async render(): Promise<void> {},
 };

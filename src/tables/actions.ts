@@ -11,6 +11,7 @@ import {
   type MarkdownTable,
   type TableCell,
 } from "./model";
+import { t } from "../i18n";
 
 interface CursorTable {
   table: MarkdownTable;
@@ -61,11 +62,11 @@ export function mergeTableCells(editor: Editor): boolean {
   const to = editor.getCursor("to");
   const table = findTable(lines, from.line) ?? findTable(lines, to.line);
   if (!table) {
-    new Notice("Put the cursor in a Markdown table first.");
+    new Notice(t("table.error.cursorNotInTable"));
     return false;
   }
   if (from.line < table.startLine || to.line > table.endLine) {
-    new Notice("The selection must stay inside one Markdown table.");
+    new Notice(t("table.error.selectionOutsideTable"));
     return false;
   }
   const rect = rectFromEditorSelection(table, lines, from, to);
@@ -83,7 +84,7 @@ export function mergeTableCells(editor: Editor): boolean {
 export function splitTableCell(editor: Editor): boolean {
   const current = tableAtCursor(editor);
   if (!current) {
-    new Notice("Put the cursor in a Markdown table first.");
+    new Notice(t("table.error.cursorNotInTable"));
     return false;
   }
   const result = splitCellAt(current.table, current.row, current.column);
@@ -113,14 +114,14 @@ export function addTableMenuItems(menu: Menu, editor: Editor): boolean {
 
   menu.addItem((item) =>
     item
-      .setTitle("Merge cells")
+      .setTitle(t("menus.mergeCells"))
       .setIcon("merge")
       .setDisabled(!multiCell)
       .onClick(() => mergeTableCells(editor))
   );
   menu.addItem((item) =>
     item
-      .setTitle("Split cells")
+      .setTitle(t("menus.splitCells"))
       .setIcon("scissors")
       .setDisabled(!canSplit)
       .onClick(() => splitTableCell(editor))

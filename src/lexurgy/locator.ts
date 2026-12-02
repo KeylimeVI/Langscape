@@ -1,5 +1,6 @@
 import { Platform } from "obsidian";
 import type { LaunchSpec } from "./server";
+import { t } from "../i18n";
 
 export interface JavaInfo {
   path: string;
@@ -79,16 +80,14 @@ export async function detectLexurgyEnvironment(
   if (!mods) {
     return {
       notes,
-      error: "Lexurgy is only available on desktop.",
+      error: t("lexurgy.error.desktopOnly"),
     };
   }
   const java = await detectJava(options.javaPath);
   if (!java) {
     return {
       notes,
-      error:
-        "Java was not found. Lexurgy recommends Java 17 or newer. Install a JRE, " +
-        "then set its path in Langscape settings (or add java to PATH).",
+      error: t("lexurgy.error.javaNotFound"),
     };
   }
 
@@ -97,7 +96,7 @@ export async function detectLexurgyEnvironment(
   if (configuredPath) {
     const configured = await installationFromConfiguredPath(mods, configuredPath, java);
     if (configured) return { java, installation: configured, notes };
-    notes.push(`The configured Lexurgy path was not usable: ${configuredPath}`);
+    notes.push(t("lexurgy.error.configuredPathUnusable", { path: configuredPath }));
   }
 
   if (options.managedDir) {
@@ -118,7 +117,7 @@ export async function detectLexurgyEnvironment(
       java,
       installation: {
         kind: "path",
-        label: `Lexurgy on PATH (${onPath})`,
+        label: t("lexurgy.install.onPath", { path: onPath }),
         launch: { command: onPath, args: ["server"], label: "Lexurgy CLI" },
       },
       notes,
@@ -133,9 +132,7 @@ export async function detectLexurgyEnvironment(
   return {
     java,
     notes,
-    error:
-      "Lexurgy was not found. Download and extract the official CLI separately, " +
-      "or point Langscape at an existing installation in settings.",
+    error: t("lexurgy.error.notFound"),
   };
 }
 
@@ -193,7 +190,9 @@ async function installationFromDirectory(
   const version = await readManagedVersion(mods, home);
   const label =
     kind === "managed"
-      ? `Existing Lexurgy${version ? ` ${version}` : ""}`
+      ? version
+        ? t("lexurgy.install.existingVersion", { version })
+        : t("lexurgy.install.existing")
       : `Lexurgy${version ? ` ${version}` : ""} (${home})`;
   return {
     kind,
@@ -224,7 +223,7 @@ async function installationFromConfiguredPath(
   if (resolved.toLowerCase().endsWith(".jar")) {
     return {
       kind: "jar",
-      label: `Lexurgy jar (${resolved})`,
+      label: t("lexurgy.install.jar", { path: resolved }),
       launch: {
         command: java.path,
         args: ["-jar", resolved, "server"],
@@ -241,7 +240,7 @@ async function installationFromConfiguredPath(
 
   return {
     kind: "executable",
-    label: `Lexurgy executable (${resolved})`,
+    label: t("lexurgy.install.executable", { path: resolved }),
     launch: { command: resolved, args: ["server"], label: "Lexurgy CLI" },
   };
 }

@@ -6,6 +6,7 @@ import type {
   ServerResponse,
 } from "./protocol";
 import { encodeRequest, extractErrorLine, parseResponseLine } from "./protocol";
+import { t } from "../i18n";
 
 export interface LaunchSpec {
   /** Executable to spawn: `java`, an installed `lexurgy` script, etc. */
@@ -41,12 +42,17 @@ export interface LexurgyApplyResult {
 export class LexurgyError extends Error {
   readonly detail?: string;
   readonly line?: number;
+  readonly environmentError?: boolean;
 
-  constructor(message: string, options: { detail?: string; line?: number } = {}) {
+  constructor(
+    message: string,
+    options: { detail?: string; line?: number; environmentError?: boolean } = {}
+  ) {
     super(message);
     this.name = "LexurgyError";
     this.detail = options.detail;
     this.line = options.line;
+    this.environmentError = options.environmentError;
   }
 }
 
@@ -122,7 +128,7 @@ export class LexurgyServer {
     if (this.isRunning) return;
     if (this.starting) return this.starting;
     if (!Platform.isDesktopApp) {
-      throw new LexurgyError("Lexurgy is only available on desktop.");
+      throw new LexurgyError(t("lexurgy.error.desktopOnly"), { environmentError: true });
     }
     this.stopped = false;
     const [{ spawn }, { createInterface }] = await Promise.all([
@@ -130,7 +136,7 @@ export class LexurgyServer {
       import("node:readline"),
     ]);
     if (this.stopped) {
-      throw new LexurgyError("Lexurgy server was stopped.");
+      throw new LexurgyError(t("lexurgy.error.serverStopped"));
     }
     this.starting = new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -140,9 +146,10 @@ export class LexurgyServer {
         this.killChild();
         reject(
           new LexurgyError(
-            `Lexurgy did not start within ${Math.round(
-              (this.options.startTimeoutMs ?? 20_000) / 1000
-            )} seconds. Check the Java and Lexurgy paths in Langscape settings.`
+            t("lexurgy.error.startTimeout", {
+              seconds: Math.round((this.options.startTimeoutMs ?? 20_000) / 1000),
+            }),
+            { environmentError: true }
           )
         );
       }, this.options.startTimeoutMs ?? 20_000);
@@ -242,7 +249,7 @@ export class LexurgyServer {
 
     const response = await this.request(request);
     if (response.type !== "changed") {
-      throw new LexurgyError("Lexurgy returned an unexpected response to an apply request.");
+      throw new LexurgyError(t("lexurgy.error.unexpectedApplyResponse"));
     }
     return normalizeChanged(response);
   }
@@ -267,7 +274,7 @@ export class LexurgyServer {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    this.failAll(new LexurgyError("Lexurgy server was stopped."));
+    this.failAll(new LexurgyError(t("lexurgy.error.serverStopped")));
     this.reader?.close();
     this.reader = null;
     const child = this.child;
@@ -293,7 +300,7 @@ export class LexurgyServer {
 
   private request(request: ServerRequest): Promise<ServerResponse> {
     if (this.stopped) {
-      return Promise.reject(new LexurgyError("Lexurgy server was stopped."));
+      return Promise.reject(new LexurgyError(t("lexurgy.error.serverStopped")));
     }
     return new Promise<ServerResponse>((resolve, reject) => {
       this.queue.push({ request, resolve, reject, timer: null });
@@ -329,8 +336,9 @@ export class LexurgyServer {
       this.pending = null;
       next.reject(
         new LexurgyError(
-          `Lexurgy took longer than ${Math.round(timeout / 1000)} seconds to respond. ` +
-            "The process has been restarted."
+          t("lexurgy.error.responseTimeout", {
+            seconds: Math.round(timeout / 1000),
+          })
         )
       );
       // A hung JVM cannot be recovered reliably; start fresh next time.
@@ -342,7 +350,7 @@ export class LexurgyServer {
       if (!error) return;
       if (this.pending === next) this.pending = null;
       if (next.timer) window.clearTimeout(next.timer);
-      next.reject(new LexurgyError(`Could not write to Lexurgy: ${error.message}`));
+      next.reject(new LexurgyError(t("lexurgy.error.writeFailed", { error: error.message })));
       queueMicrotask(() => void this.pump());
     });
   }
@@ -402,11 +410,10 @@ export class LexurgyServer {
   private makeExitError(code: number | null, signal: NodeJS.Signals | null): LexurgyError {
     const stderr = this.stderrBuffer.trim();
     const detail = stderr ? `\n\n${stderr.slice(-2000)}` : "";
+    const reason = signal ?? (code !== null ? String(code) : t("lexurgy.error.unknownReason"));
     return new LexurgyError(
-      `The Lexurgy process exited unexpectedly (${signal ?? code ?? "unknown"}). ` +
-        "Check that Java and Lexurgy are installed correctly." +
-        detail,
-      { detail: stderr || undefined }
+      t("lexurgy.error.exitedUnexpectedly", { reason }) + detail,
+      { detail: stderr || undefined, environmentError: true }
     );
   }
 }
@@ -435,12 +442,15 @@ function getErrnoCode(error: unknown): string | undefined {
 function toLexurgySpawnError(error: unknown, launch: LaunchSpec): LexurgyError {
   if (getErrnoCode(error) === "ENOENT") {
     return new LexurgyError(
-      `Could not find "${launch.command}". Install Lexurgy or set the Java/Lexurgy paths in settings.`
+      t("lexurgy.error.commandNotFound", { command: launch.command }),
+      { environmentError: true }
     );
   }
   return new LexurgyError(
-    `Could not start Lexurgy (${launch.command}): ${
-      error instanceof Error ? error.message : String(error)
-    }`
+    t("lexurgy.error.couldNotStart", {
+      command: launch.command,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+    { environmentError: true }
   );
 }

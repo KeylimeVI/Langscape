@@ -7,6 +7,7 @@ import { RECIPE_VIEW_TYPE, RecipeView } from "./recipes/view";
 import { NEW_LSC_TEMPLATE } from "./soundchange/template";
 import { SOUNDCHANGE_VIEW_TYPE, SoundChangeView } from "./soundchange/view";
 import { addLangscapeFileMenu } from "./ui/menus";
+import { t } from "./i18n";
 
 export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService {
   const lexurgy = new LexurgyService(plugin);
@@ -26,22 +27,27 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
       const file = await vault.create(path, content);
       await workspace.getLeaf("tab").openFile(file);
     } catch (error) {
-      new Notice(`Could not create .${extension} file: ${error instanceof Error ? error.message : String(error)}`);
+      new Notice(
+        t("notices.createFileFailed", {
+          extension,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
     }
   };
   const createSoundChangeFile = (folder = workspace.getActiveFile()?.parent) =>
-    createFile(folder, "Sound Changes", "lsc", NEW_LSC_TEMPLATE);
+    createFile(folder, t("desktop.defaultSoundChangeFileName"), "lsc", NEW_LSC_TEMPLATE);
   const createRecipeFile = (folder = workspace.getActiveFile()?.parent) =>
-    createFile(folder, "Recipe", "recipe", serializeRecipe(EMPTY_RECIPE));
+    createFile(folder, t("desktop.defaultRecipeFileName"), "recipe", serializeRecipe(EMPTY_RECIPE));
 
   plugin.addCommand({
     id: "create-sound-change-file",
-    name: "Create sound-change file",
+    name: t("commands.createSoundChangeFile"),
     callback: () => void createSoundChangeFile(),
   });
   plugin.addCommand({
     id: "create-recipe",
-    name: "Create recipe",
+    name: t("commands.createRecipe"),
     callback: () => void createRecipeFile(),
   });
   // Obsidian passes the vault root for a right-click on blank explorer space.

@@ -3,6 +3,7 @@ import { ensureVaultFolder } from "./utils/vault";
 import { NOTO_GOTHIC_BASE64, NOTO_GOTHIC_LICENSE_BASE64 } from "./assets/noto-gothic";
 import { EXAMPLE_LSC } from "./soundchange/template";
 import { serializeRecipe } from "./recipes/model";
+import { t } from "./i18n";
 
 export async function createStarterVault(
   app: App,
@@ -28,15 +29,13 @@ export async function createStarterVault(
     app,
     `${folder}/Notes/Tree demo.md`,
     [
-      "# Syntax trees",
+      `# ${t("demo.tree.heading")}`,
       "",
-      "A tree lives on its own Markdown line:",
+      t("demo.tree.intro"),
       "",
       "{tree: VP(NP({Noto-Sans-Gothic: 𐌰𐍆𐌰}), V(see), NP(Det(the), Adj(blue), N(sky)))}",
       "",
-      desktop
-        ? "Fonts render inside node labels. Hover a node for its add and delete controls, click a label to rename it, drag a node to move its subtree, and use the top-right toggle to align the tree."
-        : "Fonts render inside node labels. Switch to Reading view to see the rendered tree.",
+      desktop ? t("demo.tree.desktopTip") : t("demo.tree.mobileTip"),
       "",
     ].join("\n")
   );
@@ -45,14 +44,14 @@ export async function createStarterVault(
     app,
     `${folder}/Notes/Font demo.md`,
     [
-      "# Custom writing systems",
+      `# ${t("demo.font.heading")}`,
       "",
-      "Langscape loads any `.ttf`, `.otf`, `.woff`, or `.woff2` file in the vault and gives it a CSS family.",
-      "Use the inline syntax below in Live Preview or Reading view:",
+      t("demo.font.intro1"),
+      t("demo.font.intro2"),
       "",
-      "`{Noto-Sans-Gothic: 𐌰𐍆𐌰 𐌴𐌺𐌴}` renders as {Noto-Sans-Gothic: 𐌰𐍆𐌰 𐌴𐌺𐌴}.",
+      t("demo.font.rendersAs"),
       "",
-      "To set a font for an entire note, use frontmatter:",
+      t("demo.font.frontmatterIntro"),
       "",
       "```yaml",
       "---",
@@ -60,7 +59,7 @@ export async function createStarterVault(
       "---",
       "```",
       "",
-      "Try the command **Langscape: Insert custom-font text** to pick a font visually.",
+      t("demo.font.commandTip", { command: t("commands.insertFontSpan") }),
       "",
     ].join("\n")
   );
@@ -79,7 +78,7 @@ export async function createStarterVault(
         "---",
         "# apa",
         "",
-        "A reconstructed proto-form used by the demo recipe.",
+        t("demo.proto.apaDesc"),
         "",
       ].join("\n")
     );
@@ -108,33 +107,35 @@ export async function createStarterVault(
     app,
     `${folder}/README.md`,
     [
-      "# Langscape demo",
+      `# ${t("demo.readme.heading")}`,
       "",
-      "This folder was created by the **Langscape: Create starter vault** command.",
+      t("demo.readme.intro", { command: t("commands.createStarterVault") }),
       "",
-      ...(desktop ? [
-        "- `Recipes/Demo.recipe` — applies Lexurgy changes to the `word` property.",
-        "- `Words/Proto` — one note per proto-word, with `word:` frontmatter.",
-        "- `Changes/Demo.lsc` — Lexurgy sound changes.",
-      ] : []),
-      "- `Fonts/NotoSansGothic-Regular.ttf` — an OFL font used by the font demo.",
-      "- `Notes/Font demo.md` — inline `{nickname: text}` examples.",
-      "- `Notes/Tree demo.md` — a syntax tree with a font inside a node label.",
+      ...(desktop
+        ? [
+            t("demo.readme.recipeItem"),
+            t("demo.readme.protoItem"),
+            t("demo.readme.changesItem"),
+          ]
+        : []),
+      t("demo.readme.fontFileItem"),
+      t("demo.readme.fontDemoItem"),
+      t("demo.readme.treeDemoItem"),
       "",
-      ...(desktop ? [
-        "Open the recipe and press **Run recipe**. The copies appear in `Words/Modern`; the proto notes stay untouched.",
-        "",
-        "Install the official Lexurgy CLI separately, then add it to PATH or configure it in Langscape settings.",
-      ] : ["Lexurgy and sound-change recipes are available on desktop only."]),
+      ...(desktop
+        ? [
+            t("demo.readme.runTip", { runButton: t("recipe.runButton") }),
+            "",
+            t("demo.readme.installTip"),
+          ]
+        : [t("settings.lexurgy.desktopOnly")]),
       "",
     ].join("\n")
   );
 
   const entry = app.vault.getAbstractFileByPath(desktop ? recipePath : `${folder}/README.md`);
   if (entry instanceof TFile) await app.workspace.getLeaf("tab").openFile(entry);
-  new Notice(desktop
-    ? "Langscape starter vault created. Open Demo.recipe and press Run recipe."
-    : "Langscape starter vault created. Try the font and syntax tree demo notes.");
+  new Notice(desktop ? t("demo.noticeDesktop") : t("demo.noticeMobile"));
 }
 
 async function writeIfMissing(

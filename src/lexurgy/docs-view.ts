@@ -1,5 +1,6 @@
 import { ItemView, requestUrl, type Workspace, type WorkspaceLeaf } from "obsidian";
 import { docsLocation, LEXURGY_DOCS_URL, loadDocsArticle, type DocsLocation, type DocsPage } from "./docs-content";
+import { t } from "../i18n";
 
 export const LEXURGY_DOCS_VIEW_TYPE = "langscape-lexurgy-docs";
 
@@ -28,7 +29,7 @@ export class LexurgyDocsView extends ItemView {
   }
 
   getViewType(): string { return LEXURGY_DOCS_VIEW_TYPE; }
-  getDisplayText(): string { return "Lexurgy Docs"; }
+  getDisplayText(): string { return t("lexurgy.docs.title"); }
   getIcon(): string { return "book-open"; }
 
   async onOpen(): Promise<void> {
@@ -36,22 +37,22 @@ export class LexurgyDocsView extends ItemView {
     root.empty();
     root.addClass("langscape-docs-view");
     const bar = root.createDiv({ cls: "langscape-docs-toolbar" });
-    this.backButton = bar.createEl("button", { text: "Back" });
+    this.backButton = bar.createEl("button", { text: t("common.back") });
     this.backButton.addEventListener("click", () => {
       const previous = this.history.pop();
       if (previous) void this.show(previous);
     });
-    const homeButton = bar.createEl("button", { text: "Contents" });
+    const homeButton = bar.createEl("button", { text: t("lexurgy.docs.contents") });
     homeButton.addEventListener("click", () => this.navigate(home));
     this.jumpEl = bar.createEl("select", {
       cls: "dropdown",
-      attr: { "aria-label": "Jump to section" },
+      attr: { "aria-label": t("lexurgy.docs.jumpToSection") },
     });
     this.jumpEl.addEventListener("change", () => {
       if (this.jumpEl.value) this.navigate({ page: this.current.page, anchor: this.jumpEl.value });
     });
     this.sourceEl = bar.createEl("a", {
-      text: "View online",
+      text: t("lexurgy.docs.viewOnline"),
       attr: { target: "_blank", rel: "noopener noreferrer" },
     });
     this.articleEl = root.createDiv({ cls: "markdown-rendered langscape-docs-article" });
@@ -90,7 +91,10 @@ export class LexurgyDocsView extends ItemView {
       this.renderedPage = null;
       this.jumpEl.hidden = true;
       this.articleEl.empty();
-      this.articleEl.createEl("p", { text: "Loading Lexurgy documentation…", attr: { role: "status" } });
+      this.articleEl.createEl("p", {
+        text: t("lexurgy.docs.loading"),
+        attr: { role: "status" },
+      });
       try {
         let article = this.articles.get(page);
         if (!article) {
@@ -108,10 +112,10 @@ export class LexurgyDocsView extends ItemView {
         if (requestId !== this.requestId) return;
         this.articleEl.empty();
         this.articleEl.createEl("p", {
-          text: "Could not load the Lexurgy documentation. Check your connection, try again, or use View online.",
+          text: t("lexurgy.docs.loadFailed"),
           attr: { role: "status" },
         });
-        this.articleEl.createEl("button", { text: "Retry" })
+        this.articleEl.createEl("button", { text: t("common.retry") })
           .addEventListener("click", () => void this.show(location));
         return;
       }
@@ -126,7 +130,10 @@ export class LexurgyDocsView extends ItemView {
   private updateSections(): void {
     const sections = Array.from(this.articleEl.querySelectorAll<HTMLElement>("[data-lexurgy-anchor]"));
     this.jumpEl.empty();
-    const placeholder = this.jumpEl.createEl("option", { text: "Jump to section", value: "" });
+    const placeholder = this.jumpEl.createEl("option", {
+      text: t("lexurgy.docs.jumpToSection"),
+      value: "",
+    });
     placeholder.disabled = true;
     for (const heading of sections) {
       this.jumpEl.createEl("option", { value: heading.dataset.lexurgyAnchor, text: heading.textContent ?? "" });

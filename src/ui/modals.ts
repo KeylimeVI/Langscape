@@ -1,4 +1,5 @@
 import { App, Modal } from "obsidian";
+import { t } from "../i18n";
 
 export interface PromptOptions {
   title: string;
@@ -49,9 +50,9 @@ class PromptModal extends Modal {
       }
     });
     const actions = contentEl.createDiv({ cls: "langscape-modal-actions" });
-    const cancel = actions.createEl("button", { text: "Cancel" });
+    const cancel = actions.createEl("button", { text: t("common.cancel") });
     cancel.addEventListener("click", () => this.close());
-    const submit = actions.createEl("button", { cls: "mod-cta", text: this.options.cta ?? "OK" });
+    const submit = actions.createEl("button", { cls: "mod-cta", text: this.options.cta ?? t("common.ok") });
     submit.addEventListener("click", () => this.submit());
     (contentEl.ownerDocument.defaultView ?? window).setTimeout(() => {
       input.focus();
@@ -108,12 +109,12 @@ class ConfirmModal extends Modal {
     }
     const actions = contentEl.createDiv({ cls: "langscape-modal-actions" });
     const cancel = actions.createEl("button", {
-      text: this.options.cancelText ?? "Cancel",
+      text: this.options.cancelText ?? t("common.cancel"),
     });
     cancel.addEventListener("click", () => this.close());
     const confirm = actions.createEl("button", {
       cls: this.options.warning ? "mod-warning" : "mod-cta",
-      text: this.options.confirmText ?? "Continue",
+      text: this.options.confirmText ?? t("common.continue"),
     });
     confirm.addEventListener("click", () => {
       this.settled = true;

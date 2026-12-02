@@ -18,6 +18,7 @@
  * rowspan into a <tbody>.
  */
 import type { EditorPosition } from "obsidian";
+import { t } from "../i18n";
 
 export type TableAlign = "default" | "left" | "center" | "right";
 export type MergeDirection = "left" | "up" | "right" | "down";
@@ -74,9 +75,15 @@ export interface TableRect {
   c2: number;
 }
 
+export type TableEditErrorCode =
+  | "select_two"
+  | "crosses_header"
+  | "not_merged"
+  | "no_neighbor";
+
 export type TableEditResult =
   | { ok: true; rows: TableCell[][]; rect: TableRect }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; code?: TableEditErrorCode };
 
 /* -------------------------------------------------------------------------- */
 /* Row parsing and serialization                                              */
@@ -595,10 +602,10 @@ export function mergeSelection(
   const layout = resolveLayout(table);
   const range = expandRect(table, layout, rect);
   if ((range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1) < 2) {
-    return { ok: false, reason: "Select at least two cells to merge." };
+    return { ok: false, code: "select_two", reason: t("table.error.selectAtLeastTwo") };
   }
   if (range.r1 === 0 && range.r2 > 0) {
-    return { ok: false, reason: "A merged cell cannot cross the header row." };
+    return { ok: false, code: "crosses_header", reason: t("table.error.crossesHeader") };
   }
 
   const seen = new Set<string>();
@@ -641,7 +648,7 @@ export function splitCellAt(
   const layout = resolveLayout(table);
   const group = layout.byCell[r]?.[c];
   if (!group || (group.rowSpan === 1 && group.colSpan === 1)) {
-    return { ok: false, reason: "This cell is not merged." };
+    return { ok: false, code: "not_merged", reason: t("table.error.notMerged") };
   }
   const rect = rectOf(group);
   const rows = cloneRows(table.rows);
@@ -691,7 +698,17 @@ export function mergeDirectionally(
   direction: MergeDirection
 ): TableEditResult {
   const rect = neighboringRect(table, r, c, direction);
-  if (!rect) return { ok: false, reason: `There is no cell to the ${direction}.` };
+  if (!rect) {
+    const key =
+      direction === "left"
+        ? "table.error.noCellLeft"
+        : direction === "right"
+          ? "table.error.noCellRight"
+          : direction === "up"
+            ? "table.error.noCellUp"
+            : "table.error.noCellDown";
+    return { ok: false, code: "no_neighbor", reason: t(key) };
+  }
   return mergeSelection(table, rect);
 }
 

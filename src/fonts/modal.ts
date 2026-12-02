@@ -3,6 +3,7 @@ import { App, Modal, Setting } from "obsidian";
 import type { FontRecord } from "./css";
 import type { FontManager } from "./manager";
 import { formatFontSpan } from "./spans";
+import { t } from "../i18n";
 
 export interface FontPickerOptions {
   manager: FontManager;
@@ -25,16 +26,16 @@ export class FontPickerModal extends Modal {
     const { contentEl } = this;
     this.options.manager.attachDocument?.(contentEl.ownerDocument);
     contentEl.addClass("langscape-font-picker");
-    contentEl.createEl("h2", { text: "Insert custom-font text" });
+    contentEl.createEl("h2", { text: t("fonts.picker.title") });
     contentEl.createEl("p", {
       cls: "langscape-muted",
-      text: "Pick a font from your vault. The inserted markup works in Live Preview, Reading view, and exported HTML.",
+      text: t("fonts.picker.desc"),
     });
 
     new Setting(contentEl)
-      .setName("Search")
+      .setName(t("common.search"))
       .addText((text) =>
-        text.setPlaceholder("Filter fonts…").onChange((value) => {
+        text.setPlaceholder(t("fonts.picker.filterPlaceholder")).onChange((value) => {
           this.query = value.toLowerCase().trim();
           this.renderList();
         })
@@ -66,8 +67,8 @@ export class FontPickerModal extends Modal {
       list.createDiv({
         cls: "langscape-empty",
         text: this.options.manager.list().length
-          ? "No fonts match that search."
-          : "No fonts found yet. Drop a .ttf/.otf/.woff/.woff2 file anywhere in the vault.",
+          ? t("fonts.picker.noMatches")
+          : t("fonts.picker.empty"),
       });
       return;
     }
@@ -87,17 +88,20 @@ export class FontPickerModal extends Modal {
       }
       meta.createDiv({
         cls: "langscape-font-source",
-        text: font.source === "vault" ? font.path ?? "vault font" : font.url ?? "web font",
+        text:
+          font.source === "vault"
+            ? font.path ?? t("fonts.picker.vaultFont")
+            : font.url ?? t("fonts.picker.webFont"),
       });
       if (font.loadStatus === "error" && font.loadError) {
         meta.createDiv({
           cls: "langscape-font-setting-error",
-          text: `Could not load font: ${font.loadError}`,
+          text: t("settings.fonts.loadError", { error: font.loadError }),
         });
       }
       const button = row.createEl("button", {
         cls: "mod-cta",
-        text: "Insert",
+        text: t("common.insert"),
       });
       button.addEventListener("click", () => this.choose(font));
       row.addEventListener("dblclick", () => this.choose(font));

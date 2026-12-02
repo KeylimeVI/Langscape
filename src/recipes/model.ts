@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface Recipe {
   inputFolder: string | null;
   property: string;
@@ -20,16 +22,20 @@ export function readRecipe(source: string): Recipe {
   try {
     data = JSON.parse(json) as unknown;
   } catch (error) {
-    throw new Error(`Invalid recipe JSON: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(
+      t("recipe.error.invalidJson", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    );
   }
-  if (!isObject(data)) throw new Error("Invalid recipe: expected a JSON object.");
+  if (!isObject(data)) throw new Error(t("recipe.error.expectedObject"));
   const { inputFolder, property, target, changes, outputFolder } = data;
-  if (target !== undefined && target !== "title") throw new Error('Invalid recipe: target must be "title" if set.');
+  if (target !== undefined && target !== "title") throw new Error(t("recipe.error.invalidTarget"));
   if (!isFolder(inputFolder) || !isFolder(outputFolder)) {
-    throw new Error('Invalid recipe: inputFolder and outputFolder must be paths ("/" for the vault root) or null.');
+    throw new Error(t("recipe.error.invalidFolders"));
   }
-  if (typeof property !== "string") throw new Error("Invalid recipe: property must be text.");
-  if (!Array.isArray(changes)) throw new Error("Invalid recipe: changes must be an array.");
+  if (typeof property !== "string") throw new Error(t("recipe.error.invalidProperty"));
+  if (!Array.isArray(changes)) throw new Error(t("recipe.error.invalidChanges"));
   return {
     inputFolder,
     property,
@@ -37,7 +43,7 @@ export function readRecipe(source: string): Recipe {
     changes: changes.map((change, index) => {
       if (!isObject(change) || !nonblank(change.path) || !Array.isArray(change.disabledRules) ||
           !change.disabledRules.every(nonblank)) {
-        throw new Error(`Invalid recipe: change ${index + 1} needs a file path and a disabledRules array of rule names.`);
+        throw new Error(t("recipe.error.invalidChangeItem", { index: index + 1 }));
       }
       return { path: change.path, disabledRules: change.disabledRules };
     }),

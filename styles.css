@@ -391,7 +391,7 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
 }
 
 .langscape-results-table th {
-  text-align: left;
+  text-align: start;
   font-weight: 600;
   color: var(--text-muted);
   border-bottom: 1px solid var(--background-modifier-border);
@@ -487,7 +487,7 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
   font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   font-weight: 600;
-  text-align: left;
+  text-align: start;
 }
 
 .langscape-trace-table td {
@@ -1006,7 +1006,7 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   box-shadow: none;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
-  text-align: left;
+  text-align: start;
 }
 
 .langscape-path-item:hover,
@@ -1844,7 +1844,8 @@ body .langscape-merged-table th.langscape-table-anchor,
 }
 
 .langscape-recipe-advanced {
-  margin: 4px 0 0 32px;
+  margin-block-start: 4px;
+  margin-inline-start: 32px;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
@@ -1934,4 +1935,21 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-recipe-source-error {
   margin-bottom: 8px;
+}
+
+/* Keep code editors, file paths, syntax snippets, and syntax-tree geometry LTR
+   when Obsidian uses an RTL interface language (such as Arabic, Hebrew, or Persian). */
+.langscape-lsc-editor,
+.langscape-recipe-source,
+.langscape-tree-block,
+.langscape-tree,
+.langscape-docs-example pre,
+.langscape-font-setting-nickname,
+.langscape-font-nickname,
+.langscape-font-setting-source,
+.langscape-font-source,
+.langscape-recipe-change-path,
+.langscape-path-label {
+  direction: ltr;
+  unicode-bidi: isolate;
 }

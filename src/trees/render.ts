@@ -9,6 +9,7 @@ import {
   replaceSyntaxTreeSubtext,
   type SyntaxTreeNode,
 } from "./model";
+import { t } from "../i18n";
 
 export interface SyntaxTreeActions {
   /**
@@ -274,8 +275,10 @@ export function renderSyntaxTree(
       cls: "langscape-tree-edit langscape-tree-subtext-edit",
       value: target?.text ?? "",
       attr: {
-        placeholder: "feature",
-        "aria-label": target?.text ? "Edit node subtext" : "Add node subtext",
+        placeholder: t("tree.subtextPlaceholder"),
+        "aria-label": target?.text
+          ? t("tree.editNodeSubtextAria")
+          : t("tree.addNodeSubtextAria"),
       },
     });
 
@@ -394,13 +397,14 @@ export function renderSyntaxTree(
 
     if (editable) {
       const bottomControls = row.createDiv({ cls: "langscape-tree-bottom-controls" });
+      const addLabel = t("tree.addChildNode");
       const add = bottomControls.createEl("button", {
         type: "button",
         cls: "langscape-tree-add",
         text: "+",
         attr: {
-          "aria-label": "Add child node",
-          title: "Add child node",
+          "aria-label": addLabel,
+          title: addLabel,
         },
       });
       add.addEventListener("pointerdown", (event) => {
@@ -415,7 +419,7 @@ export function renderSyntaxTree(
       });
 
       const hasSubtext = Boolean(getTrailingSyntaxTreeSubtext(node.label)?.text);
-      const subtextLabel = hasSubtext ? "Edit subtext" : "Add subtext";
+      const subtextLabel = hasSubtext ? t("tree.editSubtext") : t("tree.addSubtext");
       const subtextButton = bottomControls.createEl("button", {
         type: "button",
         cls: "langscape-tree-subtext-btn",
@@ -436,7 +440,7 @@ export function renderSyntaxTree(
       });
 
       if (parent || actions.onRemove) {
-        const removeLabel = parent ? "Delete node" : "Delete tree";
+        const removeLabel = parent ? t("tree.deleteNode") : t("tree.deleteTree");
         const remove = row.createEl("button", {
           type: "button",
           cls: "langscape-tree-delete",
@@ -528,6 +532,9 @@ function setAlignmentIcon(button: HTMLButtonElement, alignment: TreeAlignment): 
     svg.createSvg("path", { attr: { d: definition } });
   }
   button.setAttribute("aria-pressed", String(alignment === "left"));
+  const alignLabel = alignment === "left" ? t("tree.alignCenter") : t("tree.alignLeft");
+  button.setAttribute("aria-label", alignLabel);
+  button.title = alignLabel;
   button.dataset.alignment = alignment;
 }
 

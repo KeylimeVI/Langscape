@@ -7,6 +7,7 @@ import { openLexurgyDocs } from "../lexurgy/docs-view";
 import { SoundChangeEditor } from "./editor";
 import { parseOutline, type LexurgyOutline } from "./outline";
 import { SoundChangeTestPanel } from "./panel";
+import { t } from "../i18n";
 
 export const SOUNDCHANGE_VIEW_TYPE = "langscape-sound-change";
 
@@ -33,7 +34,7 @@ export class SoundChangeView extends TextFileView {
   }
 
   getDisplayText(): string {
-    return this.file?.basename ?? "Sound changes";
+    return this.file?.basename ?? t("soundchange.viewTitle");
   }
 
   getIcon(): string {
@@ -60,7 +61,7 @@ export class SoundChangeView extends TextFileView {
         doc: data,
         onChange: (doc) => this.handleChange(doc),
         validate: (doc) => this.lexurgy.validate(doc),
-        onValidationStarted: () => this.panel?.setCompileStatus("checking", "Checking…"),
+        onValidationStarted: () => this.panel?.setCompileStatus("checking", t("common.checking")),
         onValidation: (result) => this.handleValidation(result),
         onSave: () => {
           void this.save();
@@ -90,7 +91,7 @@ export class SoundChangeView extends TextFileView {
     this.panel?.setWords("", true);
     this.outline = parseOutline("");
     this.clearError();
-    this.panel?.setCompileStatus("unknown", "Not checked");
+    this.panel?.setCompileStatus("unknown", t("soundchange.notChecked"));
   }
 
   private buildLayout(): void {
@@ -112,9 +113,9 @@ export class SoundChangeView extends TextFileView {
       attr: {
         role: "separator",
         "aria-orientation": "vertical",
-        "aria-label": "Resize the test bench",
+        "aria-label": t("soundchange.resizerAria"),
         tabindex: "0",
-        title: "Drag to resize the test bench · double-click to reset",
+        title: t("soundchange.resizerTitle"),
       },
     });
 
@@ -167,8 +168,10 @@ export class SoundChangeView extends TextFileView {
       event.preventDefault();
       const startX = event.clientX;
       const startWidth = side.getBoundingClientRect().width;
+      const rtl = win.getComputedStyle(main).direction === "rtl";
       const move = (moveEvent: PointerEvent): void => {
-        apply(startWidth + (startX - moveEvent.clientX));
+        const delta = rtl ? moveEvent.clientX - startX : startX - moveEvent.clientX;
+        apply(startWidth + delta);
       };
       const finish = (): void => {
         win.removeEventListener("pointermove", move);
@@ -191,7 +194,9 @@ export class SoundChangeView extends TextFileView {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       const current = side.getBoundingClientRect().width;
-      apply(current + (event.key === "ArrowLeft" ? 24 : -24), true);
+      const rtl = win.getComputedStyle(main).direction === "rtl";
+      const grow = rtl ? event.key === "ArrowRight" : event.key === "ArrowLeft";
+      apply(current + (grow ? 24 : -24), true);
     });
   }
 
@@ -204,18 +209,28 @@ export class SoundChangeView extends TextFileView {
   private handleValidation(result: ValidationResult): void {
     this.lastValidation = result;
     if (result.valid) {
-      this.panel?.setCompileStatus("valid", "Compiles", "Valid Lexurgy");
+      this.panel?.setCompileStatus(
+        "valid",
+        t("soundchange.compiles"),
+        t("soundchange.validLexurgy")
+      );
       this.clearError();
       return;
     }
     const line = result.line;
-    this.panel?.setCompileStatus("error", line ? `Error · line ${line}` : "Error");
-    const message = cleanLexurgyMessage(result.error?.message ?? "Invalid Lexurgy file");
+    this.panel?.setCompileStatus(
+      "error",
+      line ? t("soundchange.errorStatusLine", { line }) : t("soundchange.errorStatus")
+    );
+    const message = cleanLexurgyMessage(result.error?.message ?? t("soundchange.invalidFile"));
     this.errorBar.removeClass("is-hidden");
     this.errorBar.empty();
-    this.errorBar.createSpan({ cls: "langscape-error-label", text: line ? `Line ${line}` : "Lexurgy" });
+    this.errorBar.createSpan({
+      cls: "langscape-error-label",
+      text: line ? t("soundchange.lineLabel", { line }) : "Lexurgy",
+    });
     this.errorBar.createSpan({ text: message });
-    this.errorBar.setAttr("title", "Click to jump to the error");
+    this.errorBar.setAttr("title", t("soundchange.clickToJumpError"));
   }
 
   private clearError(): void {

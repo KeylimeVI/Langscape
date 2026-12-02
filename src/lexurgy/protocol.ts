@@ -6,6 +6,8 @@
  * from the process management makes it easy to test without a JVM.
  */
 
+import { t } from "../i18n";
+
 export interface LoadStringRequest {
   type: "load_string";
   changes: string;
@@ -70,7 +72,7 @@ export function parseResponseLine(line: string): ServerResponse {
       parsed.intermediates = {};
     }
   } else if (parsed.type === "error") {
-    if (typeof parsed.message !== "string") parsed.message = "Unknown Lexurgy error";
+    if (typeof parsed.message !== "string") parsed.message = t("lexurgy.error.unknownProtocolError");
     if (!Array.isArray(parsed.stackTrace)) parsed.stackTrace = [];
   }
   return parsed;

@@ -28,6 +28,7 @@ import { cleanLexurgyMessage } from "../lexurgy/protocol";
 import { LexurgyError } from "../lexurgy/server";
 import type { ValidationResult } from "../lexurgy/service";
 import { createLexurgyHighlightExtension } from "./language";
+import { t } from "../i18n";
 
 export interface SoundChangeEditorOptions {
   parent: HTMLElement;
@@ -104,7 +105,7 @@ export class SoundChangeEditor {
           from: line.from,
           to: line.to,
           severity: "error",
-          message: cleanLexurgyMessage(result.error?.message ?? "Invalid Lexurgy file"),
+          message: cleanLexurgyMessage(result.error?.message ?? t("soundchange.invalidFile")),
         };
         return [diagnostic];
       },

@@ -3,6 +3,7 @@ import type LangscapePlugin from "../main";
 import { detectLexurgyEnvironment, type LexurgyEnvironment } from "./locator";
 import { LexurgyServer, LexurgyError, type LexurgyApplyResult } from "./server";
 import { extractErrorLine } from "./protocol";
+import { t } from "../i18n";
 export interface ValidationResult {
   valid: boolean;
   error?: LexurgyError;
@@ -67,10 +68,9 @@ export class LexurgyService {
   private async startServer(): Promise<LexurgyServer> {
     const env = await this.getEnvironment();
     if (!env.installation) {
-      throw new LexurgyError(
-        env.error ??
-          "Lexurgy is not installed. Download it separately, then configure its path in Langscape settings."
-      );
+      throw new LexurgyError(env.error ?? t("lexurgy.error.notInstalledHint"), {
+        environmentError: true,
+      });
     }
     const launch = env.installation.launch;
     const key = [launch.command, ...launch.args, launch.cwd ?? ""].join("\u0000");
@@ -101,7 +101,7 @@ export class LexurgyService {
 
   async validate(changes: string): Promise<ValidationResult> {
     if (!changes.trim()) {
-      return { valid: false, error: new LexurgyError("The sound-change file is empty.") };
+      return { valid: false, error: new LexurgyError(t("soundchange.emptyFileError")) };
     }
     try {
       const server = await this.ensureServer();
@@ -141,7 +141,9 @@ export class LexurgyService {
     const sample = ["Symbol a", "Symbol b", "", "Test:", " a => b"].join("\n");
     const env = await this.getEnvironment(true);
     if (!env.installation) {
-      throw new LexurgyError(env.error ?? "Lexurgy is not installed.");
+      throw new LexurgyError(env.error ?? t("lexurgy.error.notInstalled"), {
+        environmentError: true,
+      });
     }
     const result = await this.apply(sample, ["a"]);
     return {

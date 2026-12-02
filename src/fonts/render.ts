@@ -22,6 +22,7 @@ import type { FontManager } from "./manager";
 import { fontFamilyAttribute, fontFamilyValue, type FontRecord } from "./css";
 import { isInCode } from "../utils/codemirror";
 import { findFontSpans, formatFontSpan, parseFontSpanSegments } from "./spans";
+import { t } from "../i18n";
 
 /** Dispatched when vault fonts or nicknames change so open editors re-decorate. */
 export const refreshFontViews = StateEffect.define<null>();
@@ -299,7 +300,7 @@ class EmptyFontPlaceholderWidget extends WidgetType {
       text: this.displayName,
       attr: {
         "data-langscape-font": this.displayName,
-        title: `Edit ${this.displayName} text`,
+        title: t("fonts.render.editPlaceholderTitle", { name: this.displayName }),
       },
     });
     if (chip.ownerDocument !== doc) doc.adoptNode(chip);
@@ -349,7 +350,7 @@ function renderLivePreviewContent(
     previewEl.className = "langscape-font-live-preview-text is-empty";
     previewEl.removeAttribute("style");
     previewEl.removeAttribute("data-langscape-font");
-    previewEl.textContent = "Type to preview…";
+    previewEl.textContent = t("fonts.render.typeToPreview");
   }
 }
 

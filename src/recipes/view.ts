@@ -5,6 +5,7 @@ import { readRecipe, serializeRecipe, type Recipe } from "./model";
 import { listRecipeFolders, listRecipeSoundChanges } from "./paths";
 import { listRecipeRules } from "./rules";
 import { listRecipeProperties, runRecipe } from "./runner";
+import { t } from "../i18n";
 
 export const RECIPE_VIEW_TYPE = "langscape-recipe";
 
@@ -61,7 +62,7 @@ export class RecipeView extends TextFileView {
   }
 
   getDisplayText(): string {
-    return this.file?.basename ?? "Sound change recipe";
+    return this.file?.basename ?? t("recipe.title");
   }
 
   getIcon(): string {
@@ -127,8 +128,8 @@ export class RecipeView extends TextFileView {
     const header = card.createEl("header", { cls: "langscape-recipe-header" });
     setIcon(header.createSpan({ cls: "langscape-recipe-icon", attr: { "aria-hidden": "true" } }), this.getIcon());
     const heading = header.createDiv();
-    heading.createEl("h2", { text: "Sound change recipe" });
-    heading.createEl("p", { text: "Apply an ordered set of sound changes to a property on your word notes." });
+    heading.createEl("h2", { text: t("recipe.title") });
+    heading.createEl("p", { text: t("recipe.subtitle") });
 
     const recipe = this.recipe;
     if (!recipe) {
@@ -138,13 +139,18 @@ export class RecipeView extends TextFileView {
 
     const fields = card.createEl("fieldset", {
       cls: "langscape-recipe-fields",
-      attr: { "aria-label": "Recipe settings" },
+      attr: { "aria-label": t("recipe.settingsAria") },
     });
-    const input = section(fields, "1", "Input", "Choose a folder, then transform note titles or a text property.");
+    const input = section(
+      fields,
+      "1",
+      t("recipe.section.inputTitle"),
+      t("recipe.section.inputHint")
+    );
     const inputs = input.createDiv({ cls: "langscape-recipe-inputs" });
-    this.renderFolder(inputs, "inputFolder", "Input folder", "input-folder");
+    this.renderFolder(inputs, "inputFolder", t("recipe.inputFolder"), "input-folder");
     const propertyField = inputs.createDiv({ cls: "langscape-recipe-field" });
-    propertyField.createEl("label", { text: "Property", attr: { for: this.propertyId } });
+    propertyField.createEl("label", { text: t("recipe.property"), attr: { for: this.propertyId } });
     const property = propertyField.createEl("select", {
       cls: "dropdown langscape-recipe-property",
       attr: { id: this.propertyId, "aria-describedby": `${this.propertyId}-hint` },
@@ -164,17 +170,27 @@ export class RecipeView extends TextFileView {
       this.renderProperty();
     });
 
-    const changesSection = section(fields, "2", "Sound changes", "Files run from top to bottom. Each step can skip individual rules.");
+    const changesSection = section(
+      fields,
+      "2",
+      t("recipe.section.changesTitle"),
+      t("recipe.section.changesHint")
+    );
     const changes = changesSection.createEl("ol", { cls: "langscape-recipe-changes" });
     const changeHint = changesSection.createEl("p", { cls: "langscape-recipe-hint" });
-    const add = button(changesSection, "Add sound changes…", "add-change", "plus");
+    const add = button(changesSection, t("recipe.addSoundChangesButton"), "add-change", "plus");
     add.addEventListener("click", () => void this.addChange(add));
 
-    const output = section(fields, "3", "Output", "Writes copies of matching notes to a separate folder. Each run replaces output notes with the same filenames.");
-    this.renderFolder(output, "outputFolder", "Output folder", "output-folder");
+    const output = section(
+      fields,
+      "3",
+      t("recipe.section.outputTitle"),
+      t("recipe.section.outputHint")
+    );
+    this.renderFolder(output, "outputFolder", t("recipe.outputFolder"), "output-folder");
 
     const footer = card.createEl("footer", { cls: "langscape-recipe-footer" });
-    const run = button(footer, "Run recipe", "run", "play");
+    const run = button(footer, t("recipe.runButton"), "run", "play");
     run.addClass("mod-cta");
     run.addEventListener("click", () => void this.run());
     const result = footer.createDiv({
@@ -188,17 +204,18 @@ export class RecipeView extends TextFileView {
 
   private renderRecovery(card: HTMLElement): void {
     const recovery = card.createDiv({ cls: "langscape-recipe-recovery" });
-    recovery.createEl("h3", { text: "This recipe couldn’t be read" });
+    recovery.createEl("h3", { text: t("recipe.recovery.title") });
     recovery.createEl("p", {
-      text: "Recipe files use JSON, not YAML. Correct the source below, or clear it to start over. Nothing is saved until you apply readable source.",
+      text: t("recipe.recovery.desc"),
     });
     const source = recovery.createEl("textarea", {
-      cls: "langscape-recipe-source", attr: { "aria-label": "Recipe source", rows: "9", spellcheck: "false" },
+      cls: "langscape-recipe-source",
+      attr: { "aria-label": t("recipe.recovery.sourceAria"), rows: "9", spellcheck: "false" },
     });
     source.value = this.getViewData();
     const error = recovery.createDiv({ cls: "langscape-recipe-source-error", attr: { role: "status" } });
     error.textContent = this.parseError;
-    const apply = button(recovery, "Apply source", "apply-source");
+    const apply = button(recovery, t("recipe.recovery.applySource"), "apply-source");
     apply.addClass("mod-cta");
     apply.addEventListener("click", () => {
       if (!this.contentEl.contains(source)) return;
@@ -225,19 +242,24 @@ export class RecipeView extends TextFileView {
     field.createSpan({ text: label });
     const control = button(field, "", part, "folder");
     const value = control.createSpan();
+    const chooseLabel =
+      key === "inputFolder" ? t("recipe.chooseInputFolder") : t("recipe.chooseOutputFolder");
     const showValue = () => {
       const path = this.recipe?.[key] ?? null;
-      const name = path === "/" ? "Vault root (/)" : path;
-      value.textContent = name ?? "Choose folder…";
-      control.setAttribute("aria-label", name === null ? `Choose ${label.toLowerCase()}` : `${label}: ${name}`);
+      const name = path === "/" ? t("recipe.vaultRoot") : path;
+      value.textContent = name ?? t("recipe.chooseFolder");
+      control.setAttribute(
+        "aria-label",
+        name === null ? chooseLabel : t("recipe.folderAriaValue", { label, path: name })
+      );
       control.title = name ?? "";
     };
     showValue();
     control.addEventListener("click", () => {
       const allowCustom = key === "outputFolder";
       void this.choose(control, {
-        title: `Choose ${label.toLowerCase()}`,
-        placeholder: allowCustom ? "Search folders or type a new path…" : "Search folders…",
+        title: chooseLabel,
+        placeholder: allowCustom ? t("recipe.searchFoldersOrNew") : t("recipe.searchFolders"),
         options: async () => (await listRecipeFolders(this.app.vault)).map((path) => ({ path, kind: "folder" })),
         allowCustom,
       }, (path, recipe) => {
@@ -298,30 +320,42 @@ export class RecipeView extends TextFileView {
     const query = this.propertyQuery;
     const names = query?.state === "ready" ? query.names : [];
     property.empty();
-    const empty = property.createEl("option", { text: "Choose title or property…", value: "" });
+    const empty = property.createEl("option", { text: t("recipe.choosePropertyOption"), value: "" });
     empty.disabled = true;
-    const title = property.createEl("option", { text: "Note title (filename)", value: "", attr: { "data-target": "title" } });
+    const title = property.createEl("option", {
+      text: t("recipe.noteTitleOption"),
+      value: "",
+      attr: { "data-target": "title" },
+    });
     for (const name of names) property.createEl("option", { text: name, value: name });
     const current = this.recipe.property;
     if (this.recipe.target === "title") title.selected = true;
     else if (names.includes(current)) property.value = current;
     else empty.selected = true;
-    propertyHint.textContent = this.recipe.target === "title" ? "Changes the filename of each copy, not its contents."
-      : query?.state === "loading" ? "Finding text properties…"
-      : query?.state === "error" ? query.message
-      : query?.state === "ready" && current && !names.includes(current) ? `“${current}” is not available in this folder.`
-      : query?.state === "ready" && !names.length ? "No nonblank text properties found in this folder’s notes."
-      : !query ? "Choose an input folder to see its text properties." : "";
+    propertyHint.textContent =
+      this.recipe.target === "title"
+        ? t("recipe.hint.titleTarget")
+        : query?.state === "loading"
+          ? t("recipe.hint.findingProperties")
+          : query?.state === "error"
+            ? query.message
+            : query?.state === "ready" && current && !names.includes(current)
+              ? t("recipe.hint.propertyUnavailable", { property: current })
+              : query?.state === "ready" && !names.length
+                ? t("recipe.hint.noPropertiesFound")
+                : !query
+                  ? t("recipe.hint.chooseInputForProperties")
+                  : "";
     this.renderResult();
   }
 
   private addChange(anchor: HTMLButtonElement): Promise<void> {
     return this.choose(anchor, {
-      title: "Add sound changes",
-      placeholder: "Search .lsc files…",
+      title: t("recipe.addSoundChangesTitle"),
+      placeholder: t("recipe.searchLscFiles"),
       options: async () => {
         const paths = await listRecipeSoundChanges(this.app.vault);
-        if (!paths.length) throw new Error("No .lsc files found in the vault.");
+        if (!paths.length) throw new Error(t("recipe.error.noLscFiles"));
         return paths.map((path) => ({ path, kind: "file" }));
       },
     }, (path, recipe) => {
@@ -336,7 +370,7 @@ export class RecipeView extends TextFileView {
     const { changes } = this.recipe;
     this.card.changes.empty();
     this.card.changes.hidden = changes.length === 0;
-    this.card.changeHint.textContent = changes.length ? "" : "Add at least one .lsc file to run the recipe.";
+    this.card.changeHint.textContent = changes.length ? "" : t("recipe.hint.addLscToRun");
     const list = this.card.changes;
     this.rows = changes.map((change, index) => this.renderChange(list, change, index, changes.length, !!open[index]));
   }
@@ -349,10 +383,10 @@ export class RecipeView extends TextFileView {
     const path = top.createSpan({ cls: "langscape-recipe-change-path", text: change.path });
     path.title = change.path;
     const actions = top.createDiv({ cls: "langscape-recipe-change-actions" });
-    const itemLabel = `${change.path} (step ${index + 1})`;
-    const up = iconButton(actions, `Move ${itemLabel} up`, "move-up", "arrow-up");
-    const down = iconButton(actions, `Move ${itemLabel} down`, "move-down", "arrow-down");
-    const remove = iconButton(actions, `Remove ${itemLabel}`, "remove-change", "x");
+    const stepParams = { path: change.path, step: index + 1 };
+    const up = iconButton(actions, t("recipe.moveChangeUp", stepParams), "move-up", "arrow-up");
+    const down = iconButton(actions, t("recipe.moveChangeDown", stepParams), "move-down", "arrow-down");
+    const remove = iconButton(actions, t("recipe.removeChange", stepParams), "remove-change", "x");
     up.disabled = index === 0;
     down.disabled = index === count - 1;
     up.addEventListener("click", () => { if (currentChange()) this.moveChange(index, -1); });
@@ -368,10 +402,10 @@ export class RecipeView extends TextFileView {
     });
 
     const details = row.createEl("details", { cls: "langscape-recipe-advanced" });
-    const summary = details.createEl("summary", { text: "Advanced" });
+    const summary = details.createEl("summary", { text: t("common.advanced") });
     const summaryCount = summary.createSpan({ cls: "langscape-recipe-rule-count" });
     const updateCount = (disabled: number) => {
-      summaryCount.textContent = disabled ? ` · ${disabled} skipped` : "";
+      summaryCount.textContent = disabled ? t("recipe.rulesSkipped", { count: disabled }) : "";
     };
     updateCount(change.disabledRules.length);
     const body = details.createDiv({ cls: "langscape-recipe-rules" });
@@ -389,18 +423,18 @@ export class RecipeView extends TextFileView {
     const showRules = async (): Promise<void> => {
       if (loading || !currentChange()) return;
       loading = true;
-      body.textContent = "Reading rules…";
+      body.textContent = t("recipe.readingRules");
       try {
         const file = this.app.vault.getAbstractFileByPath(change.path);
         if (!(file instanceof TFile) || file.extension.toLowerCase() !== "lsc") {
-          throw new Error("This sound-change file could not be found.");
+          throw new Error(t("recipe.error.lscNotFound"));
         }
         const rules = listRecipeRules(await this.app.vault.cachedRead(file));
         const current = currentChange();
         if (!current) return;
         body.empty();
         if (rules.length) {
-          body.createDiv({ cls: "langscape-recipe-hint", text: "Uncheck a rule to skip it for this step." });
+          body.createDiv({ cls: "langscape-recipe-hint", text: t("recipe.uncheckRuleHint") });
           const ruleList = body.createDiv({ cls: "langscape-recipe-rule-list" });
           for (const name of rules) {
             const label = ruleList.createEl("label", { cls: "langscape-recipe-rule" });
@@ -417,12 +451,15 @@ export class RecipeView extends TextFileView {
             });
           }
         } else {
-          body.createDiv({ cls: "langscape-recipe-hint", text: "No named rules found in this file." });
+          body.createDiv({ cls: "langscape-recipe-hint", text: t("recipe.noNamedRules") });
         }
         const unmatched = current.disabledRules.filter((name) => !rules.includes(name));
         if (unmatched.length) {
-          body.createDiv({ cls: "langscape-recipe-hint", text: `Saved rules no longer found: ${unmatched.join(", ")}.` });
-          const clear = button(body, "Clear missing rules", "clear-missing-rules");
+          body.createDiv({
+            cls: "langscape-recipe-hint",
+            text: t("recipe.savedRulesMissing", { rules: unmatched.join(", ") }),
+          });
+          const clear = button(body, t("recipe.clearMissingRules"), "clear-missing-rules");
           clear.addEventListener("click", () => {
             const entry = currentChange();
             if (!entry) return;
@@ -469,15 +506,17 @@ export class RecipeView extends TextFileView {
 
   private runBlocker(): string {
     const recipe = this.recipe;
-    if (!recipe || recipe.inputFolder === null) return "Choose an input folder.";
+    if (!recipe || recipe.inputFolder === null) return t("recipe.blocker.chooseInput");
     if (recipe.target !== "title") {
-      if (this.propertyQuery?.state === "loading") return "Finding properties…";
-      if (this.propertyQuery?.state === "error") return "Couldn’t read properties from the input folder.";
-      if (this.propertyQuery?.state !== "ready" || !this.propertyQuery.names.includes(recipe.property)) return "Choose the note title or a text property.";
+      if (this.propertyQuery?.state === "loading") return t("recipe.blocker.findingProperties");
+      if (this.propertyQuery?.state === "error") return t("recipe.blocker.couldNotReadProperties");
+      if (this.propertyQuery?.state !== "ready" || !this.propertyQuery.names.includes(recipe.property)) {
+        return t("recipe.blocker.chooseProperty");
+      }
     }
-    if (recipe.changes.length === 0) return "Add a sound-change file.";
-    if (recipe.outputFolder === null) return "Choose an output folder.";
-    if (recipe.inputFolder === recipe.outputFolder) return "Choose an output folder different from the input folder.";
+    if (recipe.changes.length === 0) return t("recipe.blocker.addChange");
+    if (recipe.outputFolder === null) return t("recipe.blocker.chooseOutput");
+    if (recipe.inputFolder === recipe.outputFolder) return t("recipe.blocker.sameFolders");
     return "";
   }
 
@@ -488,8 +527,12 @@ export class RecipeView extends TextFileView {
     const running = this.runningFor !== null;
     fields.disabled = this.runningFor === this.revision;
     run.disabled = running || !!blocker;
-    const status = running ? { state: "running", message: fields.disabled ? "Running recipe…" : "Waiting for the previous run…" }
-      : this.result ?? { state: "idle", message: blocker || "Ready to run." };
+    const status = running
+      ? {
+          state: "running",
+          message: fields.disabled ? t("recipe.status.running") : t("recipe.status.waiting"),
+        }
+      : this.result ?? { state: "idle", message: blocker || t("recipe.status.ready") };
     result.dataset.state = status.state;
     result.textContent = status.message;
   }
@@ -509,10 +552,14 @@ export class RecipeView extends TextFileView {
         recipe,
         apply: (changes, words) => this.lexurgy.apply(changes, words),
       });
-      result = {
-        state: "success",
-        message: `Wrote ${written} ${written === 1 ? "note" : "notes"}${skipped ? ` · ${skipped} skipped` : ""}.`,
-      };
+      const message = skipped
+        ? written === 1
+          ? t("recipe.result.wroteOneWithSkipped", { skipped })
+          : t("recipe.result.wroteManyWithSkipped", { count: written, skipped })
+        : written === 1
+          ? t("recipe.result.wroteOne")
+          : t("recipe.result.wroteMany", { count: written });
+      result = { state: "success", message };
     } catch (error) {
       result = { state: "error", message: describeError(error) };
     } finally {
