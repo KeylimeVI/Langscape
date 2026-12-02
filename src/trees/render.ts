@@ -1,7 +1,14 @@
 import type { FontManager } from "../fonts/manager";
 import { createTreeDrag } from "./drag";
 import { decorateFontSpans } from "../fonts/render";
-import { isValidSyntaxTreeLabel, type SyntaxTreeNode } from "./model";
+import {
+  appendSyntaxTreeSubtext,
+  getTrailingSyntaxTreeSubtext,
+  isValidSyntaxTreeLabel,
+  parseSyntaxTreeLabel,
+  replaceSyntaxTreeSubtext,
+  type SyntaxTreeNode,
+} from "./model";
 
 export interface SyntaxTreeActions {
   /**
@@ -160,7 +167,13 @@ export function renderSyntaxTree(
   setAlignmentIcon(alignButton, alignment);
 
   const beginEdit = (context: NodeContext) => {
-    if (!editable || context.label.dataset.editing === "true") return;
+    if (
+      !editable ||
+      context.label.dataset.editing === "true" ||
+      context.label.dataset.editingSubtext === "true"
+    ) {
+      return;
+    }
     context.label.dataset.editing = "true";
     // Keep the input outside CodeMirror. A native input nested in the CM
     // contenteditable leaks keystrokes into the Markdown source.
@@ -223,12 +236,135 @@ export function renderSyntaxTree(
     input.select();
   };
 
+  const beginSubtextEdit = (
+    context: NodeContext,
+    explicitTarget?: { start: number; end: number; element?: HTMLElement }
+  ) => {
+    if (
+      !editable ||
+      context.label.dataset.editing === "true" ||
+      context.label.dataset.editingSubtext === "true"
+    ) {
+      return;
+    }
+
+    const segments = parseSyntaxTreeLabel(context.node.label);
+    const target = explicitTarget
+      ? segments.find(
+          (segment) =>
+            segment.type === "subtext" &&
+            segment.start === explicitTarget.start &&
+            segment.end === explicitTarget.end
+        ) ?? null
+      : getTrailingSyntaxTreeSubtext(context.node.label);
+
+    const subtextEl =
+      explicitTarget?.element ??
+      (target
+        ? context.label.querySelector<HTMLElement>(
+            `.langscape-tree-subtext[data-subtext-start="${target.start}"][data-subtext-end="${target.end}"]`
+          )
+        : null);
+
+    context.label.dataset.editingSubtext = "true";
+    if (subtextEl) subtextEl.dataset.editing = "true";
+
+    const input = doc.body.createEl("input", {
+      type: "text",
+      cls: "langscape-tree-edit langscape-tree-subtext-edit",
+      value: target?.text ?? "",
+      attr: {
+        placeholder: "feature",
+        "aria-label": target?.text ? "Edit node subtext" : "Add node subtext",
+      },
+    });
+
+    const winWidth = doc.defaultView?.innerWidth ?? 1200;
+    if (subtextEl) {
+      const rect = subtextEl.getBoundingClientRect();
+      const width = Math.max(64, rect.width + 16);
+      input.style.left = `${Math.max(4, Math.min(rect.left - 4, winWidth - width - 8))}px`;
+      input.style.top = `${Math.max(4, rect.top - 2)}px`;
+      input.style.width = `${width}px`;
+      input.style.height = `${Math.max(22, rect.height + 4)}px`;
+    } else {
+      const rect = context.label.getBoundingClientRect();
+      const width = 76;
+      input.style.left = `${Math.max(4, Math.min(rect.right - 2, winWidth - width - 8))}px`;
+      input.style.top = `${Math.max(4, rect.bottom - 18)}px`;
+      input.style.width = `${width}px`;
+      input.style.height = "22px";
+    }
+
+    let finished = false;
+    const cleanup = () => {
+      input.remove();
+      context.label.dataset.editingSubtext = "false";
+      if (subtextEl) subtextEl.dataset.editing = "false";
+    };
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      paintLabel(context, manager, doc);
+    };
+    const commit = () => {
+      if (finished) return;
+      finished = true;
+      const nextSubtext = input.value.trim();
+      cleanup();
+      const nextLabel = target
+        ? replaceSyntaxTreeSubtext(context.node.label, target, nextSubtext)
+        : appendSyntaxTreeSubtext(context.node.label, nextSubtext);
+      if (!isValidSyntaxTreeLabel(nextLabel)) {
+        paintLabel(context, manager, doc);
+        return;
+      }
+      if (nextLabel !== context.node.label) {
+        context.node.label = nextLabel;
+        notify();
+        return;
+      }
+      paintLabel(context, manager, doc);
+    };
+
+    for (const type of ["pointerdown", "click", "keydown", "keypress", "keyup", "beforeinput", "input"]) {
+      input.addEventListener(type, (event) => {
+        event.stopPropagation();
+      });
+    }
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancel();
+      }
+    });
+    input.addEventListener("blur", commit);
+    input.focus();
+    input.select();
+  };
+
   const bindLabel = (context: NodeContext) => {
     if (!editable) return;
     const { label } = context;
     label.tabIndex = 0;
     label.setAttribute("role", "button");
-    drag?.addNode(context, () => beginEdit(context));
+    drag?.addNode(context, (event) => {
+      const target = event.target as HTMLElement | null;
+      const subtextEl = target?.closest?.<HTMLElement>(".langscape-tree-subtext");
+      if (subtextEl && context.label.contains(subtextEl)) {
+        const start = Number(subtextEl.dataset.subtextStart);
+        const end = Number(subtextEl.dataset.subtextEnd);
+        if (Number.isInteger(start) && Number.isInteger(end)) {
+          beginSubtextEdit(context, { start, end, element: subtextEl });
+          return;
+        }
+      }
+      beginEdit(context);
+    });
 
     label.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === "F2") {
@@ -257,10 +393,15 @@ export function renderSyntaxTree(
     bindLabel(context);
 
     if (editable) {
-      const add = row.createEl("button", {
+      const bottomControls = row.createDiv({ cls: "langscape-tree-bottom-controls" });
+      const add = bottomControls.createEl("button", {
         type: "button",
         cls: "langscape-tree-add",
         text: "+",
+        attr: {
+          "aria-label": "Add child node",
+          title: "Add child node",
+        },
       });
       add.addEventListener("pointerdown", (event) => {
         event.preventDefault();
@@ -273,10 +414,36 @@ export function renderSyntaxTree(
         notify();
       });
 
+      const hasSubtext = Boolean(getTrailingSyntaxTreeSubtext(node.label)?.text);
+      const subtextLabel = hasSubtext ? "Edit subtext" : "Add subtext";
+      const subtextButton = bottomControls.createEl("button", {
+        type: "button",
+        cls: "langscape-tree-subtext-btn",
+        attr: {
+          "aria-label": subtextLabel,
+          title: subtextLabel,
+        },
+      });
+      setSubtextIcon(subtextButton);
+      subtextButton.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      subtextButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        beginSubtextEdit(context);
+      });
+
       if (parent || actions.onRemove) {
+        const removeLabel = parent ? "Delete node" : "Delete tree";
         const remove = row.createEl("button", {
           type: "button",
           cls: "langscape-tree-delete",
+          attr: {
+            "aria-label": removeLabel,
+            title: removeLabel,
+          },
         });
         setTrashIcon(remove);
         remove.addEventListener("pointerdown", (event) => {
@@ -368,6 +535,26 @@ function countNodes(node: SyntaxTreeNode): number {
   return 1 + node.children.reduce((total, child) => total + countNodes(child), 0);
 }
 
+function setSubtextIcon(button: HTMLButtonElement): void {
+  button.empty();
+  const svg = button.createSvg("svg", {
+    attr: {
+      viewBox: "0 0 24 24",
+      width: "14",
+      height: "14",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2.2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+  });
+  for (const definition of ["M9 5H5.5v14H9", "M15 5h3.5v14H15"]) {
+    svg.createSvg("path", { attr: { d: definition } });
+  }
+}
+
 function setTrashIcon(button: HTMLButtonElement): void {
   button.empty();
   const svg = button.createSvg("svg", {
@@ -410,14 +597,68 @@ function paintLabelText(
 ): void {
   label.empty();
   if (!text.trim()) {
+    label.classList.remove("has-subtext");
     label.createSpan({ cls: "langscape-tree-empty", text: "○" });
     return;
   }
-  label.textContent = text;
-  // Node labels can contain {nickname: text} font spans. A Live Preview
-  // widget lives inside CodeMirror's contenteditable, so include editable
-  // nodes here.
-  decorateFontSpans(label, manager, doc, { includeEditable: true });
+
+  const segments = parseSyntaxTreeLabel(text);
+  const hasVisibleSubtext = segments.some(
+    (segment) => segment.type === "subtext" && segment.text.length > 0
+  );
+
+  if (!hasVisibleSubtext) {
+    label.classList.remove("has-subtext");
+    const plain = segments
+      .filter((segment) => segment.type === "text")
+      .map((segment) => segment.text)
+      .join("")
+      .trim();
+    if (!plain) {
+      label.createSpan({ cls: "langscape-tree-empty", text: "○" });
+      return;
+    }
+    label.textContent = plain;
+    // Node labels can contain {nickname: text} font spans. A Live Preview
+    // widget lives inside CodeMirror's contenteditable, so include editable
+    // nodes here.
+    decorateFontSpans(label, manager, doc, { includeEditable: true });
+    return;
+  }
+
+  label.classList.add("has-subtext");
+  const hasMainText = segments.some(
+    (segment) => segment.type === "text" && segment.text.trim().length > 0
+  );
+  if (!hasMainText) {
+    const emptyMain = label.createSpan({ cls: "langscape-tree-label-main" });
+    emptyMain.createSpan({ cls: "langscape-tree-empty", text: "○" });
+  }
+
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
+    if (segment.type === "text") {
+      const next = segments[index + 1];
+      const value =
+        next?.type === "subtext" && next.text.length > 0
+          ? segment.text.replace(/\s+$/, "")
+          : segment.text;
+      if (!value) continue;
+      const mainSpan = label.createSpan({ cls: "langscape-tree-label-main", text: value });
+      decorateFontSpans(mainSpan, manager, doc, { includeEditable: true });
+      continue;
+    }
+    if (!segment.text) continue;
+    const subSpan = label.createSpan({
+      cls: "langscape-tree-subtext",
+      text: segment.text,
+      attr: {
+        "data-subtext-start": String(segment.start),
+        "data-subtext-end": String(segment.end),
+      },
+    });
+    decorateFontSpans(subSpan, manager, doc, { includeEditable: true });
+  }
 }
 
 /**

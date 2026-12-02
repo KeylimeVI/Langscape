@@ -395,7 +395,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         const original = [
           "# Syntax Tree Workbench",
           "",
-          "{tree: S(NP(N({Noto-Sans-Gothic: 𐌰𐍆𐌰}), Adj(old)), VP(V(sees)), P(sky))}",
+          "{tree: S(NP[3sg](N[masc, sg]({Noto-Sans-Gothic: 𐌰𐍆𐌰}), Adj(old)), VP(V[3sg.prs](sees)), P(sky))}",
           "",
         ].join("\n");
 
@@ -409,30 +409,134 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         );
         await sleep(300);
 
+        const initialSubtexts = await cdp.eval(
+          `[...(${treeExpr}).querySelectorAll('.langscape-tree-subtext')].map((el) => el.textContent)`
+        );
+        assert.deepEqual(
+          initialSubtexts,
+          ["3sg", "masc, sg", "3sg.prs"],
+          `Unexpected rendered subtexts: ${JSON.stringify(initialSubtexts)}`
+        );
+
+        const subtextGeometry = await cdp.eval(`(() => {
+          const labels = [...(${treeExpr}).querySelectorAll('.langscape-tree-label.has-subtext')];
+          return labels.map((label) => {
+            const main = label.querySelector('.langscape-tree-label-main');
+            const sub = label.querySelector('.langscape-tree-subtext');
+            const lr = label.getBoundingClientRect();
+            const mr = main.getBoundingClientRect();
+            const sr = sub.getBoundingClientRect();
+            return {
+              mainText: main.textContent,
+              subText: sub.textContent,
+              toTheRight: sr.left >= mr.right - 1,
+              lowerTop: sr.top > mr.top,
+              smallerFont: parseFloat(getComputedStyle(sub).fontSize) < parseFloat(getComputedStyle(main).fontSize),
+              containedVertically: sr.bottom <= lr.bottom + 1,
+              containedHorizontally: sr.right <= lr.right + 1,
+            };
+          });
+        })()`);
+        for (const item of subtextGeometry) {
+          assert.equal(item.toTheRight, true, `Subtext not to the right of main text: ${JSON.stringify(item)}`);
+          assert.equal(item.lowerTop, true, `Subtext not lowered below main text top: ${JSON.stringify(item)}`);
+          assert.equal(item.smallerFont, true, `Subtext font not smaller than main text: ${JSON.stringify(item)}`);
+          assert.equal(item.containedVertically, true, `Subtext overflows label bottom: ${JSON.stringify(item)}`);
+          assert.equal(item.containedHorizontally, true, `Subtext overflows label right: ${JSON.stringify(item)}`);
+        }
+        assertions.push("[] contents render as smaller bottom-right feature subtext contained cleanly inside the node label");
+
         const initialShot = recorder.screenshotPath("d05-syntax-tree-initial.png");
         await cdp.captureElement(".langscape-tree-widget", initialShot, { padding: 24, scale: 2 });
         screenshots.push({
           id: "d05-syntax-tree-initial",
           filePath: initialShot,
-          caption: "Syntax tree widget with Gothic font inside a leaf node and SVG connector lines",
+          caption: "Syntax tree widget with feature subtexts (3sg, masc, sg, 3sg.prs), Gothic font leaf, and SVG connector lines",
           checkCriteria: [
             "Hierarchical tree S -> NP, VP, P is cleanly laid out with straight/crisp SVG branches connecting parents to children.",
+            "Feature subtexts (`3sg`, `masc, sg`, `3sg.prs`) appear smaller to the bottom-right of `NP`, `N`, and `V` without raw `[` `]` brackets or edge overlap.",
             "The Gothic leaf renders actual Gothic glyphs (𐌰𐍆𐌰) without raw `{Noto-Sans-Gothic: ...}` syntax.",
             "No overlapping node labels or disconnected edges.",
           ],
         });
 
-        // Real pointer drag-and-drop: reparent P under VP.
         const getLabelPoint = (text) =>
           cdp.eval(`(() => {
             const tree = ${treeExpr};
             const label = [...tree.querySelectorAll('.langscape-tree-label')]
-              .find((el) => el.textContent.trim() === ${JSON.stringify(text)});
+              .find((el) => {
+                const main = el.querySelector('.langscape-tree-label-main');
+                return (main ? main.textContent : el.textContent).trim() === ${JSON.stringify(text)};
+              });
             if (!label) return null;
             const r = label.getBoundingClientRect();
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
           })()`);
 
+        // Hover P to reveal the bottom + and [] subtext buttons side-by-side, then add a subtext via the button.
+        const pHover = await waitFor(() => getLabelPoint("P"), 5_000, "P label for hover");
+        await cdp.hoverPoint(pHover.x, pHover.y);
+        await sleep(250);
+        const subtextBtnInfo = await waitFor(
+          () =>
+            cdp.eval(`(() => {
+              const tree = ${treeExpr};
+              const label = [...tree.querySelectorAll('.langscape-tree-label')]
+                .find((el) => el.textContent.trim() === 'P');
+              const row = label?.closest('.langscape-tree-label-row');
+              const addBtn = row?.querySelector('.langscape-tree-add');
+              const subBtn = row?.querySelector('.langscape-tree-subtext-btn');
+              if (!addBtn || !subBtn) return null;
+              const style = getComputedStyle(row.querySelector('.langscape-tree-bottom-controls'));
+              if (Number(style.opacity) < 0.9) return null;
+              const lr = label.getBoundingClientRect();
+              const ar = addBtn.getBoundingClientRect();
+              const sr = subBtn.getBoundingClientRect();
+              return {
+                x: sr.left + sr.width / 2,
+                y: sr.top + sr.height / 2,
+                sideBySide: Math.abs(ar.top - sr.top) <= 2 && sr.left >= ar.right,
+                belowLabel: ar.top >= lr.bottom - 3 && sr.top >= lr.bottom - 3,
+              };
+            })()`),
+          5_000,
+          "visible subtext hover button alongside +"
+        );
+        assert.equal(subtextBtnInfo.sideBySide, true, `Hover buttons not side-by-side: ${JSON.stringify(subtextBtnInfo)}`);
+        assert.equal(subtextBtnInfo.belowLabel, true, `Hover buttons not positioned below label: ${JSON.stringify(subtextBtnInfo)}`);
+        const subtextBtnPoint = subtextBtnInfo;
+
+        const hoverShot = recorder.screenshotPath("d05-syntax-tree-hover.png");
+        await cdp.captureElement(".langscape-tree-widget", hoverShot, { padding: 24, scale: 2 });
+        screenshots.push({
+          id: "d05-syntax-tree-hover",
+          filePath: hoverShot,
+          caption: "Hovering node P reveals the + (new node) and [] (add subtext) buttons alongside each other",
+          checkCriteria: [
+            "Hovering P displays both the `+` child button and the `[]` subtext button side-by-side below the node label.",
+            "Both buttons are crisp, legible, and not clipped or overlapping child labels.",
+          ],
+        });
+
+        await cdp.clickPoint(subtextBtnPoint.x, subtextBtnPoint.y);
+        await waitFor(
+          () => cdp.eval(`Boolean(document.querySelector('input.langscape-tree-subtext-edit'))`),
+          5_000,
+          "subtext inline editor input"
+        );
+        await cdp.typeText("acc, sg");
+        await cdp.pressKey("Enter");
+        await waitFor(
+          async () => {
+            const val = await cdp.eval(`app.workspace.getMostRecentLeaf().view.editor.getValue()`);
+            return val.includes("P[acc, sg](sky)");
+          },
+          6_000,
+          "subtext addition Markdown update"
+        );
+        assertions.push("Hover subtext button adds [acc, sg] subtext to P and updates Markdown");
+
+        // Real pointer drag-and-drop: reparent P[acc, sg] under VP.
         const pStart = await waitFor(() => getLabelPoint("P"), 5_000, "P label");
         const vpTarget = await waitFor(() => getLabelPoint("VP"), 5_000, "VP label");
         await cdp.dragPoints(pStart, vpTarget, { steps: 10, stepDelayMs: 30 });
@@ -440,12 +544,12 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         await waitFor(
           async () => {
             const val = await cdp.eval(`app.workspace.getMostRecentLeaf().view.editor.getValue()`);
-            return val.includes("VP(V(sees), P(sky))");
+            return val.includes("VP(V[3sg.prs](sees), P[acc, sg](sky))");
           },
           6_000,
           "reparented syntax tree Markdown update"
         );
-        assertions.push("Pointer drag-and-drop reparented P(sky) under VP and updated Markdown");
+        assertions.push("Pointer drag-and-drop reparented P[acc, sg](sky) under VP and updated Markdown");
 
         // Toggle tree alignment button (center -> left) and capture updated tree.
         await cdp.clickSelector(".langscape-tree-widget .langscape-tree-align");
@@ -461,9 +565,9 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         screenshots.push({
           id: "d05-syntax-tree-edited",
           filePath: afterShot,
-          caption: "Syntax tree after dragging P(sky) under VP and toggling left alignment",
+          caption: "Syntax tree after adding acc, sg subtext to P, dragging P[acc, sg](sky) under VP, and toggling left alignment",
           checkCriteria: [
-            "P(sky) now appears as a child of VP alongside V(sees).",
+            "P with bottom-right `acc, sg` subtext now appears as a child of VP alongside V with `3sg.prs` subtext.",
             "Tree alignment shifted to left-aligned and SVG edges redrew cleanly to the new node positions.",
           ],
         });
@@ -896,6 +1000,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           "Submenu Test.md editor line"
         );
 
+        await cdp.hoverPoint(5, 5);
         const submenuInfo = await cdp.eval(`(() => {
           const view = app.workspace.getMostRecentLeaf()?.view;
           view?.editor?.setCursor({ line: 0, ch: 6 });

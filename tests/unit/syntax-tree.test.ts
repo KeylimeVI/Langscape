@@ -2,8 +2,13 @@
 import { describe, expect, it } from "vitest";
 import type { FontRecord } from "../../src/fonts/css";
 import {
+  appendSyntaxTreeSubtext,
+  formatSyntaxTreeSubtext,
+  getTrailingSyntaxTreeSubtext,
   isValidSyntaxTreeLabel,
+  parseSyntaxTreeLabel,
   parseSyntaxTreeLine,
+  replaceSyntaxTreeSubtext,
   serializeSyntaxTree,
 } from "../../src/trees/model";
 import { createSyntaxTreePostProcessor } from "../../src/trees/postprocess";
@@ -68,6 +73,53 @@ describe("syntax tree syntax", () => {
     expect(parseSyntaxTreeLine("{tree: NP(I), V(see)}")).toBeNull();
     expect(parseSyntaxTreeLine("{tree: }")).toBeNull();
     expect(parseSyntaxTreeLine("{tree: NP(, V(see))}")).toBeNull();
+    expect(parseSyntaxTreeLine("{tree: NP[3sg}")).toBeNull();
+  });
+
+  it("supports [] subtext features with commas, parens, nested brackets, escapes, and fonts", () => {
+    const source =
+      "{tree: S(NP[3sg, fem](Det[sg](the), N[+anim, 3(sg)]({tengwar: 𐌰𐍆𐌰}[nom])), VP(V[[+pst]](saw), N(\\[kæt\\][sg])))}";
+    const tree = parseSyntaxTreeLine(source);
+    expect(tree).not.toBeNull();
+    expect(tree?.children[0].label).toBe("NP[3sg, fem]");
+    expect(tree?.children[0].children[1].label).toBe("N[+anim, 3(sg)]");
+    expect(tree?.children[0].children[1].children[0].label).toBe("{tengwar: 𐌰𐍆𐌰}[nom]");
+    expect(tree?.children[1].children[0].label).toBe("V[[+pst]]");
+    expect(tree?.children[1].children[1].children[0].label).toBe("\\[kæt\\][sg]");
+    expect(serializeSyntaxTree(tree!)).toBe(source);
+  });
+
+  it("parses and updates label subtext segments cleanly", () => {
+    expect(parseSyntaxTreeLabel("NP[3sg, fem]")).toEqual([
+      { type: "text", text: "NP", start: 0, end: 2 },
+      { type: "subtext", text: "3sg, fem", start: 2, end: 12 },
+    ]);
+    expect(parseSyntaxTreeLabel("NP[[+pl]]")).toEqual([
+      { type: "text", text: "NP", start: 0, end: 2 },
+      { type: "subtext", text: "[+pl]", start: 2, end: 9 },
+    ]);
+    expect(parseSyntaxTreeLabel("\\[kæt\\][sg]")).toEqual([
+      { type: "text", text: "[kæt]", start: 0, end: 7 },
+      { type: "subtext", text: "sg", start: 7, end: 11 },
+    ]);
+    expect(parseSyntaxTreeLabel("{tengwar: [a]}")).toEqual([
+      { type: "text", text: "{tengwar: [a]}", start: 0, end: 14 },
+    ]);
+
+    expect(formatSyntaxTreeSubtext("3sg, fem")).toBe("[3sg, fem]");
+    expect(formatSyntaxTreeSubtext("[+pl]")).toBe("[[+pl]]");
+    expect(formatSyntaxTreeSubtext("a]b")).toBe("[a\\]b]");
+    expect(appendSyntaxTreeSubtext("NP", "3sg")).toBe("NP[3sg]");
+    expect(appendSyntaxTreeSubtext("NP", "   ")).toBe("NP");
+    const trailing = getTrailingSyntaxTreeSubtext("NP[3sg]")!;
+    expect(replaceSyntaxTreeSubtext("NP[3sg]", trailing, "3pl")).toBe("NP[3pl]");
+    expect(replaceSyntaxTreeSubtext("NP[3sg]", trailing, "")).toBe("NP");
+
+    expect(isValidSyntaxTreeLabel("NP[fem, sg]")).toBe(true);
+    expect(isValidSyntaxTreeLabel("NP[3(sg)]")).toBe(true);
+    expect(isValidSyntaxTreeLabel("NP[[+pl]]")).toBe(true);
+    expect(isValidSyntaxTreeLabel("[3sg]")).toBe(true);
+    expect(isValidSyntaxTreeLabel("NP[unclosed")).toBe(false);
   });
 });
 
@@ -257,6 +309,120 @@ describe("syntax tree rendering", () => {
     expect(asked).toBe(1);
     expect(tree.children.map((child) => child.label)).toEqual(["NP", "VP"]);
     expect(changes).toBe(0);
+    root.remove();
+  });
+
+  it("renders [] contents as bottom-right subtext including font spans and escapes", () => {
+    const tree = parseSyntaxTreeLine(
+      "{tree: S(NP[3sg, fem]({tengwar: 𐌰𐍆𐌰}[{tengwar: 𐌰}]), N(\\[kæt\\][sg]), [nom])}"
+    )!;
+    const root = renderSyntaxTree(tree, manager);
+    const labels = [...root.querySelectorAll<HTMLElement>(".langscape-tree-label")];
+
+    const npLabel = labels[1];
+    expect(npLabel.classList.contains("has-subtext")).toBe(true);
+    expect(npLabel.querySelector(".langscape-tree-label-main")?.textContent).toBe("NP");
+    expect(npLabel.querySelector(".langscape-tree-subtext")?.textContent).toBe("3sg, fem");
+
+    const gothicLabel = labels[2];
+    expect(gothicLabel.querySelector(".langscape-tree-label-main .langscape-font")?.textContent).toBe("𐌰𐍆𐌰");
+    expect(gothicLabel.querySelector(".langscape-tree-subtext .langscape-font")?.textContent).toBe("𐌰");
+
+    const ipaLabel = labels[4];
+    expect(ipaLabel.querySelector(".langscape-tree-label-main")?.textContent).toBe("[kæt]");
+    expect(ipaLabel.querySelector(".langscape-tree-subtext")?.textContent).toBe("sg");
+
+    const emptyMainLabel = labels[5];
+    expect(emptyMainLabel.querySelector(".langscape-tree-label-main .langscape-tree-empty")?.textContent).toBe("○");
+    expect(emptyMainLabel.querySelector(".langscape-tree-subtext")?.textContent).toBe("nom");
+  });
+
+  it("adds, edits, and removes subtext via the hover subtext button alongside +", () => {
+    const tree = parseSyntaxTreeLine("{tree: S(NP(cat))}")!;
+    const snapshots: string[] = [];
+    const root = renderSyntaxTree(tree, manager, document, {
+      onChange: (next) => snapshots.push(serializeSyntaxTree(next)),
+    });
+    document.body.appendChild(root);
+
+    const npRow = [...root.querySelectorAll<HTMLElement>(".langscape-tree-label-row")][1];
+    const bottomControls = npRow.querySelector(".langscape-tree-bottom-controls");
+    expect(bottomControls?.querySelector(".langscape-tree-add")).not.toBeNull();
+    const subtextBtn = bottomControls?.querySelector<HTMLButtonElement>(".langscape-tree-subtext-btn");
+    expect(subtextBtn).not.toBeNull();
+    expect(subtextBtn?.getAttribute("aria-label")).toBe("Add subtext");
+
+    // Empty submission on a node without subtext does not mutate Markdown.
+    subtextBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    let input = document.querySelector<HTMLInputElement>(".langscape-tree-subtext-edit")!;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe("");
+    input.dispatchEvent(new Event("blur"));
+    expect(snapshots).toEqual([]);
+
+    // Adding a feature subtext updates the node label and serializes cleanly.
+    subtextBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    input = document.querySelector<HTMLInputElement>(".langscape-tree-subtext-edit")!;
+    input.value = "fem, sg";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(tree.children[0].label).toBe("NP[fem, sg]");
+    expect(snapshots).toEqual(["{tree: S(NP[fem, sg](cat))}"]);
+    root.remove();
+
+    // Re-render with existing subtext: clicking the button edits or removes it.
+    const editedRoot = renderSyntaxTree(tree, manager, document, {
+      onChange: (next) => snapshots.push(serializeSyntaxTree(next)),
+    });
+    document.body.appendChild(editedRoot);
+    const editRow = [...editedRoot.querySelectorAll<HTMLElement>(".langscape-tree-label-row")][1];
+    const editBtn = editRow.querySelector<HTMLButtonElement>(".langscape-tree-subtext-btn")!;
+    expect(editBtn.getAttribute("aria-label")).toBe("Edit subtext");
+
+    // Escape cancels without firing onChange.
+    editBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    input = document.querySelector<HTMLInputElement>(".langscape-tree-subtext-edit")!;
+    expect(input.value).toBe("fem, sg");
+    input.value = "masc, pl";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(tree.children[0].label).toBe("NP[fem, sg]");
+    expect(snapshots).toHaveLength(1);
+
+    // Clearing the subtext removes [] cleanly.
+    editBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    input = document.querySelector<HTMLInputElement>(".langscape-tree-subtext-edit")!;
+    input.value = "";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(tree.children[0].label).toBe("NP");
+    expect(snapshots).toEqual([
+      "{tree: S(NP[fem, sg](cat))}",
+      "{tree: S(NP(cat))}",
+    ]);
+    editedRoot.remove();
+  });
+
+  it("edits a subtext directly when clicking on the rendered subtext", () => {
+    const tree = parseSyntaxTreeLine("{tree: S(NP[3sg](cat))}")!;
+    const snapshots: string[] = [];
+    const root = renderSyntaxTree(tree, manager, document, {
+      onChange: (next) => snapshots.push(serializeSyntaxTree(next)),
+    });
+    document.body.appendChild(root);
+
+    const subtext = root.querySelector<HTMLElement>(".langscape-tree-subtext")!;
+    subtext.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 })
+    );
+    subtext.dispatchEvent(
+      new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 })
+    );
+
+    const input = document.querySelector<HTMLInputElement>(".langscape-tree-subtext-edit")!;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe("3sg");
+    input.value = "3pl";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(tree.children[0].label).toBe("NP[3pl]");
+    expect(snapshots).toEqual(["{tree: S(NP[3pl](cat))}"]);
     root.remove();
   });
 });

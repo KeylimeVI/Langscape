@@ -1182,9 +1182,9 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 
 .langscape-tree-block {
   overflow-x: auto;
-  /* The leaf + control is absolutely positioned below its label; keep enough
-     room for it inside the scroll container so it is not clipped. */
-  padding: 0.65rem 2rem 2.6rem 0.25rem;
+  /* The leaf + and [] controls are absolutely positioned below their label; keep
+     enough room inside the scroll container so they are not clipped. */
+  padding: 0.65rem 2rem 2.6rem 1.25rem;
   scrollbar-width: thin;
 }
 
@@ -1245,13 +1245,13 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 }
 
 /* Transparent bridge below the text keeps a leaf node hovered while the
-   pointer travels down to its + control. */
+   pointer travels down to its bottom controls. */
 .langscape-tree-label-row::after {
   content: "";
   position: absolute;
   left: 50%;
   top: 100%;
-  width: 30px;
+  width: 60px;
   height: 31px;
   transform: translateX(-50%);
 }
@@ -1295,10 +1295,44 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
   user-select: none;
 }
 
+.langscape-tree-label.has-subtext {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.langscape-tree-label-main {
+  white-space: pre;
+  padding-bottom: 0.24em;
+}
+
+.langscape-tree-subtext {
+  display: inline-block;
+  margin-left: 0.14em;
+  font-size: 0.6875em;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--text-muted);
+  white-space: pre;
+}
+
+.langscape-tree-subtext + .langscape-tree-subtext {
+  margin-left: 0.32em;
+}
+
+.langscape-tree-subtext[data-editing="true"] {
+  visibility: hidden;
+}
+
 .langscape-tree-label:hover,
 .langscape-tree-label:focus-visible {
   color: var(--text-accent);
   outline: none;
+}
+
+.langscape-tree-label:hover .langscape-tree-subtext,
+.langscape-tree-label:focus-visible .langscape-tree-subtext {
+  color: var(--text-accent);
 }
 
 .langscape-tree-drop-side {
@@ -1354,7 +1388,9 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 }
 
 .is-tree-dragging .langscape-tree-label-row::after,
+.is-tree-dragging .langscape-tree-bottom-controls,
 .is-tree-dragging .langscape-tree-add,
+.is-tree-dragging .langscape-tree-subtext-btn,
 .is-tree-dragging .langscape-tree-delete {
   visibility: hidden;
 }
@@ -1386,6 +1422,7 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 
 
 .langscape-tree-add,
+.langscape-tree-subtext-btn,
 .langscape-tree-delete,
 .langscape-tree-align {
   display: flex;
@@ -1404,22 +1441,40 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 }
 
 .langscape-tree-add:hover,
+.langscape-tree-subtext-btn:hover,
 .langscape-tree-delete:hover,
 .langscape-tree-align:hover {
   color: var(--text-accent);
   border-color: var(--text-accent);
 }
 
-.langscape-tree-add {
+.langscape-tree-bottom-controls {
   position: absolute;
   top: calc(100% - 1px);
   left: 50%;
   transform: translateX(-50%);
-  width: 24px;
-  height: 24px;
-  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   opacity: 0;
   pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 3;
+}
+
+.langscape-tree-add,
+.langscape-tree-subtext-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.langscape-tree-add {
+  font-size: 17px;
+}
+
+.langscape-tree-subtext-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .langscape-tree-delete {
@@ -1440,9 +1495,9 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 
 /* Show controls only on the hovered label row or the innermost hovered node,
    tracked via JS rather than CSS :has() to avoid broad selector invalidation. */
-.langscape-tree-node.is-tree-hovered > .langscape-tree-label-row .langscape-tree-add,
+.langscape-tree-node.is-tree-hovered > .langscape-tree-label-row .langscape-tree-bottom-controls,
 .langscape-tree-node.is-tree-hovered > .langscape-tree-label-row .langscape-tree-delete,
-.langscape-tree-label-row:hover > .langscape-tree-add,
+.langscape-tree-label-row:hover > .langscape-tree-bottom-controls,
 .langscape-tree-label-row:hover > .langscape-tree-delete {
   opacity: 1;
   pointer-events: auto;
@@ -1485,6 +1540,16 @@ body input[type="text"].langscape-tree-edit.langscape-tree-edit:focus {
   outline: none;
   appearance: none;
   -webkit-appearance: none;
+}
+
+body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit,
+body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit:hover,
+body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit:focus {
+  min-width: 60px;
+  padding: 1px 5px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: left;
 }
 
 

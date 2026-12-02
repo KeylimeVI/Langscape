@@ -36,7 +36,7 @@ export function createTreeDrag(block: HTMLElement, onChange: () => void) {
   const win = doc.defaultView;
   const zones: DropZone[] = [];
 
-  const addNode = (anchor: TreeDragNode, edit: () => void): void => {
+  const addNode = (anchor: TreeDragNode, edit: (event: PointerEvent) => void): void => {
     zones.push({ element: anchor.label, anchor, kind: "child" });
     if (anchor.parent) {
       for (const kind of ["before", "after"] as const) {
@@ -141,7 +141,7 @@ export function createTreeDrag(block: HTMLElement, onChange: () => void) {
         const destination = preview && hit(pointer)?.destination;
         const clicked = !preview && distance(pointer) < 5;
         cancel();
-        if (clicked) edit();
+        if (clicked) edit(event);
         if (!destination || !parent) return;
         const index = parent.children.indexOf(node);
         if (index === -1) return;
