@@ -1184,7 +1184,7 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
   overflow-x: auto;
   /* The leaf + and [] controls are absolutely positioned below their label; keep
      enough room inside the scroll container so they are not clipped. */
-  padding: 0.65rem 2rem 2.6rem 1.25rem;
+  padding: 0.65rem 2.5rem 2.6rem 0.25rem;
   scrollbar-width: thin;
 }
 
@@ -1245,15 +1245,14 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 }
 
 /* Transparent bridge below the text keeps a leaf node hovered while the
-   pointer travels down to its bottom controls. */
+   pointer travels down to its bottom controls (+ centered, [] to the right). */
 .langscape-tree-label-row::after {
   content: "";
   position: absolute;
-  left: 50%;
+  left: calc(50% - 16px);
   top: 100%;
   width: 60px;
   height: 31px;
-  transform: translateX(-50%);
 }
 
 .langscape-tree-children {
@@ -1451,8 +1450,8 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 .langscape-tree-bottom-controls {
   position: absolute;
   top: calc(100% - 1px);
-  left: 50%;
-  transform: translateX(-50%);
+  /* Align the 24px + button with the center of the node, with [] to its right. */
+  left: calc(50% - 12px);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1464,6 +1463,7 @@ body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
 
 .langscape-tree-add,
 .langscape-tree-subtext-btn {
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
 }

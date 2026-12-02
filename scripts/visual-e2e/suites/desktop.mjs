@@ -492,9 +492,13 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
               const lr = label.getBoundingClientRect();
               const ar = addBtn.getBoundingClientRect();
               const sr = subBtn.getBoundingClientRect();
+              const labelCenterX = lr.left + lr.width / 2;
+              const addCenterX = ar.left + ar.width / 2;
               return {
                 x: sr.left + sr.width / 2,
                 y: sr.top + sr.height / 2,
+                addCenterDeltaX: Math.abs(addCenterX - labelCenterX),
+                addCentered: Math.abs(addCenterX - labelCenterX) <= 1.5,
                 sideBySide: Math.abs(ar.top - sr.top) <= 2 && sr.left >= ar.right,
                 belowLabel: ar.top >= lr.bottom - 3 && sr.top >= lr.bottom - 3,
               };
@@ -502,8 +506,10 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           5_000,
           "visible subtext hover button alongside +"
         );
+        assert.equal(subtextBtnInfo.addCentered, true, `New-node + button not aligned with node center: ${JSON.stringify(subtextBtnInfo)}`);
         assert.equal(subtextBtnInfo.sideBySide, true, `Hover buttons not side-by-side: ${JSON.stringify(subtextBtnInfo)}`);
         assert.equal(subtextBtnInfo.belowLabel, true, `Hover buttons not positioned below label: ${JSON.stringify(subtextBtnInfo)}`);
+        assertions.push("New-node + button stays centered under the hovered node with the [] subtext button to its right");
         const subtextBtnPoint = subtextBtnInfo;
 
         const hoverShot = recorder.screenshotPath("d05-syntax-tree-hover.png");
