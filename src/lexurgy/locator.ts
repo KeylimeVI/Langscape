@@ -49,22 +49,25 @@ interface LocatorNodeModules {
 let locatorModulesPromise: Promise<LocatorNodeModules | undefined> | undefined;
 
 async function loadLocatorNodeModules(): Promise<LocatorNodeModules | undefined> {
-  if (!Platform.isDesktopApp) return undefined;
+  if (!Platform.isDesktop || !Platform.isDesktopApp) return undefined;
   if (!locatorModulesPromise) {
     locatorModulesPromise = (async () => {
-      if (!Platform.isDesktopApp) return undefined;
-      const [childProcess, fsMod, osMod, pathMod] = await Promise.all([
-        import("node:child_process"),
-        import("node:fs"),
-        import("node:os"),
-        import("node:path"),
-      ]);
-      return {
-        execFile: childProcess.execFile,
-        fs: fsMod.promises,
-        os: osMod,
-        path: pathMod,
-      };
+      if (Platform.isDesktop) {
+        if (!Platform.isDesktopApp) return undefined;
+        const [childProcess, fsMod, osMod, pathMod] = await Promise.all([
+          import("node:child_process"),
+          import("node:fs"),
+          import("node:os"),
+          import("node:path"),
+        ]);
+        return {
+          execFile: childProcess.execFile,
+          fs: fsMod.promises,
+          os: osMod,
+          path: pathMod,
+        };
+      }
+      return undefined;
     })();
   }
   return locatorModulesPromise;

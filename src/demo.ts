@@ -148,10 +148,12 @@ async function writeIfMissing(
   const existing = app.vault.getAbstractFileByPath(normalized);
   if (existing) return;
   await ensureVaultFolder(app, normalized.split("/").slice(0, -1).join("/"));
-  if (binary && content instanceof ArrayBuffer) {
-    await app.vault.createBinary(normalized, content);
+  if (content instanceof ArrayBuffer) {
+    if (binary) {
+      await app.vault.createBinary(normalized, content);
+    }
   } else {
-    await app.vault.create(normalized, String(content));
+    await app.vault.create(normalized, content);
   }
 }
 

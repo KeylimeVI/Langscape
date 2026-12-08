@@ -17,20 +17,23 @@ export async function createDesktopVaultDisk(
   adapter: FileSystemAdapter,
   configDirs: string[]
 ): Promise<VaultDisk | undefined> {
-  if (!Platform.isDesktopApp) return undefined;
-  const { lstat, realpath, stat } = await import("node:fs/promises");
-  return {
-    // Don't follow file links: two vault-relative paths may name the same data.
-    stat: (path) => ifExists(() => lstat(adapter.getFullPath(path))),
-    realpath: (path) => ifAccessible(() => realpath(adapter.getFullPath(path))),
-    async isNestedVault(path) {
-      for (const configDir of configDirs) {
-        const config = await ifExists(() => stat(adapter.getFullPath(`${path}/${configDir}`)));
-        if (config?.isDirectory()) return true;
-      }
-      return false;
-    },
-  };
+  if (Platform.isDesktop) {
+    if (!Platform.isDesktopApp) return undefined;
+    const { lstat, realpath, stat } = await import("node:fs/promises");
+    return {
+      // Don't follow file links: two vault-relative paths may name the same data.
+      stat: (path) => ifExists(() => lstat(adapter.getFullPath(path))),
+      realpath: (path) => ifAccessible(() => realpath(adapter.getFullPath(path))),
+      async isNestedVault(path) {
+        for (const configDir of configDirs) {
+          const config = await ifExists(() => stat(adapter.getFullPath(`${path}/${configDir}`)));
+          if (config?.isDirectory()) return true;
+        }
+        return false;
+      },
+    };
+  }
+  return undefined;
 }
 
 function getErrnoCode(error: unknown): string | undefined {

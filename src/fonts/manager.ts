@@ -482,7 +482,8 @@ export class FontManager {
 
 function formatFontError(error: unknown): string {
   if (error instanceof Error) return error.message || error.name;
-  return String(error || t("fonts.manager.unknownError"));
+  if (typeof error === "string" && error.trim()) return error;
+  return t("fonts.manager.unknownError");
 }
 
 function stripSpaces(value: string): string {

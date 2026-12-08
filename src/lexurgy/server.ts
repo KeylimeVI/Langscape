@@ -127,14 +127,15 @@ export class LexurgyServer {
   async start(): Promise<void> {
     if (this.isRunning) return;
     if (this.starting) return this.starting;
-    if (!Platform.isDesktopApp) {
+    if (!Platform.isDesktop || !Platform.isDesktopApp) {
       throw new LexurgyError(t("lexurgy.error.desktopOnly"), { environmentError: true });
     }
     this.stopped = false;
-    const [{ spawn }, { createInterface }] = await Promise.all([
-      import("node:child_process"),
-      import("node:readline"),
-    ]);
+    const modules = await loadServerNodeModules();
+    if (!modules) {
+      throw new LexurgyError(t("lexurgy.error.desktopOnly"), { environmentError: true });
+    }
+    const { spawn, createInterface } = modules;
     if (this.stopped) {
       throw new LexurgyError(t("lexurgy.error.serverStopped"));
     }
@@ -292,7 +293,7 @@ export class LexurgyServer {
           /* already gone */
         }
       }, 2000);
-      if (typeof killTimer === "object" && killTimer !== null && "unref" in killTimer && typeof killTimer.unref === "function") {
+      if (isUnrefableTimer(killTimer)) {
         killTimer.unref();
       }
     }
@@ -429,6 +430,33 @@ function normalizeChanged(response: ChangedResponse): LexurgyApplyResult {
     ),
     traceLines: response.traceLines.slice(),
   };
+}
+
+async function loadServerNodeModules(): Promise<
+  | {
+      spawn: typeof import("node:child_process").spawn;
+      createInterface: typeof import("node:readline").createInterface;
+    }
+  | undefined
+> {
+  if (Platform.isDesktop) {
+    if (!Platform.isDesktopApp) return undefined;
+    const [{ spawn }, { createInterface }] = await Promise.all([
+      import("node:child_process"),
+      import("node:readline"),
+    ]);
+    return { spawn, createInterface };
+  }
+  return undefined;
+}
+
+function isUnrefableTimer(value: unknown): value is { unref: () => void } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "unref" in value &&
+    typeof (value as { unref?: unknown }).unref === "function"
+  );
 }
 
 function getErrnoCode(error: unknown): string | undefined {

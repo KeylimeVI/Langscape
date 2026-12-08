@@ -57,7 +57,7 @@ export function createMergedTablePostProcessor(app: App) {
 
   return async (el: HTMLElement, context: SectionContext): Promise<void> => {
     const tables = [...el.querySelectorAll<HTMLTableElement>("table")];
-    if (el.matches("table")) tables.unshift(el as HTMLTableElement);
+    if (el.instanceOf(HTMLTableElement)) tables.unshift(el);
     const candidates = tables.filter(
       (table) =>
         !table.closest(".langscape-table-skip") &&

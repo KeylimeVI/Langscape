@@ -109,7 +109,7 @@ function isObsidianTableWidget(value: unknown): value is ObsidianTableWidget {
   const candidate = value as Partial<ObsidianTableWidget>;
   return (
     Array.isArray(candidate.rows) &&
-    candidate.containerEl instanceof HTMLElement &&
+    candidate.containerEl?.instanceOf(HTMLElement) === true &&
     typeof candidate.getCellAt === "function" &&
     typeof candidate.getClosestCell === "function" &&
     typeof candidate.getSelectionBounds === "function" &&
@@ -304,7 +304,7 @@ function findMethodDescriptor<T extends object, K extends keyof T>(
   let current: object | null = target;
   while (current) {
     const desc = Object.getOwnPropertyDescriptor(current, key);
-    if (desc) return desc as TypedPropertyDescriptor<T[K]>;
+    if (desc) return desc;
     current = Object.getPrototypeOf(current) as object | null;
   }
   return undefined;
@@ -862,10 +862,10 @@ export class MergedTableController {
   private patchWidget(widget: ObsidianTableWidget): void {
     if (this.widgetRestorers.has(widget)) return;
 
-    const origGetClosestCell = widget.getClosestCell;
-    const origGetSelectionBounds = widget.getSelectionBounds;
-    const origDeselectCells = widget.deselectCells;
-    const origPlaceCursorInCell = widget.placeCursorInCell;
+    const origGetClosestCell = widget.getClosestCell.bind(widget);
+    const origGetSelectionBounds = widget.getSelectionBounds.bind(widget);
+    const origDeselectCells = widget.deselectCells.bind(widget);
+    const origPlaceCursorInCell = widget.placeCursorInCell?.bind(widget);
 
     const keys = [
       "getClosestCell",
@@ -882,11 +882,11 @@ export class MergedTableController {
     widget.getClosestCell = (clientX: number, clientY: number): ObsidianTableCell => {
       const closest = closestObsidianCell(widget, clientX, clientY);
       if (closest) return closest;
-      return origGetClosestCell.call(widget, clientX, clientY);
+      return origGetClosestCell(clientX, clientY);
     };
 
     widget.getSelectionBounds = (): ObsidianSelectionBounds | null => {
-      const raw = origGetSelectionBounds.call(widget);
+      const raw = origGetSelectionBounds();
       if (!raw) return null;
       const info = this.widgetLayout(widget);
       if (!info || info.layout.groups.length === 0) return raw;
@@ -906,7 +906,7 @@ export class MergedTableController {
 
     widget.deselectCells = (): void => {
       const prevCells = [...widget.selectedCells];
-      origDeselectCells.call(widget);
+      origDeselectCells();
       for (const cell of prevCells) {
         cell.el.classList.remove("langscape-table-selected");
         cell.el.removeAttribute("aria-selected");
@@ -1028,7 +1028,7 @@ export class MergedTableController {
             target = widget.getCellAt(group.r, group.c) ?? cell;
           }
         }
-        origPlaceCursorInCell.call(widget, target, position);
+        origPlaceCursorInCell(target, position);
       };
     }
 

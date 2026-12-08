@@ -387,6 +387,7 @@ describe("serialization", () => {
   it("escapes content that would otherwise look like a marker", () => {
     expect(escapeCell("<")).toBe("\\<");
     expect(escapeCell("a | b")).toBe("a \\| b");
+    expect(escapeCell("a \\| b | c")).toBe("a \\| b \\| c");
     expect(escapeCell("plain")).toBe("plain");
   });
 

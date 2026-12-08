@@ -25,14 +25,17 @@ export class LexurgyService {
   }
 
   private async getLegacyInstallDir(): Promise<string | undefined> {
-    if (!Platform.isDesktopApp) return undefined;
-    const adapter = this.plugin.app.vault.adapter;
-    if (!(adapter instanceof FileSystemAdapter)) return undefined;
-    const pluginDir =
-      this.plugin.manifest.dir ??
-      `${this.plugin.app.vault.configDir}/plugins/${this.plugin.manifest.id}`;
-    const pathMod = await import("node:path");
-    return pathMod.join(adapter.getBasePath(), pluginDir, "lexurgy");
+    if (Platform.isDesktop) {
+      if (!Platform.isDesktopApp) return undefined;
+      const adapter = this.plugin.app.vault.adapter;
+      if (!(adapter instanceof FileSystemAdapter)) return undefined;
+      const pluginDir =
+        this.plugin.manifest.dir ??
+        `${this.plugin.app.vault.configDir}/plugins/${this.plugin.manifest.id}`;
+      const pathMod = await import("node:path");
+      return pathMod.join(adapter.getBasePath(), pluginDir, "lexurgy");
+    }
+    return undefined;
   }
 
   async getEnvironment(force = false): Promise<LexurgyEnvironment> {

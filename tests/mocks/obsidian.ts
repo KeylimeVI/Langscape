@@ -152,6 +152,7 @@ export class Plugin extends Component {
 export class PluginSettingTab {
   containerEl: HTMLElement;
   settingItems: any[] = [];
+  private cleanups: Array<() => void> = [];
   constructor(public app: any, public plugin: any) {
     this.containerEl = document.createElement("div");
   }
@@ -163,8 +164,26 @@ export class PluginSettingTab {
     return undefined;
   }
   setControlValue(_key: string, _value: unknown): void | Promise<void> {}
-  display(): void {}
-  hide(): void {}
+  display(): void {
+    for (const cleanup of this.cleanups.splice(0)) cleanup();
+    this.containerEl.empty();
+    const renderItems = (items: any[]): void => {
+      for (const item of items) {
+        if (!item) continue;
+        if (item.type === "group" && Array.isArray(item.items)) {
+          renderItems(item.items);
+          continue;
+        }
+        const setting = new Setting(this.containerEl);
+        const cleanup = item.render?.(setting);
+        if (typeof cleanup === "function") this.cleanups.push(cleanup);
+      }
+    };
+    renderItems(this.getSettingDefinitions());
+  }
+  hide(): void {
+    for (const cleanup of this.cleanups.splice(0)) cleanup();
+  }
 }
 
 export class Modal {
@@ -225,7 +244,14 @@ export class TextFileView extends ItemView {
 }
 
 export class Setting {
-  constructor(public containerEl: HTMLElement) {}
+  settingEl: HTMLElement;
+  infoEl: HTMLElement;
+  controlEl: HTMLElement;
+  constructor(public containerEl: HTMLElement) {
+    this.settingEl = containerEl.createDiv({ cls: "setting-item" });
+    this.infoEl = this.settingEl.createDiv({ cls: "setting-item-info" });
+    this.controlEl = this.settingEl.createDiv({ cls: "setting-item-control" });
+  }
   setName(): this {
     return this;
   }

@@ -1567,6 +1567,7 @@ body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit,
 body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit:hover,
 body input[type="text"].langscape-tree-subtext-edit.langscape-tree-subtext-edit:focus {
   min-width: 60px;
+  height: 22px;
   padding: 1px 5px;
   font-size: 12px;
   line-height: 1.2;

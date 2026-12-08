@@ -296,7 +296,6 @@ export function renderSyntaxTree(
       input.style.left = `${Math.max(4, Math.min(rect.right - 2, winWidth - width - 8))}px`;
       input.style.top = `${Math.max(4, rect.bottom - 18)}px`;
       input.style.width = `${width}px`;
-      input.style.height = "22px";
     }
 
     let finished = false;

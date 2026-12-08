@@ -137,7 +137,9 @@ export function unescapeCell(raw: string): string {
 }
 
 export function escapeCell(text: string): string {
-  let value = text.replace(/\r?\n/g, "<br>").replace(/(?<!\\)\|/g, "\\|");
+  let value = text
+    .replace(/\r?\n/g, "<br>")
+    .replace(/\\?\|/g, (match) => (match.startsWith("\\") ? match : "\\|"));
   if (/^[<>^]+$/.test(value)) value = `\\${value}`;
   return value;
 }

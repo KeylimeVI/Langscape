@@ -3,7 +3,6 @@ import type { CustomFontConfig } from "./fonts/manager";
 import {
   Notice,
   PluginSettingTab,
-  Setting,
   TFile,
   setIcon,
   type SettingDefinitionItem,
@@ -182,33 +181,6 @@ export class LangscapeSettingTab extends PluginSettingTab {
     }
   }
 
-  display(): void {
-    const { containerEl } = this;
-    this.unsubscribeFonts();
-    containerEl.empty();
-    containerEl.addClass("langscape-settings");
-
-    // Obsidian 1.15+ renders Settings in its own window/Document, which does not
-    // fire workspace "window-open". Attach it so FontFaces render in previews.
-    this.plugin.fontManager.attachDocument(containerEl.ownerDocument);
-
-    this.renderFonts();
-    this.fontChangeUnsub = this.plugin.fontManager.onChange(() => {
-      if (!this.fontListContainer?.isConnected) {
-        this.unsubscribeFonts();
-        return;
-      }
-      this.plugin.fontManager.attachDocument(this.fontListContainer.ownerDocument);
-      this.renderFontList(this.fontListContainer);
-    });
-    if (this.plugin.lexurgy) this.renderLexurgy(this.plugin.lexurgy);
-    else this.containerEl.createEl("p", {
-      cls: "langscape-muted",
-      text: t("settings.lexurgy.desktopOnly"),
-    });
-    this.renderAbout();
-  }
-
   hide(): void {
     this.unsubscribeFonts();
     this.fontListContainer = null;
@@ -246,23 +218,6 @@ export class LangscapeSettingTab extends PluginSettingTab {
         })
       );
     }
-  }
-
-  private renderFonts(): void {
-    const { containerEl } = this;
-    const heading = new Setting(containerEl).setName(t("settings.fonts.heading")).setHeading();
-    heading.addButton((button) =>
-      button.setButtonText(t("settings.fonts.rescan")).onClick(async () => {
-        await this.rescanFonts();
-      })
-    );
-    containerEl.createEl("p", {
-      cls: "langscape-muted",
-      text: t("settings.fonts.vaultFontsDesc"),
-    });
-
-    this.fontListContainer = containerEl.createDiv({ cls: "langscape-font-settings-host" });
-    this.renderFontList(this.fontListContainer);
   }
 
   private renderFontList(host: HTMLElement): void {
@@ -417,61 +372,6 @@ export class LangscapeSettingTab extends PluginSettingTab {
     }
   }
 
-  private renderLexurgy(lexurgy: LexurgyService): void {
-    const { containerEl } = this;
-    new Setting(containerEl).setName(t("settings.lexurgy.heading")).setHeading();
-    const status = containerEl.createDiv({ cls: "langscape-lexurgy-setting-status" });
-    status.createDiv({ cls: "langscape-muted", text: t("common.checking") });
-    this.lexurgyStatusEl = status;
-    void this.refreshLexurgyStatus(lexurgy, status);
-
-    containerEl.createEl("p", { cls: "langscape-muted", text: getLexurgySetupHint() });
-    containerEl.createEl("a", {
-      text: t("settings.lexurgy.openReleases"),
-      href: LEXURGY_RELEASES_URL,
-      attr: { target: "_blank", rel: "noopener noreferrer" },
-    });
-    new Setting(containerEl)
-      .addButton((button) =>
-        button.setButtonText(t("settings.lexurgy.testButton")).onClick(async () => {
-          await this.testLexurgy(lexurgy, status);
-        })
-      );
-
-    const advanced = containerEl.createEl("details", { cls: "langscape-settings-details" });
-    advanced.createEl("summary", { text: t("common.advanced") });
-    const body = advanced.createDiv({ cls: "langscape-settings-details-body" });
-
-    new Setting(body)
-      .setName(t("settings.lexurgy.javaPathName"))
-      .setDesc(t("settings.lexurgy.javaPathDesc"))
-      .addText((text) =>
-        text
-          .setPlaceholder("/usr/bin/java")
-          .setValue(this.plugin.settings.javaPath)
-          .onChange(async (value) => {
-            await this.setControlValue("javaPath", value);
-          })
-      );
-
-    new Setting(body)
-      .setName(t("settings.lexurgy.lexurgyPathName"))
-      .setDesc(t("settings.lexurgy.lexurgyPathDesc"))
-      .addText((text) =>
-        text
-          .setPlaceholder("/home/you/lexurgy")
-          .setValue(this.plugin.settings.lexurgyPath)
-          .onChange(async (value) => {
-            await this.setControlValue("lexurgyPath", value);
-          })
-      );
-
-    body.createEl("p", {
-      cls: "langscape-muted",
-      text: t("settings.lexurgy.thirdPartyDesc"),
-    });
-  }
-
   private async refreshLexurgyStatus(lexurgy: LexurgyService, parent: HTMLElement, force = false): Promise<void> {
     try {
       const env = await lexurgy.getEnvironment(force);
@@ -506,12 +406,5 @@ export class LangscapeSettingTab extends PluginSettingTab {
         text: error instanceof Error ? error.message : String(error),
       });
     }
-  }
-
-  private renderAbout(): void {
-    this.containerEl.createEl("p", {
-      cls: "langscape-muted langscape-version",
-      text: `Langscape ${this.plugin.manifest.version}`,
-    });
   }
 }

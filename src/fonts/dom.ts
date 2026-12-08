@@ -851,14 +851,11 @@ export class FontDomDecorator {
     this.hidePreview();
     this.manager.attachDocument?.(doc);
 
-    const dom = doc.createElement("div");
-    dom.className = "langscape-font-live-preview langscape-font-live-preview-floating";
-    const labelEl = doc.createElement("span");
-    labelEl.className = "langscape-font-live-preview-label";
-    const previewEl = doc.createElement("span");
-    previewEl.className = "langscape-font-live-preview-text";
-    dom.appendChild(labelEl);
-    dom.appendChild(previewEl);
+    const dom = doc.body.createDiv({
+      cls: "langscape-font-live-preview langscape-font-live-preview-floating",
+    });
+    const labelEl = dom.createSpan({ cls: "langscape-font-live-preview-label" });
+    const previewEl = dom.createSpan({ cls: "langscape-font-live-preview-text" });
 
     const keepFocus = (event: Event) => {
       event.preventDefault();
@@ -867,7 +864,6 @@ export class FontDomDecorator {
     dom.addEventListener("mousedown", keepFocus);
     dom.addEventListener("pointerdown", keepFocus);
 
-    doc.body.appendChild(dom);
     this.preview = { doc, dom, labelEl, previewEl };
     return this.preview;
   }
