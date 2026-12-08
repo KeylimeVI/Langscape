@@ -584,6 +584,102 @@ export function expandRect(table: MarkdownTable, layout: TableLayout, rect: Tabl
   return out;
 }
 
+export interface CellCoord {
+  r: number;
+  c: number;
+}
+
+export function sameMergeGroup(layout: TableLayout, a: CellCoord, b: CellCoord): boolean {
+  if (a.r === b.r && a.c === b.c) return true;
+  const ga = layout.byCell[a.r]?.[a.c];
+  const gb = layout.byCell[b.r]?.[b.c];
+  return Boolean(ga && ga === gb);
+}
+
+export function isSingleCellSelection(layout: TableLayout, rect: TableRect): boolean {
+  const area = (rect.r2 - rect.r1 + 1) * (rect.c2 - rect.c1 + 1);
+  if (area <= 1) return true;
+  const group = layout.byCell[rect.r1]?.[rect.c1];
+  if (!group) return false;
+  return (
+    group.r === rect.r1 &&
+    group.c === rect.c1 &&
+    group.r + group.rowSpan - 1 === rect.r2 &&
+    group.c + group.colSpan - 1 === rect.c2
+  );
+}
+
+/**
+ * Resolve a cell-selection step (e.g. from drag or Shift+Arrow) against merged
+ * groups so selections never get trapped inside hidden covered cells and
+ * collapse cleanly when returning into the anchor's own cell or merge group.
+ *
+ * Returns `null` when the selection collapses to a single cell/group, or
+ * `"keep"` when a keyboard step hits the table boundary past a merge group.
+ */
+export function resolveSelectionHead(
+  layout: TableLayout,
+  anchor: CellCoord,
+  head: CellCoord,
+  prevAnchor: CellCoord | null,
+  prevHead: CellCoord | null,
+  isDragging: boolean
+): CellCoord | null | "keep" {
+  if (anchor.r === head.r && anchor.c === head.c) return null;
+
+  const headGroup = layout.byCell[head.r]?.[head.c] ?? null;
+  const headIsCovered = Boolean(headGroup && (head.r !== headGroup.r || head.c !== headGroup.c));
+
+  if (!headIsCovered) {
+    if (sameMergeGroup(layout, anchor, head)) return null;
+    return head;
+  }
+
+  const origin =
+    !isDragging && prevAnchor && prevHead && prevAnchor.r === anchor.r && prevAnchor.c === anchor.c
+      ? prevHead
+      : !isDragging && !prevHead
+        ? anchor
+        : null;
+
+  if (origin) {
+    const dr = head.r - origin.r;
+    const dc = head.c - origin.c;
+    if (Math.abs(dr) + Math.abs(dc) === 1) {
+      const originGroup = layout.byCell[origin.r]?.[origin.c] ?? null;
+      if (originGroup === headGroup && headGroup) {
+        const nextR =
+          dr > 0 ? headGroup.r + headGroup.rowSpan : dr < 0 ? headGroup.r - 1 : head.r;
+        const nextC =
+          dc > 0 ? headGroup.c + headGroup.colSpan : dc < 0 ? headGroup.c - 1 : head.c;
+        if (nextR < 0 || nextR >= layout.rows || nextC < 0 || nextC >= layout.columns) {
+          return "keep";
+        }
+        const next: CellCoord = { r: nextR, c: nextC };
+        if (sameMergeGroup(layout, anchor, next)) return null;
+        const landedGroup = layout.byCell[nextR]?.[nextC];
+        if (landedGroup && (nextR !== landedGroup.r || nextC !== landedGroup.c)) {
+          return {
+            r: dr < 0 ? landedGroup.r : dr > 0 ? landedGroup.r + landedGroup.rowSpan - 1 : nextR,
+            c: dc < 0 ? landedGroup.c : dc > 0 ? landedGroup.c + landedGroup.colSpan - 1 : nextC,
+          };
+        }
+        return next;
+      }
+      if (sameMergeGroup(layout, anchor, head)) return null;
+      if (headGroup) {
+        return {
+          r: dr < 0 ? headGroup.r : dr > 0 ? headGroup.r + headGroup.rowSpan - 1 : head.r,
+          c: dc < 0 ? headGroup.c : dc > 0 ? headGroup.c + headGroup.colSpan - 1 : head.c,
+        };
+      }
+    }
+  }
+
+  if (sameMergeGroup(layout, anchor, head)) return null;
+  return head;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Editing operations                                                         */
 /* -------------------------------------------------------------------------- */

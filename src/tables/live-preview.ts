@@ -8,6 +8,7 @@ import {
   expandRect,
   findTables,
   hasMarkers,
+  isSingleCellSelection,
   mergeDirectionally,
   mergeSelection,
   neighboringRect,
@@ -17,11 +18,15 @@ import {
   plainCellText,
   rectFromCell,
   resolveLayout,
+  resolveSelectionHead,
+  sameMergeGroup,
   serializeTable,
   splitCellAt,
+  type CellCoord,
   type MarkdownTable,
   type MergeDirection,
   type TableCell,
+  type TableLayout,
   type TableRect,
 } from "./model";
 import {
@@ -30,6 +35,7 @@ import {
   cellEditable,
   cellIsEmpty,
   clearSelection,
+  closestVisibleCellInTable,
   domRowTexts,
   isCoveredCell,
   paintSelection,
@@ -53,6 +59,168 @@ interface PendingFocus {
   r: number;
   c: number;
   expires: number;
+}
+
+export interface ObsidianTableCell {
+  row: number;
+  col: number;
+  el: HTMLTableCellElement;
+  table?: ObsidianTableWidget;
+}
+
+export interface ObsidianSelectionBounds {
+  minRow: number;
+  maxRow: number;
+  minCol: number;
+  maxCol: number;
+}
+
+export interface ObsidianTableWidget {
+  tableEl: HTMLTableElement | null;
+  containerEl: HTMLElement;
+  rows: ObsidianTableCell[][];
+  selectedCells: ObsidianTableCell[];
+  selectionAnchor: ObsidianTableCell | null;
+  selectionHead: ObsidianTableCell | null;
+  getCellAt(row: number, col: number): ObsidianTableCell | null;
+  getClosestCell(clientX: number, clientY: number): ObsidianTableCell;
+  getSelectionBounds(): ObsidianSelectionBounds | null;
+  validateSelectionBounds(bounds: ObsidianSelectionBounds): ObsidianSelectionBounds;
+  selectCells(anchor: ObsidianTableCell, head: ObsidianTableCell, isDragging?: boolean): void;
+  deselectCells(): void;
+  onCellSelectionChange(): void;
+  placeCursorInCell?(cell: ObsidianTableCell, position: string): void;
+}
+
+const OBSIDIAN_SELECTION_CLASSES = [
+  "mod-dragging",
+  "is-selected",
+  "start",
+  "end",
+  "top",
+  "bottom",
+] as const;
+
+const DRAG_IGNORE_SELECTOR =
+  ".table-row-drag-handle, .table-col-drag-handle, .table-row-btn, .table-col-btn";
+
+function isObsidianTableWidget(value: unknown): value is ObsidianTableWidget {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<ObsidianTableWidget>;
+  return (
+    Array.isArray(candidate.rows) &&
+    candidate.containerEl instanceof HTMLElement &&
+    typeof candidate.getCellAt === "function" &&
+    typeof candidate.getClosestCell === "function" &&
+    typeof candidate.getSelectionBounds === "function" &&
+    typeof candidate.validateSelectionBounds === "function" &&
+    typeof candidate.selectCells === "function" &&
+    typeof candidate.deselectCells === "function" &&
+    typeof candidate.onCellSelectionChange === "function"
+  );
+}
+
+function findObsidianTableWidget(tableEl: HTMLTableElement): ObsidianTableWidget | null {
+  const widgetEl = tableEl.closest<HTMLElement>(".cm-table-widget");
+  if (!widgetEl) return null;
+  const carrier = widgetEl as HTMLElement & {
+    cmTile?: { widget?: unknown };
+    cmView?: { widget?: unknown };
+  };
+  const candidate = carrier.cmTile?.widget ?? carrier.cmView?.widget ?? null;
+  if (!isObsidianTableWidget(candidate)) return null;
+  if (candidate.tableEl && candidate.tableEl !== tableEl) return null;
+  return candidate;
+}
+
+/**
+ * Geometry-based visible-cell lookup for Obsidian's TableWidget.
+ *
+ * Obsidian's built-in `getClosestCell` scans column 0 for the row and then
+ * breaks out of the row/column loops as soon as distance increases. Hidden
+ * covered cells (`display: none`) report `{0, 0, 0, 0}` rects, which causes
+ * that loop to abort immediately and snap the selection head to the cell
+ * before the first covered cell. Scanning visible cells by bounding-box
+ * containment and Euclidean box distance handles arbitrary rowspans, colspans,
+ * header-crossing merges, RTL layouts, and out-of-table drag clamping cleanly.
+ */
+function closestObsidianCell(
+  widget: ObsidianTableWidget,
+  clientX: number,
+  clientY: number
+): ObsidianTableCell | null {
+  let best: ObsidianTableCell | null = null;
+  let bestDistSq = Infinity;
+  let bestManhattan = Infinity;
+
+  for (const row of widget.rows) {
+    if (!row) continue;
+    for (const cell of row) {
+      const el = cell?.el;
+      if (!el || isCoveredCell(el)) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) continue;
+      if (
+        clientX >= box.left &&
+        clientX <= box.right &&
+        clientY >= box.top &&
+        clientY <= box.bottom
+      ) {
+        return cell;
+      }
+      const dx =
+        clientX < box.left ? box.left - clientX : clientX > box.right ? clientX - box.right : 0;
+      const dy =
+        clientY < box.top ? box.top - clientY : clientY > box.bottom ? clientY - box.bottom : 0;
+      const distSq = dx * dx + dy * dy;
+      const manhattan = dx + dy;
+      if (distSq < bestDistSq || (distSq === bestDistSq && manhattan < bestManhattan)) {
+        bestDistSq = distSq;
+        bestManhattan = manhattan;
+        best = cell;
+      }
+    }
+  }
+  return best;
+}
+
+function widgetSelectionMatchesDom(
+  widget: ObsidianTableWidget,
+  bounds: ObsidianSelectionBounds,
+  layout: TableLayout
+): boolean {
+  const expectedCount =
+    (bounds.maxRow - bounds.minRow + 1) * (bounds.maxCol - bounds.minCol + 1);
+  if (widget.selectedCells.length !== expectedCount) return false;
+  for (let u = bounds.minRow; u <= bounds.maxRow; u++) {
+    const row = widget.rows[u];
+    if (!row) return false;
+    for (let f = bounds.minCol; f <= bounds.maxCol; f++) {
+      const cell = row[f];
+      if (!cell) return false;
+      const el = cell.el;
+      if (
+        !el.classList.contains("is-selected") ||
+        !el.classList.contains("langscape-table-selected")
+      ) {
+        return false;
+      }
+      const group = layout.byCell[u]?.[f] ?? null;
+      const covered = Boolean(
+        (group && (u !== group.r || f !== group.c)) || isCoveredCell(el)
+      );
+      if (covered) continue;
+      const r1 = group ? group.r : u;
+      const r2 = group ? group.r + group.rowSpan - 1 : u;
+      const c1 = group ? group.c : f;
+      const c2 = group ? group.c + group.colSpan - 1 : f;
+      if (el.classList.contains("start") !== (c1 === bounds.minCol)) return false;
+      if (el.classList.contains("end") !== (c2 === bounds.maxCol)) return false;
+      if (el.classList.contains("top") !== (r1 === bounds.minRow)) return false;
+      if (el.classList.contains("bottom") !== (r2 === bounds.maxRow)) return false;
+    }
+  }
+  return true;
 }
 
 function selectionRect(selection: SelectionState, table: MarkdownTable): TableRect {
@@ -221,7 +389,10 @@ export function createMergedTableExtension(fontManager?: FontManager): Extension
 export class MergedTableController {
   private readonly metas = new WeakMap<HTMLTableElement, TableMeta>();
   private readonly selections = new WeakMap<HTMLTableElement, SelectionState>();
+  private readonly anchors = new WeakMap<HTMLTableElement, CellCoord>();
   private readonly selectionByLine = new Map<number, { state: SelectionState; at: number }>();
+  private readonly widgets = new WeakMap<HTMLTableElement, ObsidianTableWidget>();
+  private readonly widgetRestorers = new Map<ObsidianTableWidget, () => void>();
   private readonly bound = new WeakSet<HTMLTableElement>();
   private readonly known = new Set<HTMLTableElement>();
   private readonly cleanup: Array<() => void> = [];
@@ -238,12 +409,24 @@ export class MergedTableController {
     const doc = this.view.dom.ownerDocument;
     const clearOutside = (event: PointerEvent): void => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".cm-table-widget table")) return;
+      if (target?.closest(".menu")) return;
+      const clickedTable = target?.closest<HTMLTableElement>(".cm-table-widget table") ?? null;
       for (const tableEl of this.known) {
+        if (tableEl === clickedTable) continue;
+        const widget = this.widgets.get(tableEl);
+        if (widget) {
+          if (clickedTable !== null) widget.deselectCells();
+          continue;
+        }
         clearSelection(tableEl);
         this.selections.delete(tableEl);
+        this.anchors.delete(tableEl);
+        const meta = this.metas.get(tableEl);
+        if (meta) this.selectionByLine.delete(meta.startLine);
       }
-      this.selectionByLine.clear();
+      if (!clickedTable) {
+        this.selectionByLine.clear();
+      }
     };
     doc.addEventListener("pointerdown", clearOutside, true);
     this.cleanup.push(() => doc.removeEventListener("pointerdown", clearOutside, true));
@@ -275,6 +458,8 @@ export class MergedTableController {
     if (this.scanFrame !== null) {
       (this.view.dom.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.scanFrame);
     }
+    for (const restore of this.widgetRestorers.values()) restore();
+    this.widgetRestorers.clear();
     for (const tableEl of this.known) {
       resetTableLayout(tableEl);
     }
@@ -377,27 +562,39 @@ export class MergedTableController {
         layout.groups
           .map((group) => `${group.r},${group.c},${group.rowSpan},${group.colSpan},${group.contentR},${group.contentC}`)
           .join(";");
+      let layoutChanged = false;
       if (
         tableEl.dataset.langscapeSignature !== signature ||
         !layoutMatchesDom(tableEl, layout)
       ) {
         applyTableLayout(tableEl, meta.table, layout);
         tableEl.dataset.langscapeSignature = signature;
+        layoutChanged = true;
       }
-      const saved = this.selectionByLine.get(meta.startLine);
-      if (saved) {
-        if (Date.now() - saved.at < 60_000) {
-          this.selections.set(tableEl, saved.state);
-        } else {
-          this.selectionByLine.delete(meta.startLine);
+
+      const widget = this.attachWidget(tableEl);
+      if (widget) {
+        this.syncWidgetSelection(tableEl, meta, layout, widget, layoutChanged);
+      } else {
+        const saved = this.selectionByLine.get(meta.startLine);
+        if (saved) {
+          if (Date.now() - saved.at < 60_000) {
+            this.selections.set(tableEl, saved.state);
+          } else {
+            this.selectionByLine.delete(meta.startLine);
+          }
         }
+        const selection = this.selections.get(tableEl);
+        const expanded = selection
+          ? expandRect(meta.table, layout, selectionRect(selection, meta.table))
+          : null;
+        paintSelection(
+          tableEl,
+          layout,
+          expanded && !isSingleCellSelection(layout, expanded) ? expanded : null
+        );
       }
-      const selection = this.selections.get(tableEl);
-      paintSelection(
-        tableEl,
-        layout,
-        selection ? expandRect(meta.table, layout, selectionRect(selection, meta.table)) : null
-      );
+
       this.decorateStaticCells(tableEl);
       this.bind(tableEl);
 
@@ -407,11 +604,25 @@ export class MergedTableController {
       }
     }
 
+    const activeWidgets = new Set<ObsidianTableWidget>();
+    for (const tableEl of current) {
+      const widget = this.widgets.get(tableEl);
+      if (widget) activeWidgets.add(widget);
+    }
+
     for (const tableEl of this.known) {
       if (!current.has(tableEl)) {
         this.selections.delete(tableEl);
+        this.anchors.delete(tableEl);
         resetTableLayout(tableEl);
         this.known.delete(tableEl);
+      }
+    }
+
+    for (const [widget, restore] of this.widgetRestorers) {
+      if (!activeWidgets.has(widget)) {
+        restore();
+        this.widgetRestorers.delete(widget);
       }
     }
 
@@ -534,19 +745,331 @@ export class MergedTableController {
     this.scheduleScan();
   }
 
+  private attachWidget(tableEl: HTMLTableElement): ObsidianTableWidget | null {
+    const widget = findObsidianTableWidget(tableEl);
+    if (!widget) {
+      this.widgets.delete(tableEl);
+      return null;
+    }
+    this.widgets.set(tableEl, widget);
+    this.patchWidget(widget);
+    return widget;
+  }
+
+  private widgetLayout(
+    widget: ObsidianTableWidget
+  ): { tableEl: HTMLTableElement; meta: TableMeta; layout: TableLayout } | null {
+    const tableEl = widget.tableEl;
+    if (!tableEl) return null;
+    let meta = this.metas.get(tableEl) ?? null;
+    if (
+      !meta ||
+      meta.table.rows.length !== widget.rows.length ||
+      (widget.rows[0] && meta.table.columns !== widget.rows[0].length)
+    ) {
+      meta = this.locate(tableEl);
+      if (meta) this.metas.set(tableEl, meta);
+    }
+    if (!meta) return null;
+    return { tableEl, meta, layout: resolveLayout(meta.table) };
+  }
+
+  private applyWidgetSelectionClasses(
+    widget: ObsidianTableWidget,
+    bounds: ObsidianSelectionBounds,
+    layout: TableLayout | null,
+    isDragging: boolean
+  ): void {
+    const selected: ObsidianTableCell[] = [];
+    for (let u = bounds.minRow; u <= bounds.maxRow; u++) {
+      const row = widget.rows[u];
+      if (!row) continue;
+      for (let f = bounds.minCol; f <= bounds.maxCol; f++) {
+        const cell = row[f];
+        if (!cell) continue;
+        const group = layout?.byCell[u]?.[f] ?? null;
+        const covered = Boolean(
+          (group && (u !== group.r || f !== group.c)) || isCoveredCell(cell.el)
+        );
+        cell.el.classList.add("is-selected", "langscape-table-selected");
+        cell.el.setAttribute("aria-selected", "true");
+        if (isDragging) cell.el.classList.add("mod-dragging");
+        if (!covered) {
+          const r1 = group ? group.r : u;
+          const r2 = group ? group.r + group.rowSpan - 1 : u;
+          const c1 = group ? group.c : f;
+          const c2 = group ? group.c + group.colSpan - 1 : f;
+          if (c1 === bounds.minCol) cell.el.classList.add("start");
+          if (c2 === bounds.maxCol) cell.el.classList.add("end");
+          if (r1 === bounds.minRow) cell.el.classList.add("top");
+          if (r2 === bounds.maxRow) cell.el.classList.add("bottom");
+        }
+        selected.push(cell);
+      }
+    }
+    widget.selectedCells = selected;
+    widget.containerEl.classList.add("has-selection");
+  }
+
+  private syncWidgetSelection(
+    tableEl: HTMLTableElement,
+    meta: TableMeta,
+    layout: TableLayout,
+    widget: ObsidianTableWidget,
+    layoutChanged: boolean
+  ): void {
+    if (widget.selectionAnchor && widget.selectionHead) {
+      const bounds = widget.getSelectionBounds();
+      if (
+        bounds &&
+        !isSingleCellSelection(layout, {
+          r1: bounds.minRow,
+          c1: bounds.minCol,
+          r2: bounds.maxRow,
+          c2: bounds.maxCol,
+        })
+      ) {
+        if (layoutChanged || !widgetSelectionMatchesDom(widget, bounds, layout)) {
+          const wasDragging = widget.selectedCells.some((cell) =>
+            cell.el.classList.contains("mod-dragging")
+          );
+          for (const cell of tableEl.querySelectorAll<HTMLTableCellElement>("th, td")) {
+            cell.classList.remove(...OBSIDIAN_SELECTION_CLASSES);
+          }
+          clearSelection(tableEl);
+          this.applyWidgetSelectionClasses(widget, bounds, layout, wasDragging);
+        }
+        const state: SelectionState = {
+          anchorR: widget.selectionAnchor.row,
+          anchorC: widget.selectionAnchor.col,
+          focusR: widget.selectionHead.row,
+          focusC: widget.selectionHead.col,
+        };
+        this.selections.set(tableEl, state);
+        this.selectionByLine.set(meta.startLine, { state, at: Date.now() });
+        return;
+      }
+      widget.deselectCells();
+      return;
+    }
+
+    if (tableEl.querySelector(".langscape-table-selected")) {
+      clearSelection(tableEl);
+    }
+    this.selections.delete(tableEl);
+  }
+
+  private patchWidget(widget: ObsidianTableWidget): void {
+    if (this.widgetRestorers.has(widget)) return;
+
+    const origGetClosestCell = widget.getClosestCell;
+    const origGetSelectionBounds = widget.getSelectionBounds;
+    const origDeselectCells = widget.deselectCells;
+    const origPlaceCursorInCell = widget.placeCursorInCell;
+
+    const keys = [
+      "getClosestCell",
+      "getSelectionBounds",
+      "selectCells",
+      "deselectCells",
+      ...(origPlaceCursorInCell ? ["placeCursorInCell"] : []),
+    ] as const;
+    const saved = new Map<string, PropertyDescriptor | undefined>();
+    for (const key of keys) {
+      saved.set(key, Object.getOwnPropertyDescriptor(widget, key));
+    }
+
+    widget.getClosestCell = (clientX: number, clientY: number): ObsidianTableCell => {
+      const closest = closestObsidianCell(widget, clientX, clientY);
+      if (closest) return closest;
+      return origGetClosestCell.call(widget, clientX, clientY);
+    };
+
+    widget.getSelectionBounds = (): ObsidianSelectionBounds | null => {
+      const raw = origGetSelectionBounds.call(widget);
+      if (!raw) return null;
+      const info = this.widgetLayout(widget);
+      if (!info || info.layout.groups.length === 0) return raw;
+      const expanded = expandRect(info.meta.table, info.layout, {
+        r1: raw.minRow,
+        c1: raw.minCol,
+        r2: raw.maxRow,
+        c2: raw.maxCol,
+      });
+      return widget.validateSelectionBounds({
+        minRow: expanded.r1,
+        maxRow: expanded.r2,
+        minCol: expanded.c1,
+        maxCol: expanded.c2,
+      });
+    };
+
+    widget.deselectCells = (): void => {
+      const prevCells = [...widget.selectedCells];
+      origDeselectCells.call(widget);
+      for (const cell of prevCells) {
+        cell.el.classList.remove("langscape-table-selected");
+        cell.el.removeAttribute("aria-selected");
+      }
+      const tableEl = widget.tableEl;
+      if (tableEl) {
+        clearSelection(tableEl);
+        this.selections.delete(tableEl);
+        const meta = this.metas.get(tableEl);
+        if (meta) this.selectionByLine.delete(meta.startLine);
+      }
+    };
+
+    widget.selectCells = (
+      anchor: ObsidianTableCell,
+      head: ObsidianTableCell,
+      isDragging = false
+    ): void => {
+      if (!anchor || !head) {
+        widget.deselectCells();
+        return;
+      }
+      if (anchor.table && anchor.table !== widget) {
+        anchor = head;
+      }
+      const info = this.widgetLayout(widget);
+      const prevAnchor = widget.selectionAnchor;
+      const prevHead = widget.selectionHead;
+
+      let nextHead = head;
+      if (info && info.layout.groups.length > 0) {
+        const resolved = resolveSelectionHead(
+          info.layout,
+          { r: anchor.row, c: anchor.col },
+          { r: head.row, c: head.col },
+          prevAnchor ? { r: prevAnchor.row, c: prevAnchor.col } : null,
+          prevHead ? { r: prevHead.row, c: prevHead.col } : null,
+          isDragging
+        );
+        if (resolved === "keep") return;
+        if (resolved === null) {
+          widget.deselectCells();
+          return;
+        }
+        nextHead = widget.getCellAt(resolved.r, resolved.c) ?? head;
+      } else if (anchor === head) {
+        widget.deselectCells();
+        return;
+      }
+
+      if (
+        prevAnchor === anchor &&
+        prevHead === nextHead &&
+        !isDragging &&
+        widget.selectedCells.length > 0
+      ) {
+        return;
+      }
+
+      widget.deselectCells();
+      if (anchor === nextHead) return;
+
+      widget.selectionAnchor = anchor;
+      widget.selectionHead = nextHead;
+      const bounds = widget.getSelectionBounds();
+      if (!bounds) {
+        widget.selectionAnchor = null;
+        widget.selectionHead = null;
+        return;
+      }
+      if (
+        info &&
+        isSingleCellSelection(info.layout, {
+          r1: bounds.minRow,
+          c1: bounds.minCol,
+          r2: bounds.maxRow,
+          c2: bounds.maxCol,
+        })
+      ) {
+        widget.selectionAnchor = null;
+        widget.selectionHead = null;
+        return;
+      }
+
+      this.applyWidgetSelectionClasses(widget, bounds, info?.layout ?? null, isDragging);
+      const doc = widget.containerEl.ownerDocument;
+      const domSelection = doc.getSelection();
+      if (domSelection && !domSelection.isCollapsed) {
+        const anchorNode = domSelection.anchorNode;
+        const anchorEl =
+          anchorNode?.nodeType === 1
+            ? (anchorNode as Element)
+            : anchorNode?.parentElement ?? null;
+        if (anchorEl && !anchorEl.closest(".cm-editor")) {
+          domSelection.removeAllRanges();
+        }
+      }
+      widget.onCellSelectionChange();
+
+      if (info) {
+        const state: SelectionState = {
+          anchorR: anchor.row,
+          anchorC: anchor.col,
+          focusR: nextHead.row,
+          focusC: nextHead.col,
+        };
+        this.selections.set(info.tableEl, state);
+        this.selectionByLine.set(info.meta.startLine, { state, at: Date.now() });
+      }
+    };
+
+    if (origPlaceCursorInCell) {
+      widget.placeCursorInCell = (cell: ObsidianTableCell, position: string): void => {
+        let target = cell;
+        const info = this.widgetLayout(widget);
+        if (info && cell) {
+          const group = info.layout.byCell[cell.row]?.[cell.col];
+          if (group && (group.r !== cell.row || group.c !== cell.col)) {
+            target = widget.getCellAt(group.r, group.c) ?? cell;
+          }
+        }
+        origPlaceCursorInCell.call(widget, target, position);
+      };
+    }
+
+    this.widgetRestorers.set(widget, () => {
+      for (const key of keys) {
+        const prev = saved.get(key);
+        if (prev) {
+          Object.defineProperty(widget, key, prev);
+        } else {
+          delete (widget as unknown as Record<string, unknown>)[key];
+        }
+      }
+    });
+  }
+
+  private clearTableSelection(tableEl: HTMLTableElement, meta?: TableMeta): void {
+    const widget = this.widgets.get(tableEl);
+    if (widget) {
+      widget.deselectCells();
+      return;
+    }
+    clearSelection(tableEl);
+    this.selections.delete(tableEl);
+    const info = meta ?? this.metas.get(tableEl);
+    if (info) this.selectionByLine.delete(info.startLine);
+  }
+
   private updateSelection(
     tableEl: HTMLTableElement,
     meta: TableMeta,
     selection: SelectionState
   ): void {
+    const layout = resolveLayout(meta.table);
+    const expanded = expandRect(meta.table, layout, selectionRect(selection, meta.table));
+    if (isSingleCellSelection(layout, expanded)) {
+      this.clearTableSelection(tableEl, meta);
+      return;
+    }
     this.selections.set(tableEl, selection);
     this.selectionByLine.set(meta.startLine, { state: selection, at: Date.now() });
-    const layout = resolveLayout(meta.table);
-    paintSelection(
-      tableEl,
-      layout,
-      expandRect(meta.table, layout, selectionRect(selection, meta.table))
-    );
+    paintSelection(tableEl, layout, expanded);
   }
 
   private bind(tableEl: HTMLTableElement): void {
@@ -555,55 +1078,82 @@ export class MergedTableController {
 
     tableEl.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
-      const cell = (event.target as HTMLElement | null)?.closest<HTMLTableCellElement>("th, td");
+      // Ensure Obsidian's TableWidget is patched before its own bubble-phase
+      // pointerdown handler runs on the cell. When Obsidian's native TableWidget
+      // is present, it owns pointer drag and Shift+click selection directly.
+      if (this.attachWidget(tableEl)) return;
+
+      const targetEl = event.target as HTMLElement | null;
+      if (targetEl?.closest(DRAG_IGNORE_SELECTOR)) return;
+      const cell = targetEl?.closest<HTMLTableCellElement>("th, td");
       const meta = this.metas.get(tableEl);
       if (!cell || !meta || !tableEl.contains(cell) || isCoveredCell(cell)) return;
       if (cell.dataset.langscapeR === undefined) return;
       const r = Number(cell.dataset.langscapeR);
       const c = Number(cell.dataset.langscapeC);
+      const layout = resolveLayout(meta.table);
+
       if (event.shiftKey) {
         const existing = this.selections.get(tableEl);
-        const anchor = existing ?? { anchorR: r, anchorC: c, focusR: r, focusC: c };
-        this.updateSelection(tableEl, meta, {
-          anchorR: anchor.anchorR,
-          anchorC: anchor.anchorC,
-          focusR: r,
-          focusC: c,
-        });
+        const savedAnchor = this.anchors.get(tableEl);
+        const anchorR = existing?.anchorR ?? savedAnchor?.r ?? r;
+        const anchorC = existing?.anchorC ?? savedAnchor?.c ?? c;
+        this.anchors.set(tableEl, { r: anchorR, c: anchorC });
+        if (sameMergeGroup(layout, { r: anchorR, c: anchorC }, { r, c })) {
+          this.clearTableSelection(tableEl, meta);
+        } else {
+          this.updateSelection(tableEl, meta, {
+            anchorR,
+            anchorC,
+            focusR: r,
+            focusC: c,
+          });
+        }
         return;
       }
-      this.updateSelection(tableEl, meta, {
-        anchorR: r,
-        anchorC: c,
-        focusR: r,
-        focusC: c,
-      });
 
-      const start = { x: event.clientX, y: event.clientY };
+      this.anchors.set(tableEl, { r, c });
+      this.clearTableSelection(tableEl, meta);
+
       let dragging = false;
       const doc = this.view.dom.ownerDocument;
       const onMove = (move: PointerEvent): void => {
-        if (!dragging && Math.hypot(move.clientX - start.x, move.clientY - start.y) < 4) {
-          return;
+        const over =
+          closestVisibleCellInTable(tableEl, move.clientX, move.clientY) ??
+          doc.elementFromPoint?.(move.clientX, move.clientY)?.closest<HTMLTableCellElement>(
+            "th, td"
+          ) ??
+          null;
+        if (!over || !tableEl.contains(over) || isCoveredCell(over)) return;
+        if (over.dataset.langscapeR === undefined) return;
+        const overR = Number(over.dataset.langscapeR);
+        const overC = Number(over.dataset.langscapeC);
+        const freshMeta = this.metas.get(tableEl) ?? meta;
+        const freshLayout = resolveLayout(freshMeta.table);
+        const sameCell = sameMergeGroup(freshLayout, { r, c }, { r: overR, c: overC });
+        if (!dragging && sameCell) return;
+        if (!dragging) {
+          dragging = true;
+          tableEl.classList.add("langscape-table-selecting");
         }
-        dragging = true;
-        tableEl.classList.add("langscape-table-selecting");
         doc.getSelection()?.removeAllRanges();
-        const target = doc.elementFromPoint(move.clientX, move.clientY);
-        const over = target?.closest<HTMLTableCellElement>("th, td");
-        if (!over || !tableEl.contains(over) || over.dataset.langscapeR === undefined) return;
-        this.updateSelection(tableEl, meta, {
-          anchorR: r,
-          anchorC: c,
-          focusR: Number(over.dataset.langscapeR),
-          focusC: Number(over.dataset.langscapeC),
-        });
+        if (sameCell) {
+          this.clearTableSelection(tableEl, freshMeta);
+        } else {
+          this.updateSelection(tableEl, freshMeta, {
+            anchorR: r,
+            anchorC: c,
+            focusR: overR,
+            focusC: overC,
+          });
+        }
         move.preventDefault();
       };
       const removeDragListeners = (): void => {
         tableEl.classList.remove("langscape-table-selecting");
         doc.removeEventListener("pointermove", onMove, true);
         doc.removeEventListener("pointerup", onUp, true);
+        doc.removeEventListener("pointercancel", onUp, true);
         const index = this.cleanup.indexOf(removeDragListeners);
         if (index >= 0) this.cleanup.splice(index, 1);
       };
@@ -612,6 +1162,7 @@ export class MergedTableController {
       };
       doc.addEventListener("pointermove", onMove, true);
       doc.addEventListener("pointerup", onUp, true);
+      doc.addEventListener("pointercancel", onUp, true);
       this.cleanup.push(removeDragListeners);
     }, true);
 
@@ -638,6 +1189,7 @@ export class MergedTableController {
         if (!result.ok) return;
         event.preventDefault();
         event.stopPropagation();
+        this.clearTableSelection(tableEl, meta);
         this.applyRows(tableEl, meta, result.rows, { r: result.rect.r1, c: result.rect.c1 });
       },
       true
@@ -676,28 +1228,38 @@ export class MergedTableController {
     const c = Number(cell.dataset.langscapeC);
     const table = meta.table;
     const layout = resolveLayout(table);
-    let selection = this.selections.get(tableEl);
-    if (!selection) {
-      const saved = this.selectionByLine.get(meta.startLine);
-      if (saved && Date.now() - saved.at < 60_000) {
-        selection = saved.state;
-        this.selections.set(tableEl, selection);
+    const widget = this.widgets.get(tableEl);
+
+    let rect: TableRect | null = null;
+    if (widget) {
+      const bounds = widget.getSelectionBounds();
+      if (bounds) {
+        rect = expandRect(table, layout, {
+          r1: bounds.minRow,
+          c1: bounds.minCol,
+          r2: bounds.maxRow,
+          c2: bounds.maxCol,
+        });
       }
     }
-    if (!selection) {
-      selection = { anchorR: r, anchorC: c, focusR: r, focusC: c };
-      this.updateSelection(tableEl, meta, selection);
+    if (!rect) {
+      let selection = this.selections.get(tableEl);
+      if (!selection) {
+        const saved = this.selectionByLine.get(meta.startLine);
+        if (saved && Date.now() - saved.at < 60_000) {
+          selection = saved.state;
+          this.selections.set(tableEl, selection);
+        }
+      }
+      if (selection) {
+        rect = expandRect(table, layout, selectionRect(selection, table));
+      }
     }
-    let rect = expandRect(table, layout, selectionRect(selection, table));
-    if (r < rect.r1 || r > rect.r2 || c < rect.c1 || c > rect.c2) {
-      selection = { anchorR: r, anchorC: c, focusR: r, focusC: c };
-      this.updateSelection(tableEl, meta, selection);
-      rect = rectFromCell(table, r, c);
+    if (!rect || r < rect.r1 || r > rect.r2 || c < rect.c1 || c > rect.c2) {
+      rect = expandRect(table, layout, rectFromCell(table, r, c));
     }
 
-    const rawRect = selectionRect(selection, table);
-    const rawArea = (rawRect.r2 - rawRect.r1 + 1) * (rawRect.c2 - rawRect.c1 + 1);
-    const canMerge = rawArea >= 2;
+    const canMerge = !isSingleCellSelection(layout, rect);
     const canSplit = groupSpanAt(table, r, c) > 1;
 
     menu.addSeparator();
@@ -712,6 +1274,7 @@ export class MergedTableController {
             new Notice(result.reason);
             return;
           }
+          this.clearTableSelection(tableEl, meta);
           this.applyRows(tableEl, meta, result.rows, {
             r: result.rect.r1,
             c: result.rect.c1,
@@ -729,6 +1292,7 @@ export class MergedTableController {
             new Notice(result.reason);
             return;
           }
+          this.clearTableSelection(tableEl, meta);
           this.applyRows(tableEl, meta, result.rows, { r, c });
         })
     );

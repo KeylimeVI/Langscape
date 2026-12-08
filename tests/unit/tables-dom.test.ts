@@ -5,6 +5,7 @@ import {
   applyTableLayout,
   cellAt,
   cellIsEmpty,
+  closestVisibleCellInTable,
   domRowTexts,
   paintSelection,
   resetTableLayout,
@@ -240,6 +241,107 @@ describe("merged table DOM rendering", () => {
     expect(tableEl.rows[0].cells[0].textContent).toBe("Title");
     expect(tableEl.rows[0].cells[0].rowSpan).toBe(2);
     expect(tableEl.rows[0].cells[0].colSpan).toBe(2);
+    tableEl.remove();
+  });
+
+  it("applies outer selection edge classes cleanly to merged anchor cells", () => {
+    const tableEl = renderDom([
+      ["A", "B", "C"],
+      ["v", "x", "y"],
+      ["^", "h", "<"],
+    ]);
+    const table = parseTableAt(
+      [
+        "| A | B | C |",
+        "| --- | --- | --- |",
+        "| v | x | y |",
+        "| ^ | h | < |",
+      ],
+      0
+    )!;
+    const layout = resolveLayout(table);
+    applyTableLayout(tableEl, table, layout);
+    paintSelection(tableEl, layout, { r1: 1, c1: 0, r2: 2, c2: 2 });
+
+    // (1,0) spans r1..r2, c0: touches top, bottom, and start edges of the selection.
+    const vCell = cellAt(tableEl, 1, 0)!;
+    expect(vCell.classList.contains("langscape-sel-top")).toBe(true);
+    expect(vCell.classList.contains("langscape-sel-bottom")).toBe(true);
+    expect(vCell.classList.contains("langscape-sel-start")).toBe(true);
+    expect(vCell.classList.contains("langscape-sel-end")).toBe(false);
+
+    // Covered cell (2,0) is still marked selected, with no outer edge classes.
+    const vCovered = cellAt(tableEl, 2, 0)!;
+    expect(vCovered.classList.contains("langscape-table-selected")).toBe(true);
+    expect(vCovered.classList.contains("langscape-sel-bottom")).toBe(false);
+
+    // (2,1) spans r2, c1..c2: touches bottom and end edges.
+    const hCell = cellAt(tableEl, 2, 1)!;
+    expect(hCell.classList.contains("langscape-sel-bottom")).toBe(true);
+    expect(hCell.classList.contains("langscape-sel-end")).toBe(true);
+    expect(hCell.classList.contains("langscape-sel-top")).toBe(false);
+    expect(hCell.classList.contains("langscape-sel-start")).toBe(false);
+
+    tableEl.remove();
+  });
+
+  it("finds the exact visible cell under or nearest a point despite hidden covered cells", () => {
+    const tableEl = renderDom([
+      ["A", "B", "<", "D", "E"],
+      ["v", "b1", "c1", "d1", "e1"],
+      ["^", "b2", "c2", "d2", "e2"],
+    ]);
+    const table = parseTableAt(
+      [
+        "| A | B | < | D | E |",
+        "| --- | --- | --- | --- | --- |",
+        "| v | b1 | c1 | d1 | e1 |",
+        "| ^ | b2 | c2 | d2 | e2 |",
+      ],
+      0
+    )!;
+    const layout = resolveLayout(table);
+    applyTableLayout(tableEl, table, layout);
+
+    // Assign realistic 100x40 grid rects; covered cells return 0x0 just like display:none.
+    const setRect = (cell: HTMLTableCellElement, left: number, top: number, width: number, height: number) => {
+      cell.getBoundingClientRect = () =>
+        ({
+          left,
+          top,
+          width,
+          height,
+          right: left + width,
+          bottom: top + height,
+          x: left,
+          y: top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    };
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 5; c++) {
+        const cell = cellAt(tableEl, r, c)!;
+        if (cell.classList.contains("langscape-table-covered")) {
+          setRect(cell, 0, 0, 0, 0);
+        } else {
+          const spanCols = cell.colSpan || 1;
+          const spanRows = cell.rowSpan || 1;
+          setRect(cell, 100 + c * 100, 100 + r * 40, spanCols * 100, spanRows * 40);
+        }
+      }
+    }
+
+    // Point to the right of a covered horizontal cell in row 0 -> hits D (0,3), NOT B (0,1).
+    expect(closestVisibleCellInTable(tableEl, 450, 120)).toBe(cellAt(tableEl, 0, 3));
+    // Point in row 2 despite col 0 being covered by rowspan=2 -> hits c2 (2,2).
+    expect(closestVisibleCellInTable(tableEl, 350, 200)).toBe(cellAt(tableEl, 2, 2));
+    // Point in lower half of merged col 0 (row 2 y-range) -> hits anchor v (1,0).
+    expect(closestVisibleCellInTable(tableEl, 150, 200)).toBe(cellAt(tableEl, 1, 0));
+    // Point outside the right edge at row 2 -> clamps to e2 (2,4).
+    expect(closestVisibleCellInTable(tableEl, 900, 200)).toBe(cellAt(tableEl, 2, 4));
+    // Point above the header over column 2 -> clamps to merged B (0,1).
+    expect(closestVisibleCellInTable(tableEl, 350, 20)).toBe(cellAt(tableEl, 0, 1));
+
     tableEl.remove();
   });
 });

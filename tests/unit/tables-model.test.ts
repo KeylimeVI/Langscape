@@ -5,6 +5,7 @@ import {
   expandRect,
   findTable,
   findTables,
+  isSingleCellSelection,
   mergeDirectionally,
   mergeSelection,
   normalizeRightMarkers,
@@ -12,6 +13,8 @@ import {
   parseTableAt,
   rectFromEditorSelection,
   resolveLayout,
+  resolveSelectionHead,
+  sameMergeGroup,
   serializeTable,
   splitCellAt,
   tableFromDomRows,
@@ -439,6 +442,105 @@ describe("selection mapping", () => {
       r2: 2,
       c2: 2,
     });
+  });
+
+  it("identifies single-cell and single-merge-group selections", () => {
+    const parsed = table([
+      "| A | B | C | D |",
+      "| --- | --- | --- | --- |",
+      "| m | < | c | d |",
+      "| ^ | < | e | f |",
+    ]);
+    const layout = resolveLayout(parsed);
+    expect(isSingleCellSelection(layout, { r1: 0, c1: 0, r2: 0, c2: 0 })).toBe(true);
+    expect(isSingleCellSelection(layout, { r1: 1, c1: 0, r2: 2, c2: 1 })).toBe(true);
+    expect(isSingleCellSelection(layout, { r1: 0, c1: 0, r2: 0, c2: 1 })).toBe(false);
+    expect(isSingleCellSelection(layout, { r1: 1, c1: 0, r2: 2, c2: 2 })).toBe(false);
+    expect(sameMergeGroup(layout, { r: 1, c: 0 }, { r: 2, c: 1 })).toBe(true);
+    expect(sameMergeGroup(layout, { r: 1, c: 0 }, { r: 1, c: 2 })).toBe(false);
+  });
+
+  it("steps Shift+Arrow selection cleanly past and back through merged cells", () => {
+    const parsed = table([
+      "| A | B | < | D |",
+      "| --- | --- | --- | --- |",
+      "| a | m | < | d |",
+      "| e | ^ | < | h |",
+      "| i | j | k | l |",
+    ]);
+    const layout = resolveLayout(parsed);
+
+    // Starting inside merged header (0,1..2), Shift+Right jumps past covered (0,2) to (0,3).
+    expect(
+      resolveSelectionHead(layout, { r: 0, c: 1 }, { r: 0, c: 2 }, null, null, false)
+    ).toEqual({ r: 0, c: 3 });
+
+    // Shrinking back from (0,3) into anchor's merge group (0,1..2) collapses selection.
+    expect(
+      resolveSelectionHead(
+        layout,
+        { r: 0, c: 1 },
+        { r: 0, c: 2 },
+        { r: 0, c: 1 },
+        { r: 0, c: 3 },
+        false
+      )
+    ).toBeNull();
+
+    // Starting at (0,0), Shift+Right -> (0,1), then Shift+Right skips (0,2) to (0,3).
+    expect(
+      resolveSelectionHead(layout, { r: 0, c: 0 }, { r: 0, c: 1 }, null, null, false)
+    ).toEqual({ r: 0, c: 1 });
+    expect(
+      resolveSelectionHead(
+        layout,
+        { r: 0, c: 0 },
+        { r: 0, c: 2 },
+        { r: 0, c: 0 },
+        { r: 0, c: 1 },
+        false
+      )
+    ).toEqual({ r: 0, c: 3 });
+
+    // Reversing with Shift+Left from (0,3) into covered (0,2) lands on (0,1) so the next
+    // Shift+Left reaches anchor (0,0) in one keystroke.
+    expect(
+      resolveSelectionHead(
+        layout,
+        { r: 0, c: 0 },
+        { r: 0, c: 2 },
+        { r: 0, c: 0 },
+        { r: 0, c: 3 },
+        false
+      )
+    ).toEqual({ r: 0, c: 1 });
+
+    // Side-entry into 2x2 merge (1..2, 1..2) from (2,0) via Shift+Right -> lands on (2,2),
+    // and reversing Shift+Left collapses straight back to (2,0).
+    expect(
+      resolveSelectionHead(layout, { r: 2, c: 0 }, { r: 2, c: 1 }, null, null, false)
+    ).toEqual({ r: 2, c: 2 });
+    expect(
+      resolveSelectionHead(
+        layout,
+        { r: 2, c: 0 },
+        { r: 2, c: 1 },
+        { r: 2, c: 0 },
+        { r: 2, c: 2 },
+        false
+      )
+    ).toBeNull();
+
+    // Stepping past a merged cell at the table edge keeps the existing selection.
+    const edgeParsed = table([
+      "| A | B | < |",
+      "| --- | --- | --- |",
+      "| a | b | c |",
+    ]);
+    const edgeLayout = resolveLayout(edgeParsed);
+    expect(
+      resolveSelectionHead(edgeLayout, { r: 0, c: 1 }, { r: 0, c: 2 }, null, null, false)
+    ).toBe("keep");
   });
 });
 

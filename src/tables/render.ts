@@ -74,6 +74,13 @@ function setHeaderRowUnified(table: HTMLTableElement, unified: boolean): void {
   table.classList.remove("langscape-table-unified");
 }
 
+const SELECTION_EDGE_CLASSES = [
+  "langscape-sel-top",
+  "langscape-sel-bottom",
+  "langscape-sel-start",
+  "langscape-sel-end",
+] as const;
+
 function clearTableCells(table: HTMLTableElement): void {
   table.classList.remove("langscape-merged-table", "langscape-table-selecting");
   table.removeAttribute("data-langscape-table");
@@ -86,7 +93,8 @@ function clearTableCells(table: HTMLTableElement): void {
     cell.classList.remove(
       "langscape-table-anchor",
       "langscape-table-covered",
-      "langscape-table-selected"
+      "langscape-table-selected",
+      ...SELECTION_EDGE_CLASSES
     );
     cell.removeAttribute("aria-selected");
   }
@@ -186,9 +194,9 @@ export function paintSelection(
     for (let c = 0; c < (cells[r]?.length ?? 0); c++) {
       const cell = cells[r][c];
       let selected = false;
+      const group = layout.byCell[r]?.[c] ?? null;
+      const target = group ? groupRect(group) : { r1: r, c1: c, r2: r, c2: c };
       if (rect) {
-        const group = layout.byCell[r]?.[c];
-        const target = group ? groupRect(group) : { r1: r, c1: c, r2: r, c2: c };
         selected = !(
           target.r2 < rect.r1 ||
           target.r1 > rect.r2 ||
@@ -199,15 +207,66 @@ export function paintSelection(
       cell.classList.toggle("langscape-table-selected", selected);
       if (selected) cell.setAttribute("aria-selected", "true");
       else cell.removeAttribute("aria-selected");
+
+      const covered = Boolean((group && (r !== group.r || c !== group.c)) || isCoveredCell(cell));
+      const edges = selected && rect && !covered;
+      cell.classList.toggle("langscape-sel-top", Boolean(edges && target.r1 === rect.r1));
+      cell.classList.toggle("langscape-sel-bottom", Boolean(edges && target.r2 === rect.r2));
+      cell.classList.toggle("langscape-sel-start", Boolean(edges && target.c1 === rect.c1));
+      cell.classList.toggle("langscape-sel-end", Boolean(edges && target.c2 === rect.c2));
     }
   }
 }
 
 export function clearSelection(tableEl: HTMLTableElement): void {
   for (const cell of tableEl.querySelectorAll<HTMLTableCellElement>("th, td")) {
-    cell.classList.remove("langscape-table-selected");
+    cell.classList.remove("langscape-table-selected", ...SELECTION_EDGE_CLASSES);
     cell.removeAttribute("aria-selected");
   }
+}
+
+/**
+ * Find the visible (non-covered) cell under or closest to `(clientX, clientY)`.
+ * Ignores hidden covered cells (whose `getBoundingClientRect()` is all zeros)
+ * and uses exact bounding-box containment with Euclidean box-distance clamping
+ * so dragging across merged cells or past table edges stays smooth and accurate.
+ */
+export function closestVisibleCellInTable(
+  tableEl: HTMLTableElement,
+  clientX: number,
+  clientY: number
+): HTMLTableCellElement | null {
+  let best: HTMLTableCellElement | null = null;
+  let bestDistSq = Infinity;
+  let bestManhattan = Infinity;
+
+  for (const row of tableCells(tableEl)) {
+    for (const cell of row) {
+      if (isCoveredCell(cell)) continue;
+      const box = cell.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) continue;
+      if (
+        clientX >= box.left &&
+        clientX <= box.right &&
+        clientY >= box.top &&
+        clientY <= box.bottom
+      ) {
+        return cell;
+      }
+      const dx =
+        clientX < box.left ? box.left - clientX : clientX > box.right ? clientX - box.right : 0;
+      const dy =
+        clientY < box.top ? box.top - clientY : clientY > box.bottom ? clientY - box.bottom : 0;
+      const distSq = dx * dx + dy * dy;
+      const manhattan = dx + dy;
+      if (distSq < bestDistSq || (distSq === bestDistSq && manhattan < bestManhattan)) {
+        bestDistSq = distSq;
+        bestManhattan = manhattan;
+        best = cell;
+      }
+    }
+  }
+  return best;
 }
 
 export function cellAt(tableEl: HTMLTableElement, r: number, c: number): HTMLTableCellElement | null {

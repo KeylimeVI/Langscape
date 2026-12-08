@@ -1572,10 +1572,73 @@ body .langscape-merged-table th.langscape-table-covered,
   display: none;
 }
 
-table .langscape-table-selected {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-  background-color: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+/* In Obsidian Live Preview, Obsidian's native .is-selected overlay draws the
+   single unified spreadsheet selection box (using our merge-aware edge classes).
+   Only paint Langscape's fallback overlay when .is-selected is absent so cells
+   never get double-tinted or individually outlined. */
+table th.langscape-table-selected:not(.is-selected),
+table td.langscape-table-selected:not(.is-selected) {
+  position: relative;
+}
+
+table th.langscape-table-selected:not(.is-selected)::after,
+table td.langscape-table-selected:not(.is-selected)::after {
+  pointer-events: none;
+  content: "";
+  display: block;
+  position: absolute;
+  inset: calc(-1 * var(--table-border-width, 1px));
+  background-color: var(
+    --table-selection,
+    color-mix(in srgb, var(--interactive-accent) 12%, transparent)
+  );
+  border: 0 solid var(--table-selection-border-color, var(--interactive-accent));
+  mix-blend-mode: var(--table-selection-blend-mode, normal);
+  z-index: 1;
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-top::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-top::after {
+  border-top-width: var(--table-selection-border-width, 2px);
+  top: calc(-1 * var(--table-selection-border-width, 2px));
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-bottom::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-bottom::after {
+  border-bottom-width: var(--table-selection-border-width, 2px);
+  bottom: calc(-1 * var(--table-selection-border-width, 2px));
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-start::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-start::after {
+  border-inline-start-width: var(--table-selection-border-width, 2px);
+  inset-inline-start: calc(-1 * var(--table-selection-border-width, 2px));
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-end::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-end::after {
+  border-inline-end-width: var(--table-selection-border-width, 2px);
+  inset-inline-end: calc(-1 * var(--table-selection-border-width, 2px));
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-top.langscape-sel-start::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-top.langscape-sel-start::after {
+  border-start-start-radius: var(--table-selection-border-radius, 4px);
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-top.langscape-sel-end::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-top.langscape-sel-end::after {
+  border-start-end-radius: var(--table-selection-border-radius, 4px);
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-bottom.langscape-sel-start::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-bottom.langscape-sel-start::after {
+  border-end-start-radius: var(--table-selection-border-radius, 4px);
+}
+
+table th.langscape-table-selected:not(.is-selected).langscape-sel-bottom.langscape-sel-end::after,
+table td.langscape-table-selected:not(.is-selected).langscape-sel-bottom.langscape-sel-end::after {
+  border-end-end-radius: var(--table-selection-border-radius, 4px);
 }
 
 table.langscape-table-selecting,
@@ -1667,7 +1730,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   .langscape-merged-table
   > tbody
   > tr.langscape-table-header-row
-  > th:nth-child(2n + 2):not(.langscape-table-selected) {
+  > th:nth-child(2n + 2) {
   background-color: var(--table-column-alt-background);
 }
 
