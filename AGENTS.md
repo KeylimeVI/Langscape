@@ -29,3 +29,14 @@
 ## Verification & Packaging
 
 - Run `npm run test:release` (`npm run verify && npm run package:release`) before committing and pushing to `beta`, so `main.js` and `dist/langscape-*.zip` are both up to date for testers using `scripts/install-from-homelab.sh`.
+
+## Persistent Roadmap & Backlog
+
+- Long-term project goals, feature ideas, and backlog items live in `ROADMAP.md` at the repository root.
+- Do **not** rely on an agent's ephemeral built-in/session task list (`todo_write` or equivalent) to store persistent roadmap items—reserve that strictly for per-turn implementation steps, since later tasks overwrite it and it does not persist across sessions.
+- When the user asks to add, reprioritize, or complete roadmap/backlog goals (or when you finish a roadmap feature), update `ROADMAP.md` and commit it to `beta`.
+
+## Container Tools & Dependencies
+
+- You are allowed to install any CLI tools, system libraries, or build/test dependencies you need inside the container (e.g., via `apt-get`, `npm`, `cargo`, etc.).
+- When running in DeepSeek Harness (DSH), run installs through the standard `bash` tool call; if the sandbox blocks an install outside the workspace, retry the exact command with the appropriate `sandbox_permissions` escalation and `justification` so DSH prompts the user to approve it rather than giving up.
