@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+
+- Move note inserts (Syntax tree and loaded custom fonts) into Obsidian's native **Insert** submenu, group file creation actions into a **Langscape** File Explorer submenu, and enable the font insert submenu inside Markdown table cells.
+- Add plaintext font editing with a live custom-font preview popover across Live Preview notes, Markdown table cells, and Obsidian Bases property cells (including the **Insert font text** command in Bases).
+- Add `[]` feature subtext and hover controls to syntax tree nodes.
+- Localize Langscape across 33 Obsidian locales.
+- Allow merged Markdown table cells to span across the header row and fix rectangular drag selection across merged cells in Live Preview.
+
 ## 1.0.5
 
 - Add declarative setting definitions (`getSettingDefinitions`) so Langscape settings appear in Obsidian's settings search.
