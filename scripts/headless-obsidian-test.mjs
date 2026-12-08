@@ -376,17 +376,25 @@ async function testFontCellAndClipboard(cdp) {
     const table = document.querySelectorAll('.cm-table-widget table')[2];
     const cell = table.rows[1].cells[1];
     const editor = cell.querySelector('.cm-editor');
+    const line = editor?.querySelector('.cm-line');
+    const editingSpan = line?.querySelector('.langscape-font-editing');
+    const previewSpan = document.querySelector('.cm-tooltip.langscape-font-live-preview .langscape-font-live-preview-text.langscape-font');
+    const inlineSpan = line?.querySelector('.langscape-font');
     return {
       active: Boolean(editor),
-      text: editor ? editor.textContent.trim() : cell.textContent.trim(),
-      spans: editor ? editor.querySelectorAll('.langscape-font').length : 0,
+      text: line ? line.textContent.trim() : cell.textContent.trim(),
+      hasEditing: Boolean(editingSpan),
+      hasFontSpan: Boolean(previewSpan || inlineSpan),
     };
   })()`);
   await ensure(active.active, "The font cell editor did not open.");
   await ensure(active.text === "𐌰𐍆𐌰", `The active cell shows ${JSON.stringify(active.text)}.`);
-  await ensure(active.spans > 0, "The active cell is missing its rendered font span.");
+  await ensure(active.hasFontSpan, "The active cell is missing its rendered font span or live preview.");
   const loaded = await cdp.eval(`(async () => {
-    const span = document.querySelectorAll('.cm-table-widget table')[2].querySelector('.cm-editor .langscape-font');
+    const table = document.querySelectorAll('.cm-table-widget table')[2];
+    const span =
+      document.querySelector('.cm-tooltip.langscape-font-live-preview .langscape-font-live-preview-text.langscape-font') ||
+      table.querySelector('.cm-editor .cm-line .langscape-font');
     const family = getComputedStyle(span).fontFamily;
     const faces = await document.fonts.load('16px ' + family, span.textContent);
     return { family, loadedFace: faces.some(face => face.family.includes('Noto Sans Gothic') && face.status === 'loaded'), registered: [...document.fonts].map(face => ({ family: face.family, status: face.status })), hasInjectedStyle: !!document.getElementById('langscape-font-faces') };
@@ -398,7 +406,9 @@ async function testFontCellAndClipboard(cdp) {
 
   await cdp.eval(`(() => {
     const table = document.querySelectorAll('.cm-table-widget table')[2];
-    const span = table.querySelector('.cm-editor .langscape-font');
+    const span =
+      table.querySelector('.cm-editor .cm-line .langscape-font-editing') ||
+      table.querySelector('.cm-editor .cm-line .langscape-font');
     const range = document.createRange();
     range.selectNodeContents(span);
     const selection = getSelection();

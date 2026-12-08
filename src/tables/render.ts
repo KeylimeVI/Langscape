@@ -5,6 +5,26 @@ import {
   type TableRect,
 } from "./model";
 
+const IGNORED_CELL_TEXT_SELECTOR =
+  ".langscape-font-live-preview, .langscape-font-empty-placeholder";
+
+function rawCellText(cell: HTMLTableCellElement): string {
+  if (!cell.querySelector(IGNORED_CELL_TEXT_SELECTOR)) {
+    return cell.textContent ?? "";
+  }
+  const doc = cell.ownerDocument;
+  const walker = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      return node.parentElement?.closest(IGNORED_CELL_TEXT_SELECTOR)
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  let out = "";
+  while (walker.nextNode()) out += walker.currentNode.nodeValue ?? "";
+  return out;
+}
+
 /** All <th>/<td> elements in visual row/column order (covered cells included). */
 export function tableCells(table: HTMLTableElement): HTMLTableCellElement[][] {
   return Array.from(table.rows).map((row) => Array.from(row.cells));
@@ -12,7 +32,7 @@ export function tableCells(table: HTMLTableElement): HTMLTableCellElement[][] {
 
 export function domRowTexts(table: HTMLTableElement): string[][] {
   return tableCells(table).map((row) =>
-    row.map((cell) => (cell.textContent ?? "").replace(/\u200b/g, "").trim())
+    row.map((cell) => rawCellText(cell).replace(/\u200b/g, "").trim())
   );
 }
 
@@ -290,7 +310,7 @@ export function cellEditable(cell: HTMLTableCellElement): HTMLElement {
 }
 
 export function cellText(cell: HTMLTableCellElement): string {
-  return (cell.textContent ?? "").replace(/\u200b/g, "").replace(/\u00a0/g, " ").trim();
+  return rawCellText(cell).replace(/\u200b/g, "").replace(/\u00a0/g, " ").trim();
 }
 
 export function cellIsEmpty(cell: HTMLTableCellElement): boolean {

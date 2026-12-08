@@ -102,7 +102,7 @@ const OBSIDIAN_SELECTION_CLASSES = [
 ] as const;
 
 const DRAG_IGNORE_SELECTOR =
-  ".table-row-drag-handle, .table-col-drag-handle, .table-row-btn, .table-col-btn";
+  ".table-row-drag-handle, .table-col-drag-handle, .table-row-btn, .table-col-btn, .langscape-font-live-preview, .langscape-font-empty-placeholder";
 
 function isObsidianTableWidget(value: unknown): value is ObsidianTableWidget {
   if (!value || typeof value !== "object") return false;
@@ -409,7 +409,7 @@ export class MergedTableController {
     const doc = this.view.dom.ownerDocument;
     const clearOutside = (event: PointerEvent): void => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".menu")) return;
+      if (target?.closest(".menu, .langscape-font-live-preview")) return;
       const clickedTable = target?.closest<HTMLTableElement>(".cm-table-widget table") ?? null;
       for (const tableEl of this.known) {
         if (tableEl === clickedTable) continue;

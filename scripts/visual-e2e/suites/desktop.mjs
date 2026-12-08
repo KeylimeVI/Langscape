@@ -119,20 +119,26 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           const table = document.querySelector('.cm-table-widget table');
           const cell = table.rows[1].cells[1];
           const editor = cell.querySelector('.cm-editor');
+          const line = editor?.querySelector('.cm-line');
+          const preview = document.querySelector('.cm-tooltip.langscape-font-live-preview .langscape-font-live-preview-text.langscape-font');
+          const inlineSpan = line?.querySelector('.langscape-font');
           return {
             hasEditor: Boolean(editor),
-            text: editor ? editor.textContent.trim() : cell.textContent.trim(),
-            spans: editor ? editor.querySelectorAll('.langscape-font').length : 0,
+            text: line ? line.textContent.trim() : cell.textContent.trim(),
+            hasEditing: Boolean(line?.querySelector('.langscape-font-editing')),
+            hasFontSpan: Boolean(preview || inlineSpan),
           };
         })()`);
         assert.equal(activeCell.hasEditor, true, "Table cell editor did not open");
         assert.equal(activeCell.text, "𐌰𐍆𐌰", `Unexpected active cell text: ${activeCell.text}`);
-        assert.ok(activeCell.spans > 0, "Missing rendered font span inside active table cell");
-        assertions.push("Active table cell renders custom Gothic font inline");
+        assert.equal(activeCell.hasFontSpan, true, "Missing rendered font span or live preview inside active table cell");
+        assertions.push("Active table cell shows plaintext editing with live custom Gothic font preview");
 
         // Select span and press Ctrl+C to verify clipboard preserves font markup.
         await cdp.eval(`(() => {
-          const span = document.querySelector('.cm-table-widget table .cm-editor .langscape-font');
+          const span =
+            document.querySelector('.cm-table-widget table .cm-editor .cm-line .langscape-font-editing') ||
+            document.querySelector('.cm-table-widget table .cm-editor .cm-line .langscape-font');
           const range = document.createRange();
           range.selectNodeContents(span);
           const sel = getSelection();

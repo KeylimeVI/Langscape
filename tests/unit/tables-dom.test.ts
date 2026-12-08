@@ -344,4 +344,33 @@ describe("merged table DOM rendering", () => {
 
     tableEl.remove();
   });
+
+  it("ignores font live preview tooltips and empty placeholders when reading cell text", () => {
+    const tableEl = renderDom([
+      ["Word", "Empty"],
+      ["𐌰𐍆𐌰", ""],
+    ]);
+    const wordCell = tableEl.rows[1].cells[0];
+    const tooltip = document.createElement("div");
+    tooltip.className = "cm-tooltip langscape-font-live-preview";
+    tooltip.innerHTML =
+      '<span class="langscape-font-live-preview-label">Noto Sans Gothic</span>' +
+      '<span class="langscape-font-live-preview-text">𐌰𐍆𐌰</span>';
+    wordCell.appendChild(tooltip);
+
+    const emptyCell = tableEl.rows[1].cells[1];
+    const placeholder = document.createElement("span");
+    placeholder.className = "langscape-font-empty-placeholder";
+    placeholder.textContent = "Noto Sans Gothic";
+    emptyCell.appendChild(placeholder);
+
+    expect(domRowTexts(tableEl)).toEqual([
+      ["Word", "Empty"],
+      ["𐌰𐍆𐌰", ""],
+    ]);
+    expect(cellIsEmpty(emptyCell)).toBe(true);
+    expect(cellIsEmpty(wordCell)).toBe(false);
+
+    tableEl.remove();
+  });
 });

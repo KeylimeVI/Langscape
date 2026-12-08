@@ -304,6 +304,9 @@ class EmptyFontPlaceholderWidget extends WidgetType {
       },
     });
     if (chip.ownerDocument !== doc) doc.adoptNode(chip);
+    chip.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+    });
     chip.addEventListener("mousedown", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -390,16 +393,42 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
       const labelEl = dom.createSpan({ cls: "langscape-font-live-preview-label" });
       const previewEl = dom.createSpan({ cls: "langscape-font-live-preview-text" });
 
-      // Clicking the preview pill must not steal focus and end editing.
-      dom.addEventListener("mousedown", (event) => {
+      // Clicking the preview pill must not steal focus, end editing, or trigger
+      // table cell drag selection when editing inside a table cell.
+      const keepFocus = (event: Event) => {
         event.preventDefault();
-      });
+        event.stopPropagation();
+      };
+      dom.addEventListener("mousedown", keepFocus);
+      dom.addEventListener("pointerdown", keepFocus);
 
+      let cleanupScroll: (() => void) | null = null;
+      if (isTableCellView(view)) {
+        const onAncestorScroll = (event: Event) => {
+          const target = event.target;
+          if (
+            target &&
+            target !== view.scrollDOM &&
+            typeof (target as Node).contains === "function" &&
+            (target as Node).contains(view.dom)
+          ) {
+            view.scrollDOM.dispatchEvent(new Event("scroll"));
+          }
+        };
+        doc.addEventListener("scroll", onAncestorScroll, true);
+        cleanupScroll = () => doc.removeEventListener("scroll", onAncestorScroll, true);
+      }
+
+      let wasHidden = false;
       const sync = (currentView: EditorView) => {
         const active = currentView.state.field(activeFontSpanField);
         if (!active) return;
-        const hidden = isTableCellView(currentView) || !isViewFocused(currentView);
+        const hidden = !isViewFocused(currentView);
         renderLivePreviewContent(dom, labelEl, previewEl, active.record, active.content, hidden);
+        if (wasHidden && !hidden) {
+          currentView.scrollDOM.dispatchEvent(new Event("scroll"));
+        }
+        wasHidden = hidden;
       };
 
       sync(view);
@@ -408,6 +437,10 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
         offset: { x: 0, y: 6 },
         update(viewUpdate: ViewUpdate) {
           sync(viewUpdate.view);
+        },
+        destroy() {
+          cleanupScroll?.();
+          cleanupScroll = null;
         },
       };
     },
@@ -607,7 +640,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
         key: "Escape",
         run(view) {
           const { state } = view;
-          if (isSourceMode(state) || isTableCellView(view)) return false;
+          if (isSourceMode(state)) return false;
           const active = state.field(activeFontSpanField);
           if (!active) return false;
           view.dispatch({ selection: { anchor: active.end } });
@@ -641,11 +674,6 @@ function build(
   const fontLines = new Set<number>();
   const selection = state.selection.ranges;
   const focused = isViewFocused(view);
-  // Table cells are edited in their own CodeMirror views. Obsidian includes
-  // this extension there, but the cursor is necessarily on the cell line while
-  // typing. Always show the rendered font in a table cell instead of dropping
-  // back to raw {font: ...} markup.
-  const inTableCell = isTableCellView(view);
 
   for (const { from, to } of view.visibleRanges) {
     const text = state.doc.sliceString(from, to);
@@ -664,7 +692,6 @@ function build(
       fontLines.add(lineStart);
 
       const editing =
-        !inTableCell &&
         focused &&
         selection.some((range) => range.from >= contentStart && range.to <= contentEnd);
 
@@ -702,7 +729,7 @@ function build(
             }),
           });
         }
-      } else if (!editing && !inTableCell) {
+      } else if (!editing) {
         decorations.push({
           from: contentStart,
           to: contentStart,

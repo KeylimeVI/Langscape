@@ -258,4 +258,105 @@ describe("font Live Preview editing", () => {
       enterView.destroy();
     }
   });
+
+  it("provides the same plaintext editing, live preview, placeholder, and Escape behavior inside table cells", async () => {
+    const scroller = document.createElement("div");
+    const widget = document.createElement("div");
+    widget.className = "cm-table-widget";
+    const cell = document.createElement("div");
+    cell.className = "table-cell-wrapper";
+    widget.appendChild(cell);
+    scroller.appendChild(widget);
+    document.body.appendChild(scroller);
+
+    const doc = "{gothic: }";
+    const contentPos = doc.indexOf("}");
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: contentPos },
+      extensions: [createFontLivePreviewExtension(manager)],
+    });
+    const view = new EditorView({ state, parent: cell });
+    try {
+      // Before focus, the connected table cell editor keeps the preview hidden.
+      const initialTooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");
+      expect(initialTooltip?.classList.contains("langscape-font-live-preview-hidden")).toBe(true);
+
+      // Focus the table cell editor and wait for CodeMirror's focusChangeEffect (10ms).
+      view.focus();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      // Freshly inserted empty span inside a table cell opens the visible live preview tooltip.
+      const tooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");
+      expect(tooltip).toBeTruthy();
+      expect(tooltip?.classList.contains("langscape-font-live-preview-hidden")).toBe(false);
+      expect(tooltip?.querySelector(".langscape-font-live-preview-label")?.textContent).toBe(
+        "Noto Sans Gothic"
+      );
+      expect(
+        tooltip?.querySelector(".langscape-font-live-preview-text")?.classList.contains("is-empty")
+      ).toBe(true);
+
+      // Clicking the tooltip must not propagate to table cell handlers.
+      let tableSawPointerDown = false;
+      widget.addEventListener("pointerdown", () => {
+        tableSawPointerDown = true;
+      });
+      const pointerEvent = new Event("pointerdown", { bubbles: true, cancelable: true });
+      tooltip!.dispatchEvent(pointerEvent);
+      expect(pointerEvent.defaultPrevented).toBe(true);
+      expect(tableSawPointerDown).toBe(false);
+
+      // Scrolling a scrollable ancestor triggers tooltip repositioning on the cell scroller.
+      let cellScrollEvents = 0;
+      view.scrollDOM.addEventListener("scroll", () => {
+        cellScrollEvents++;
+      });
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(cellScrollEvents).toBeGreaterThan(0);
+
+      // Typing inside the table cell renders plaintext inline and custom font in the preview pill.
+      view.dispatch({
+        changes: { from: contentPos, insert: "𐌰𐍆𐌰" },
+        selection: { anchor: contentPos + "𐌰𐍆𐌰".length },
+      });
+      const line = view.dom.querySelector(".cm-line");
+      expect(line?.textContent).toBe("𐌰𐍆𐌰");
+      expect(line?.querySelector(".langscape-font")).toBeNull();
+      expect(line?.querySelector(".langscape-font-editing")?.textContent).toBe("𐌰𐍆𐌰");
+      const preview = view.dom.querySelector(
+        ".langscape-font-live-preview-text.langscape-font.langscape-font-gothic"
+      );
+      expect(preview?.textContent).toBe("𐌰𐍆𐌰");
+
+      // Enter stays bypassed inside table cells so Obsidian handles cell commit/navigation.
+      expect(runBoundKey(view, "Enter")).toBe(false);
+      expect(view.state.doc.toString()).toBe("{gothic: 𐌰𐍆𐌰}");
+
+      // First Escape exits font editing to span.end, closes the preview, and renders custom font.
+      expect(runBoundKey(view, "Escape")).toBe(true);
+      expect(view.state.selection.main.head).toBe(view.state.doc.length);
+      expect(view.dom.querySelector(".langscape-font-live-preview")).toBeNull();
+      expect(view.dom.querySelector(".cm-line .langscape-font-editing")).toBeNull();
+      expect(
+        view.dom.querySelector(".cm-line .langscape-font.langscape-font-gothic")?.textContent
+      ).toBe("𐌰𐍆𐌰");
+
+      // Second Escape (outside any active font span) falls through to Obsidian's table handler.
+      expect(runBoundKey(view, "Escape")).toBe(false);
+
+      // Unfocused empty span in a table cell shows the clickable placeholder chip.
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: "Word: {gothic: }" },
+        selection: { anchor: 0 },
+      });
+      expect(view.dom.querySelector(".langscape-font-live-preview")).toBeNull();
+      expect(view.dom.querySelector(".langscape-font-empty-placeholder")?.textContent).toBe(
+        "Noto Sans Gothic"
+      );
+    } finally {
+      view.destroy();
+      scroller.remove();
+    }
+  });
 });
