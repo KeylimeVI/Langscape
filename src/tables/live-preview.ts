@@ -92,8 +92,17 @@ function layoutMatchesDom(tableEl: HTMLTableElement, layout: ReturnType<typeof r
   const applied = layout.groups.filter(
     (group) => group.contentR === group.r && group.contentC === group.c
   );
-  if (applied.length === 0) return true;
+  if (applied.length === 0) {
+    return (
+      !tableEl.classList.contains("langscape-merged-table") &&
+      !tableEl.classList.contains("langscape-table-unified")
+    );
+  }
   if (!tableEl.classList.contains("langscape-merged-table")) return false;
+  const hasHeaderCrossing = applied.some((group) => group.r === 0 && group.rowSpan > 1);
+  const canUnify = Boolean(tableEl.tHead && tableEl.tBodies[0]);
+  if (hasHeaderCrossing && canUnify && tableEl.tHead!.rows.length > 0) return false;
+  if (!hasHeaderCrossing && tableEl.classList.contains("langscape-table-unified")) return false;
   for (const group of applied) {
     const anchor = cellAt(tableEl, group.r, group.c);
     if (!anchor) return false;
@@ -266,6 +275,10 @@ export class MergedTableController {
     if (this.scanFrame !== null) {
       (this.view.dom.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.scanFrame);
     }
+    for (const tableEl of this.known) {
+      resetTableLayout(tableEl);
+    }
+    this.known.clear();
     for (const remove of [...this.cleanup]) remove();
     this.cleanup.length = 0;
     this.selectionByLine.clear();
@@ -622,14 +635,7 @@ export class MergedTableController {
         if (!neighboringRect(meta.table, r, c, direction)) return;
 
         const result = mergeDirectionally(meta.table, r, c, direction);
-        if (!result.ok) {
-          if (result.code === "crosses_header") {
-            event.preventDefault();
-            event.stopPropagation();
-            new Notice(result.reason);
-          }
-          return;
-        }
+        if (!result.ok) return;
         event.preventDefault();
         event.stopPropagation();
         this.applyRows(tableEl, meta, result.rows, { r: result.rect.r1, c: result.rect.c1 });

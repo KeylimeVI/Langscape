@@ -143,8 +143,6 @@ export const no: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Markeringen må holdes innenfor én enkelt Markdown-tabell.",
   "table.error.selectAtLeastTwo": "Velg minst to celler for å slå sammen.",
-  "table.error.crossesHeader":
-    "En sammenslått celle kan ikke krysse overskriftsraden.",
   "table.error.notMerged": "Denne cellen er ikke slått sammen.",
   "table.error.noCellLeft": "Det er ingen celle til venstre.",
   "table.error.noCellRight": "Det er ingen celle til høyre.",

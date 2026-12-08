@@ -146,8 +146,6 @@ export const ru: TranslationCatalog = {
     "Выделение должно находиться внутри одной таблицы Markdown.",
   "table.error.selectAtLeastTwo":
     "Выберите не менее двух ячеек для объединения.",
-  "table.error.crossesHeader":
-    "Объединённая ячейка не может пересекать строку заголовка.",
   "table.error.notMerged": "Эта ячейка не объединена.",
   "table.error.noCellLeft": "Слева нет ячейки.",
   "table.error.noCellRight": "Справа нет ячейки.",

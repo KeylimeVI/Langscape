@@ -142,8 +142,6 @@ export const es: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "La selección debe permanecer dentro de una sola tabla Markdown.",
   "table.error.selectAtLeastTwo": "Selecciona al menos dos celdas para combinarlas.",
-  "table.error.crossesHeader":
-    "Una celda combinada no puede cruzar la fila de encabezado.",
   "table.error.notMerged": "Esta celda no está combinada.",
   "table.error.noCellLeft": "No hay ninguna celda a la izquierda.",
   "table.error.noCellRight": "No hay ninguna celda a la derecha.",

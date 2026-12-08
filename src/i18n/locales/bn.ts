@@ -144,7 +144,6 @@ export const bn: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "নির্বাচনটি একই Markdown টেবিলের ভেতরে থাকতে হবে।",
   "table.error.selectAtLeastTwo": "একত্র করতে কমপক্ষে দুটি সেল নির্বাচন করুন।",
-  "table.error.crossesHeader": "একত্রিত সেল হেডার সারি অতিক্রম করতে পারবে না।",
   "table.error.notMerged": "এই সেলটি একত্রিত নয়।",
   "table.error.noCellLeft": "বাঁদিকে কোনো সেল নেই।",
   "table.error.noCellRight": "ডানদিকে কোনো সেল নেই।",

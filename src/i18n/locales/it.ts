@@ -144,8 +144,6 @@ export const it: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "La selezione deve rimanere all'interno di una sola tabella Markdown.",
   "table.error.selectAtLeastTwo": "Seleziona almeno due celle da unire.",
-  "table.error.crossesHeader":
-    "Una cella unita non può attraversare la riga di intestazione.",
   "table.error.notMerged": "Questa cella non è unita.",
   "table.error.noCellLeft": "Non c'è nessuna cella a sinistra.",
   "table.error.noCellRight": "Non c'è nessuna cella a destra.",

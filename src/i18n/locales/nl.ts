@@ -143,8 +143,6 @@ export const nl: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "De selectie moet binnen één Markdown-tabel blijven.",
   "table.error.selectAtLeastTwo": "Selecteer ten minste twee cellen om samen te voegen.",
-  "table.error.crossesHeader":
-    "Een samengevoegde cel mag de koprij niet overschrijden.",
   "table.error.notMerged": "Deze cel is niet samengevoegd.",
   "table.error.noCellLeft": "Er is geen cel links.",
   "table.error.noCellRight": "Er is geen cel rechts.",

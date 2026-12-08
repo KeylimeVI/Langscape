@@ -149,8 +149,6 @@ export const ro: TranslationCatalog = {
     "Selecția trebuie să rămână în interiorul unui singur tabel Markdown.",
   "table.error.selectAtLeastTwo":
     "Selectează cel puțin două celule pentru a le îmbina.",
-  "table.error.crossesHeader":
-    "O celulă îmbinată nu poate traversa rândul de antet.",
   "table.error.notMerged": "Această celulă nu este îmbinată.",
   "table.error.noCellLeft": "Nu există nicio celulă în stânga.",
   "table.error.noCellRight": "Nu există nicio celulă în dreapta.",

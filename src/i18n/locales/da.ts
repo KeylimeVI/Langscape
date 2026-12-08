@@ -143,7 +143,6 @@ export const da: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Markeringen skal holdes inden for én Markdown-tabel.",
   "table.error.selectAtLeastTwo": "Marker mindst to celler for at flette.",
-  "table.error.crossesHeader": "En flettet celle kan ikke krydse overskriftsrækken.",
   "table.error.notMerged": "Denne celle er ikke flettet.",
   "table.error.noCellLeft": "Der er ingen celle til venstre.",
   "table.error.noCellRight": "Der er ingen celle til højre.",

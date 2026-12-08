@@ -146,8 +146,6 @@ export const uk: TranslationCatalog = {
     "Виділення має залишатися в межах однієї таблиці Markdown.",
   "table.error.selectAtLeastTwo":
     "Виділіть щонайменше дві клітинки для об'єднання.",
-  "table.error.crossesHeader":
-    "Об'єднана клітинка не може перетинати рядок заголовка.",
   "table.error.notMerged": "Ця клітинка не об'єднана.",
   "table.error.noCellLeft": "Ліворуч немає клітинки.",
   "table.error.noCellRight": "Праворуч немає клітинки.",

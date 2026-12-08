@@ -138,7 +138,6 @@ export const ko: TranslationCatalog = {
   "table.error.cursorNotInTable": "먼저 커서를 Markdown 표 안에 두세요.",
   "table.error.selectionOutsideTable": "선택 영역은 하나의 Markdown 표 안에 있어야 합니다.",
   "table.error.selectAtLeastTwo": "병합할 셀을 두 개 이상 선택하세요.",
-  "table.error.crossesHeader": "병합된 셀은 머리글 행을 넘나들 수 없습니다.",
   "table.error.notMerged": "병합되지 않은 셀입니다.",
   "table.error.noCellLeft": "왼쪽에 셀이 없습니다.",
   "table.error.noCellRight": "오른쪽에 셀이 없습니다.",

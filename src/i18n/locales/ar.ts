@@ -138,7 +138,6 @@ export const ar: TranslationCatalog = {
   "table.error.cursorNotInTable": "ضع المؤشّر داخل جدول Markdown أولًا.",
   "table.error.selectionOutsideTable": "يجب أن يبقى التحديد داخل جدول Markdown واحد.",
   "table.error.selectAtLeastTwo": "حدّد خليّتَين على الأقل لدمجهما.",
-  "table.error.crossesHeader": "لا يمكن للخلية المدمجة أن تتجاوز صف الترويسة.",
   "table.error.notMerged": "هذه الخلية غير مدمجة.",
   "table.error.noCellLeft": "لا توجد خلية على اليسار.",
   "table.error.noCellRight": "لا توجد خلية على اليمين.",

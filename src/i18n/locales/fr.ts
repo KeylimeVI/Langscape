@@ -147,8 +147,6 @@ export const fr: TranslationCatalog = {
     "La sélection doit rester dans un seul tableau Markdown.",
   "table.error.selectAtLeastTwo":
     "Sélectionnez au moins deux cellules à fusionner.",
-  "table.error.crossesHeader":
-    "Une cellule fusionnée ne peut pas chevaucher la ligne d’en-tête.",
   "table.error.notMerged": "Cette cellule n’est pas fusionnée.",
   "table.error.noCellLeft": "Il n’y a aucune cellule à gauche.",
   "table.error.noCellRight": "Il n’y a aucune cellule à droite.",

@@ -145,7 +145,6 @@ export const cs: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Výběr musí zůstat uvnitř jedné tabulky Markdown.",
   "table.error.selectAtLeastTwo": "Vyberte alespoň dvě buňky ke sloučení.",
-  "table.error.crossesHeader": "Sloučená buňka nesmí přesahovat řádek záhlaví.",
   "table.error.notMerged": "Tato buňka není sloučená.",
   "table.error.noCellLeft": "Vlevo není žádná buňka.",
   "table.error.noCellRight": "Vpravo není žádná buňka.",

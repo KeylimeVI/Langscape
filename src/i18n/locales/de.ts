@@ -146,8 +146,6 @@ export const de: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Die Auswahl muss innerhalb einer einzelnen Markdown-Tabelle bleiben.",
   "table.error.selectAtLeastTwo": "Wähle mindestens zwei Zellen zum Verbinden aus.",
-  "table.error.crossesHeader":
-    "Eine verbundene Zelle darf die Kopfzeile nicht überschreiten.",
   "table.error.notMerged": "Diese Zelle ist nicht verbunden.",
   "table.error.noCellLeft": "Links gibt es keine Zelle.",
   "table.error.noCellRight": "Rechts gibt es keine Zelle.",

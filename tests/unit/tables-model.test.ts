@@ -167,13 +167,33 @@ describe("merge layout", () => {
     expect(rect).toEqual({ r1: 1, c1: 0, r2: 2, c2: 2 });
   });
 
-  it("does not merge across the header/body boundary", () => {
+  it("merges across the header/body boundary", () => {
+    const parsed = table([
+      "| Manner | Labial | < |",
+      "| --- | --- | --- |",
+      "| ^ | Voiceless | Voiced |",
+      "| Stop | p | b |",
+    ]);
+    const layout = resolveLayout(parsed);
+    expect(layout.warnings).toHaveLength(0);
+    expect(layout.groups).toHaveLength(2);
+    expect(layout.groups[0]).toMatchObject({ r: 0, c: 0, rowSpan: 2, colSpan: 1, text: "Manner" });
+    expect(layout.groups[1]).toMatchObject({ r: 0, c: 1, rowSpan: 1, colSpan: 2, text: "Labial" });
+    expect(layout.byCell[1][0]).toBe(layout.groups[0]);
+  });
+
+  it("resolves staggered rowspans crossing the header and body", () => {
     const parsed = table([
       "| A | B |",
       "| --- | --- |",
-      "| ^ | b |",
+      "| ^ | b1 |",
+      "| a2 | ^ |",
     ]);
-    expect(resolveLayout(parsed).groups).toHaveLength(0);
+    const layout = resolveLayout(parsed);
+    expect(layout.warnings).toHaveLength(0);
+    expect(layout.groups).toHaveLength(2);
+    expect(layout.groups[0]).toMatchObject({ r: 0, c: 0, rowSpan: 2, colSpan: 1, text: "A" });
+    expect(layout.groups[1]).toMatchObject({ r: 1, c: 1, rowSpan: 2, colSpan: 1, text: "b1" });
   });
 
   it("canonicalizes right markers so text sits in the anchor", () => {
@@ -188,6 +208,26 @@ describe("merge layout", () => {
       ["a", null],
       ["c", null],
       ["", "<"],
+    ]);
+  });
+
+  it("canonicalizes multi-row right markers crossing the header", () => {
+    const parsed = table([
+      "| > | Title | C |",
+      "| --- | --- | --- |",
+      "| > | ^ | c |",
+    ]);
+    const rows = normalizeRightMarkers(parsed);
+    expect(rows).not.toBeNull();
+    expect(rows![0].map((cell) => [cell.text, cell.marker])).toEqual([
+      ["Title", null],
+      ["", "<"],
+      ["C", null],
+    ]);
+    expect(rows![1].map((cell) => [cell.text, cell.marker])).toEqual([
+      ["", "^"],
+      ["", "<"],
+      ["c", null],
     ]);
   });
 });
@@ -212,12 +252,44 @@ describe("merge and split", () => {
     expect(layout.groups[0]).toMatchObject({ rowSpan: 2, colSpan: 2, text: "a b c d" });
   });
 
-  it("allows header-only merges but refuses to cross the header", () => {
+  it("allows both header-only and header-crossing merges and splits them back", () => {
     const parsed = table(grid);
     expect(mergeSelection(parsed, { r1: 0, c1: 0, r2: 0, c2: 1 }).ok).toBe(true);
+
     const crossing = mergeSelection(parsed, { r1: 0, c1: 0, r2: 1, c2: 1 });
-    expect(crossing.ok).toBe(false);
-    if (!crossing.ok) expect(crossing.reason).toContain("header");
+    expect(crossing.ok).toBe(true);
+    if (!crossing.ok) return;
+    expect(crossing.rect).toEqual({ r1: 0, c1: 0, r2: 1, c2: 1 });
+    expect(crossing.rows[0].map((cell) => [cell.text, cell.marker])).toEqual([
+      ["A B a b", null],
+      ["", "<"],
+    ]);
+    expect(crossing.rows[1].map((cell) => [cell.text, cell.marker])).toEqual([
+      ["", "^"],
+      ["", "<"],
+    ]);
+
+    const mergedTable = { ...parsed, rows: crossing.rows };
+    const layout = resolveLayout(mergedTable);
+    expect(layout.groups[0]).toMatchObject({ r: 0, c: 0, rowSpan: 2, colSpan: 2, text: "A B a b" });
+
+    const split = splitCellAt(mergedTable, 1, 1);
+    expect(split.ok).toBe(true);
+    if (!split.ok) return;
+    expect(split.rows[0][0]).toEqual({ text: "A B a b", marker: null });
+    expect(split.rows[0][1]).toEqual({ text: "", marker: null });
+    expect(split.rows[1][0]).toEqual({ text: "", marker: null });
+    expect(split.rows[1][1]).toEqual({ text: "", marker: null });
+  });
+
+  it("merges upward from the first body row into the header", () => {
+    const parsed = table(grid);
+    const up = mergeDirectionally(parsed, 1, 0, "up");
+    expect(up.ok).toBe(true);
+    if (!up.ok) return;
+    expect(up.rect).toEqual({ r1: 0, c1: 0, r2: 1, c2: 0 });
+    expect(up.rows[0][0]).toEqual({ text: "A a", marker: null });
+    expect(up.rows[1][0]).toEqual({ text: "", marker: "^" });
   });
 
   it("expands an existing merge before applying a new selection", () => {

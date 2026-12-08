@@ -143,8 +143,6 @@ export const ptBR: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "A seleção deve permanecer dentro de uma única tabela Markdown.",
   "table.error.selectAtLeastTwo": "Selecione pelo menos duas células para mesclar.",
-  "table.error.crossesHeader":
-    "Uma célula mesclada não pode atravessar a linha de cabeçalho.",
   "table.error.notMerged": "Esta célula não está mesclada.",
   "table.error.noCellLeft": "Não há nenhuma célula à esquerda.",
   "table.error.noCellRight": "Não há nenhuma célula à direita.",

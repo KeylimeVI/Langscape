@@ -1605,6 +1605,88 @@ body .langscape-merged-table th.langscape-table-anchor,
   height: 100%;
 }
 
+/* Header-crossing merges move the header row into <tbody> so native HTML
+   rowspan can continue across row 0 and body rows without replacing any cells.
+   Hide the emptied <thead> and mirror Obsidian's header-row and zebra-striping
+   rules so visual styling stays identical in Reading view and Live Preview. */
+.langscape-merged-table > thead.langscape-table-empty-thead {
+  display: none;
+}
+
+.markdown-rendered .langscape-merged-table > tbody > tr.langscape-table-header-row {
+  background-color: var(--table-header-background);
+}
+
+.markdown-rendered .langscape-table-unified > tbody > tr:not(.langscape-table-header-row):nth-child(even) {
+  background-color: var(--table-row-alt-background);
+}
+
+.markdown-rendered .langscape-table-unified > tbody > tr:not(.langscape-table-header-row):nth-child(odd) {
+  background-color: var(--table-background);
+}
+
+@media (hover: hover) {
+  .markdown-rendered .langscape-merged-table > tbody > tr.langscape-table-header-row:hover {
+    background-color: var(--table-header-background-hover);
+  }
+
+  .markdown-rendered .langscape-table-unified > tbody > tr:not(.langscape-table-header-row):nth-child(even):hover {
+    background-color: var(--table-row-alt-background-hover);
+  }
+
+  .markdown-rendered .langscape-table-unified > tbody > tr:not(.langscape-table-header-row):nth-child(odd):hover {
+    background-color: var(--table-row-background-hover);
+  }
+}
+
+.markdown-rendered .langscape-merged-table > tbody > tr.langscape-table-header-row > th {
+  white-space: var(--table-white-space);
+  border-top-width: var(--table-header-border-width);
+  border-color: var(--table-header-border-color);
+}
+
+.markdown-rendered:not(.cm-table-widget)
+  .langscape-merged-table:not(.table-editor)
+  > tbody
+  > tr.langscape-table-header-row
+  > th {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.markdown-rendered
+  .langscape-merged-table
+  > tbody
+  > tr.langscape-table-header-row
+  > th
+  > .markdown-embed {
+  white-space: normal;
+}
+
+.markdown-rendered
+  .langscape-merged-table
+  > tbody
+  > tr.langscape-table-header-row
+  > th:nth-child(2n + 2):not(.langscape-table-selected) {
+  background-color: var(--table-column-alt-background);
+}
+
+.markdown-rendered
+  .langscape-merged-table
+  > tbody
+  > tr.langscape-table-header-row
+  > th:first-child {
+  border-left-width: var(--table-column-first-border-width);
+}
+
+.markdown-rendered
+  .langscape-merged-table
+  > tbody
+  > tr.langscape-table-header-row
+  > th:last-child {
+  border-right-width: var(--table-column-last-border-width);
+}
+
 /* ==========================================================================
    Recipe card
    ========================================================================== */

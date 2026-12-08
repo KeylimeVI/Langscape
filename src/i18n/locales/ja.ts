@@ -138,7 +138,6 @@ export const ja: TranslationCatalog = {
   "table.error.cursorNotInTable": "まず Markdown テーブル内にカーソルを置いてください。",
   "table.error.selectionOutsideTable": "選択範囲は同じ Markdown テーブル内に収める必要があります。",
   "table.error.selectAtLeastTwo": "結合するには 2 つ以上のセルを選択してください。",
-  "table.error.crossesHeader": "結合セルはヘッダー行をまたぐことができません。",
   "table.error.notMerged": "このセルは結合されていません。",
   "table.error.noCellLeft": "左側にセルがありません。",
   "table.error.noCellRight": "右側にセルがありません。",

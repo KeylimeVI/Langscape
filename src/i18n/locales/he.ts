@@ -138,7 +138,6 @@ export const he: TranslationCatalog = {
   "table.error.cursorNotInTable": "הציבו תחילה את הסמן בתוך טבלת Markdown.",
   "table.error.selectionOutsideTable": "הבחירה חייבת להישאר בתוך טבלת Markdown אחת.",
   "table.error.selectAtLeastTwo": "בחרו לפחות שני תאים למיזוג.",
-  "table.error.crossesHeader": "תא ממוזג אינו יכול לחצות את שורת הכותרת.",
   "table.error.notMerged": "תא זה אינו ממוזג.",
   "table.error.noCellLeft": "אין תא משמאל.",
   "table.error.noCellRight": "אין תא מימין.",

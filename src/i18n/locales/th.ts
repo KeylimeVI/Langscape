@@ -140,7 +140,6 @@ export const th: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "ส่วนที่เลือกต้องอยู่ภายในตาราง Markdown เดียวกัน",
   "table.error.selectAtLeastTwo": "เลือกอย่างน้อยสองเซลล์เพื่อผสาน",
-  "table.error.crossesHeader": "เซลล์ที่ผสานไม่สามารถพาดข้ามแถวหัวตารางได้",
   "table.error.notMerged": "เซลล์นี้ไม่ได้ถูกผสานไว้",
   "table.error.noCellLeft": "ไม่มีเซลล์ทางด้านซ้าย",
   "table.error.noCellRight": "ไม่มีเซลล์ทางด้านขวา",

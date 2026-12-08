@@ -144,8 +144,6 @@ export const hi: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "चयन एक ही Markdown तालिका के भीतर रहना चाहिए।",
   "table.error.selectAtLeastTwo": "मर्ज करने के लिए कम से कम दो सेल चुनें।",
-  "table.error.crossesHeader":
-    "मर्ज किया गया सेल हेडर पंक्ति को पार नहीं कर सकता।",
   "table.error.notMerged": "यह सेल मर्ज नहीं किया गया है।",
   "table.error.noCellLeft": "बाईं ओर कोई सेल नहीं है।",
   "table.error.noCellRight": "दाईं ओर कोई सेल नहीं है।",

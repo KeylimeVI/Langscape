@@ -131,6 +131,23 @@ describe("table commands", () => {
     expect(items.find((item: any) => item.title === "Split cells")?.disabled).toBe(true);
   });
 
+  it("merges and splits across the header row in source mode", () => {
+    const editor = new FakeEditor(table);
+    editor.from = { line: 0, ch: 2 };
+    editor.to = { line: 2, ch: 2 };
+    expect(mergeTableCells(editor as unknown as Editor)).toBe(true);
+    const mergedLines = editor.value.split("\n");
+    expect(mergedLines[0]).toContain("A a");
+    expect(mergedLines[1]).toBe("| --- | --- |");
+    expect(mergedLines[2]).toContain("^");
+
+    editor.setCursor({ line: 2, ch: 2 });
+    expect(splitTableCell(editor as unknown as Editor)).toBe(true);
+    const splitLines = editor.value.split("\n");
+    expect(splitLines[0]).toContain("A a");
+    expect(splitLines[2]).not.toContain("^");
+  });
+
   it("does nothing when the cursor is outside a table", () => {
     const editor = new FakeEditor("no table here");
     const menu = new Menu();

@@ -148,8 +148,6 @@ export const hu: TranslationCatalog = {
     "A kijelölésnek egyetlen Markdown-táblázaton belül kell maradnia.",
   "table.error.selectAtLeastTwo":
     "Jelöljön ki legalább két cellát az egyesítéshez.",
-  "table.error.crossesHeader":
-    "Az egyesített cella nem nyúlhat át a fejlécsoron.",
   "table.error.notMerged": "Ez a cella nincs egyesítve.",
   "table.error.noCellLeft": "Balra nincs cella.",
   "table.error.noCellRight": "Jobbra nincs cella.",

@@ -138,7 +138,6 @@ export const zh: TranslationCatalog = {
   "table.error.cursorNotInTable": "请先将光标置于 Markdown 表格内。",
   "table.error.selectionOutsideTable": "选区必须保持在同一个 Markdown 表格内。",
   "table.error.selectAtLeastTwo": "请至少选择两个单元格进行合并。",
-  "table.error.crossesHeader": "合并单元格不能跨越表头行。",
   "table.error.notMerged": "该单元格未合并。",
   "table.error.noCellLeft": "左侧没有单元格。",
   "table.error.noCellRight": "右侧没有单元格。",

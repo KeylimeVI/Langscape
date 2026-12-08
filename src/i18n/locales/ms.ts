@@ -138,7 +138,6 @@ export const ms: TranslationCatalog = {
   "table.error.cursorNotInTable": "Letakkan kursor di dalam jadual Markdown dahulu.",
   "table.error.selectionOutsideTable": "Pilihan mestilah kekal dalam satu jadual Markdown.",
   "table.error.selectAtLeastTwo": "Pilih sekurang-kurangnya dua sel untuk dicantumkan.",
-  "table.error.crossesHeader": "Sel cantuman tidak boleh merentasi baris pengepala.",
   "table.error.notMerged": "Sel ini tidak dicantumkan.",
   "table.error.noCellLeft": "Tiada sel di sebelah kiri.",
   "table.error.noCellRight": "Tiada sel di sebelah kanan.",

@@ -143,7 +143,6 @@ export const tr: TranslationCatalog = {
   "table.error.cursorNotInTable": "Önce imleci bir Markdown tablosunun içine yerleştirin.",
   "table.error.selectionOutsideTable": "Seçim tek bir Markdown tablosu içinde kalmalıdır.",
   "table.error.selectAtLeastTwo": "Birleştirmek için en az iki hücre seçin.",
-  "table.error.crossesHeader": "Birleştirilmiş bir hücre başlık satırını geçemez.",
   "table.error.notMerged": "Bu hücre birleştirilmemiş.",
   "table.error.noCellLeft": "Solda hücre yok.",
   "table.error.noCellRight": "Sağda hücre yok.",

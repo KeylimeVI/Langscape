@@ -156,8 +156,6 @@ export const el: TranslationCatalog = {
     "Η επιλογή πρέπει να παραμείνει μέσα σε έναν πίνακα Markdown.",
   "table.error.selectAtLeastTwo":
     "Επιλέξτε τουλάχιστον δύο κελιά για συγχώνευση.",
-  "table.error.crossesHeader":
-    "Ένα συγχωνευμένο κελί δεν μπορεί να διασχίζει τη γραμμή κεφαλίδας.",
   "table.error.notMerged": "Αυτό το κελί δεν είναι συγχωνευμένο.",
   "table.error.noCellLeft": "Δεν υπάρχει κελί αριστερά.",
   "table.error.noCellRight": "Δεν υπάρχει κελί δεξιά.",

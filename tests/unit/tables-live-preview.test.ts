@@ -270,4 +270,125 @@ describe("Live Preview table controller", () => {
     expect(fake.table.rows[1].cells[0].colSpan).toBe(2);
     controller.destroy();
   });
+
+  it("merges up into the header row when typing ^ in the first body row", () => {
+    const fake = fakeViewWith(
+      ["| Manner | Labial |", "| --- | --- |", "|  | p |"].join("\n"),
+      [
+        ["Manner", "Labial"],
+        ["", "p"],
+      ]
+    );
+    const headerRow = fake.table.tHead!.rows[0];
+    const headerCell = headerRow.cells[0];
+    const controller = new MergedTableController(fake.view as any);
+    fake.attach(controller);
+    (controller as any).scan();
+
+    const firstBodyCell = fake.table.rows[1].cells[0];
+    const event = new KeyboardEvent("keydown", {
+      key: "^",
+      bubbles: true,
+      cancelable: true,
+    });
+    firstBodyCell.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(fake.view.state.doc.toString().split("\n")[2]).toBe("| ^ | p |");
+
+    (controller as any).scan();
+    expect(fake.table.classList.contains("langscape-merged-table")).toBe(true);
+    expect(fake.table.classList.contains("langscape-table-unified")).toBe(true);
+    expect(fake.table.tHead!.rows.length).toBe(0);
+    expect(fake.table.tBodies[0].rows[0]).toBe(headerRow);
+    expect(fake.table.rows[0].cells[0]).toBe(headerCell);
+    expect(headerCell.rowSpan).toBe(2);
+    expect(firstBodyCell.classList.contains("langscape-table-covered")).toBe(true);
+
+    // Destroying the controller cleanly restores the header row to <thead>.
+    controller.destroy();
+    expect(fake.table.tHead!.rows[0]).toBe(headerRow);
+    expect(fake.table.classList.contains("langscape-table-unified")).toBe(false);
+  });
+
+  it("merges and splits across the header row via the native Live Preview table menu", () => {
+    const fake = fakeViewWith(
+      ["| Manner | Labial |", "| --- | --- |", "|  | p |"].join("\n"),
+      [
+        ["Manner", "Labial"],
+        ["", "p"],
+      ]
+    );
+    const headerRow = fake.table.tHead!.rows[0];
+    const controller = new MergedTableController(fake.view as any);
+    fake.attach(controller);
+    (controller as any).scan();
+    const restore = installTableMenuPatch();
+    try {
+      const headCell = fake.table.rows[0].cells[0];
+      const bodyCell = fake.table.rows[1].cells[0];
+      headCell.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      bodyCell.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0, shiftKey: true })
+      );
+      headCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      const mergeMenu = new Menu();
+      mergeMenu.showAtMouseEvent(new MouseEvent("contextmenu"));
+      const mergeItem = (mergeMenu as any).items.find((item: any) => item.title === "Merge cells");
+      expect(mergeItem?.disabled).toBe(false);
+      mergeItem.handler();
+
+      expect(fake.view.state.doc.toString().split("\n")[2]).toBe("| ^ | p |");
+      (controller as any).scan();
+      expect(fake.table.classList.contains("langscape-table-unified")).toBe(true);
+      expect(headCell.rowSpan).toBe(2);
+      expect(fake.table.tHead!.rows.length).toBe(0);
+
+      // Now split the header-crossing merged cell via the context menu.
+      headCell.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      headCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      const splitMenu = new Menu();
+      splitMenu.showAtMouseEvent(new MouseEvent("contextmenu"));
+      const splitItem = (splitMenu as any).items.find((item: any) => item.title === "Split cells");
+      expect(splitItem?.disabled).toBe(false);
+      splitItem.handler();
+
+      expect(fake.view.state.doc.toString().split("\n")[2]).not.toContain("^");
+      (controller as any).scan();
+      expect(fake.table.classList.contains("langscape-table-unified")).toBe(false);
+      expect(fake.table.tHead!.rows[0]).toBe(headerRow);
+      expect(headCell.hasAttribute("rowspan")).toBe(false);
+    } finally {
+      restore();
+      controller.destroy();
+    }
+  });
+
+  it("normalizes and renders a right-marker merge crossing the header row", () => {
+    const fake = fakeViewWith(
+      ["| > | Title | C |", "| --- | --- | --- |", "| ^ | < | c |"].join("\n"),
+      [
+        [">", "Title", "C"],
+        ["^", "<", "c"],
+      ]
+    );
+    const controller = new MergedTableController(fake.view as any);
+    fake.attach(controller);
+    (controller as any).scan();
+
+    expect(fake.view.state.doc.toString().split("\n")).toEqual([
+      "| Title | < | C |",
+      "| --- | --- | --- |",
+      "| ^ | < | c |",
+    ]);
+
+    // Update DOM text to simulate Obsidian's table cell update and re-scan.
+    fake.table.rows[0].cells[0].textContent = "Title";
+    fake.table.rows[0].cells[1].textContent = "<";
+    (controller as any).scan();
+    expect(fake.table.classList.contains("langscape-merged-table")).toBe(true);
+    expect(fake.table.classList.contains("langscape-table-unified")).toBe(true);
+    expect(fake.table.rows[0].cells[0].rowSpan).toBe(2);
+    expect(fake.table.rows[0].cells[0].colSpan).toBe(2);
+    controller.destroy();
+  });
 });

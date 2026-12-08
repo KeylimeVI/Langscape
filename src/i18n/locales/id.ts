@@ -138,7 +138,6 @@ export const id: TranslationCatalog = {
   "table.error.cursorNotInTable": "Letakkan kursor di dalam tabel Markdown terlebih dahulu.",
   "table.error.selectionOutsideTable": "Pilihan harus tetap berada di dalam satu tabel Markdown.",
   "table.error.selectAtLeastTwo": "Pilih setidaknya dua sel untuk digabungkan.",
-  "table.error.crossesHeader": "Sel gabungan tidak boleh melintasi baris tajuk.",
   "table.error.notMerged": "Sel ini tidak digabungkan.",
   "table.error.noCellLeft": "Tidak ada sel di sebelah kiri.",
   "table.error.noCellRight": "Tidak ada sel di sebelah kanan.",

@@ -25,7 +25,56 @@ export interface ApplyOptions {
   moveContent?: boolean;
 }
 
-export function resetTableLayout(table: HTMLTableElement): void {
+function hasMovedHeaderRow(tbody: HTMLTableSectionElement): boolean {
+  return Array.from(tbody.rows).some((row) => row.dataset.langscapeFromThead === "true");
+}
+
+/**
+ * HTML clamps rowspan to its own row group (<thead> vs <tbody>). When a merge
+ * crosses row 0 into body rows, move the header <tr> node(s) to the top of
+ * <tbody> without cloning or replacing any cell so Obsidian's Live Preview
+ * table editor keeps its direct DOM cell references and table.rows ordering.
+ */
+function setHeaderRowUnified(table: HTMLTableElement, unified: boolean): void {
+  const thead = table.tHead;
+  const tbody = table.tBodies[0];
+  if (!thead || !tbody) {
+    table.classList.remove("langscape-table-unified");
+    return;
+  }
+
+  if (unified) {
+    if (thead.rows.length > 0) {
+      const firstBodyRow = tbody.firstChild;
+      for (const row of Array.from(thead.rows)) {
+        row.dataset.langscapeFromThead = "true";
+        row.classList.add("langscape-table-header-row");
+        tbody.insertBefore(row, firstBodyRow);
+      }
+    }
+    if (hasMovedHeaderRow(tbody)) {
+      thead.classList.add("langscape-table-empty-thead");
+      table.classList.add("langscape-table-unified");
+    } else {
+      thead.classList.remove("langscape-table-empty-thead");
+      table.classList.remove("langscape-table-unified");
+    }
+    return;
+  }
+
+  const movedRows = Array.from(tbody.rows).filter(
+    (row) => row.dataset.langscapeFromThead === "true"
+  );
+  for (const row of movedRows) {
+    delete row.dataset.langscapeFromThead;
+    row.classList.remove("langscape-table-header-row");
+    thead.appendChild(row);
+  }
+  thead.classList.remove("langscape-table-empty-thead");
+  table.classList.remove("langscape-table-unified");
+}
+
+function clearTableCells(table: HTMLTableElement): void {
   table.classList.remove("langscape-merged-table", "langscape-table-selecting");
   table.removeAttribute("data-langscape-table");
   table.removeAttribute("data-langscape-signature");
@@ -41,6 +90,11 @@ export function resetTableLayout(table: HTMLTableElement): void {
     );
     cell.removeAttribute("aria-selected");
   }
+}
+
+export function resetTableLayout(table: HTMLTableElement): void {
+  clearTableCells(table);
+  setHeaderRowUnified(table, false);
 }
 
 function moveCellContent(from: HTMLTableCellElement, to: HTMLTableCellElement): void {
@@ -67,11 +121,15 @@ export function applyTableLayout(
   layout: TableLayout,
   options: ApplyOptions = {}
 ): number {
-  resetTableLayout(tableEl);
+  clearTableCells(tableEl);
   const cells = tableCells(tableEl);
-  if (cells.length < table.rows.length) return 0;
+  if (cells.length < table.rows.length) {
+    setHeaderRowUnified(tableEl, false);
+    return 0;
+  }
 
   let applied = 0;
+  let hasHeaderCrossing = false;
   for (let r = 0; r < table.rows.length; r++) {
     for (let c = 0; c < table.columns; c++) {
       const cell = cells[r]?.[c];
@@ -94,6 +152,7 @@ export function applyTableLayout(
 
     if (group.rowSpan > 1) anchor.rowSpan = group.rowSpan;
     if (group.colSpan > 1) anchor.colSpan = group.colSpan;
+    if (group.r === 0 && group.rowSpan > 1) hasHeaderCrossing = true;
     anchor.classList.add("langscape-table-anchor");
     for (let r = group.r; r < group.r + group.rowSpan; r++) {
       for (let c = group.c; c < group.c + group.colSpan; c++) {
@@ -107,6 +166,8 @@ export function applyTableLayout(
     }
     applied++;
   }
+
+  setHeaderRowUnified(tableEl, hasHeaderCrossing);
 
   if (applied > 0) {
     tableEl.classList.add("langscape-merged-table");

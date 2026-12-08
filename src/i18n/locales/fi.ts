@@ -143,7 +143,6 @@ export const fi: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Valinnan on pysyttävä yhden Markdown-taulukon sisällä.",
   "table.error.selectAtLeastTwo": "Valitse vähintään kaksi solua yhdistettäväksi.",
-  "table.error.crossesHeader": "Yhdistetty solu ei voi ylittää otsikkoriviä.",
   "table.error.notMerged": "Tätä solua ei ole yhdistetty.",
   "table.error.noCellLeft": "Vasemmalla puolella ei ole solua.",
   "table.error.noCellRight": "Oikealla puolella ei ole solua.",

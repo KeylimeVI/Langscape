@@ -141,7 +141,6 @@ export const vi: TranslationCatalog = {
   "table.error.cursorNotInTable": "Hãy đặt con trỏ vào trong một bảng Markdown trước.",
   "table.error.selectionOutsideTable": "Vùng chọn phải nằm gọn trong một bảng Markdown.",
   "table.error.selectAtLeastTwo": "Chọn ít nhất hai ô để gộp.",
-  "table.error.crossesHeader": "Ô được gộp không thể cắt ngang hàng tiêu đề.",
   "table.error.notMerged": "Ô này chưa được gộp.",
   "table.error.noCellLeft": "Không có ô nào ở bên trái.",
   "table.error.noCellRight": "Không có ô nào ở bên phải.",

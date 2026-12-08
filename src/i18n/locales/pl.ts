@@ -147,8 +147,6 @@ export const pl: TranslationCatalog = {
     "Zaznaczenie musi pozostać wewnątrz jednej tabeli Markdown.",
   "table.error.selectAtLeastTwo":
     "Zaznacz co najmniej dwie komórki do scalenia.",
-  "table.error.crossesHeader":
-    "Scalona komórka nie może obejmować wiersza nagłówka.",
   "table.error.notMerged": "Ta komórka nie jest scalona.",
   "table.error.noCellLeft": "Po lewej nie ma komórki.",
   "table.error.noCellRight": "Po prawej nie ma komórki.",

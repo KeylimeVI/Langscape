@@ -143,4 +143,28 @@ describe("Reading-view merged tables", () => {
     expect(table.rows[1].cells[1].colSpan).toBe(2);
     root.remove();
   });
+
+  it("renders header-crossing merges by unifying the header row into tbody", async () => {
+    const source = [
+      "| Manner | Labial | < |",
+      "| --- | --- | --- |",
+      "| ^ | Voiceless | Voiced |",
+      "| Stop | p | b |",
+    ].join("\n");
+    const root = tableHtml([
+      ["Manner", "Labial", "<"],
+      ["^", "Voiceless", "Voiced"],
+      ["Stop", "p", "b"],
+    ]);
+    await createMergedTablePostProcessor(appWith(source))(root, section(4));
+    const table = root.querySelector("table")!;
+    expect(table.classList.contains("langscape-merged-table")).toBe(true);
+    expect(table.classList.contains("langscape-table-unified")).toBe(true);
+    expect(table.tHead!.rows.length).toBe(0);
+    expect(table.rows[0].parentElement).toBe(table.tBodies[0]);
+    expect(table.rows[0].cells[0].rowSpan).toBe(2);
+    expect(table.rows[0].cells[1].colSpan).toBe(2);
+    expect(table.rows[1].cells[0].classList.contains("langscape-table-covered")).toBe(true);
+    root.remove();
+  });
 });

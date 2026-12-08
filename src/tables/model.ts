@@ -13,9 +13,9 @@
  * it to its right. A whole rectangle is represented by putting `<`/`^` in every
  * covered cell, which keeps the table valid Markdown and round-trips cleanly.
  *
- * The first table row is the header. Merges may span header cells, but they may
- * not cross the header/body boundary because HTML cannot continue a <th>
- * rowspan into a <tbody>.
+ * The first table row is the header. Merges may span header cells and may also
+ * cross the header/body boundary; when a header cell spans downward, the DOM
+ * renderer unifies the header row into <tbody> so HTML rowspan works cleanly.
  */
 import type { EditorPosition } from "obsidian";
 import { t } from "../i18n";
@@ -77,7 +77,6 @@ export interface TableRect {
 
 export type TableEditErrorCode =
   | "select_two"
-  | "crosses_header"
   | "not_merged"
   | "no_neighbor";
 
@@ -535,12 +534,6 @@ export function resolveLayout(table: MarkdownTable): TableLayout {
       );
       continue;
     }
-    if (r1 === 0 && r2 > 0) {
-      warnings.push(
-        `Merge group at ${r1 + 1}:${c1 + 1} crosses the header row; leaving its markers visible.`
-      );
-      continue;
-    }
     const anchor = content[0];
     const group: MergeGroup = {
       r: r1,
@@ -603,9 +596,6 @@ export function mergeSelection(
   const range = expandRect(table, layout, rect);
   if ((range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1) < 2) {
     return { ok: false, code: "select_two", reason: t("table.error.selectAtLeastTwo") };
-  }
-  if (range.r1 === 0 && range.r2 > 0) {
-    return { ok: false, code: "crosses_header", reason: t("table.error.crossesHeader") };
   }
 
   const seen = new Set<string>();
@@ -722,13 +712,36 @@ export function normalizeRightMarkers(table: MarkdownTable): TableCell[][] | nul
   const rows = cloneRows(table.rows);
   let changed = false;
   for (const group of layout.groups) {
-    if (group.contentR === group.r && group.contentC === group.c) continue;
+    const r2 = group.r + group.rowSpan - 1;
+    const c2 = group.c + group.colSpan - 1;
+    let needsCanonical = group.contentR !== group.r || group.contentC !== group.c;
+    if (!needsCanonical) {
+      for (let r = group.r; r <= r2 && !needsCanonical; r++) {
+        for (let c = group.c; c <= c2; c++) {
+          if (table.rows[r]?.[c]?.marker?.includes(">")) {
+            needsCanonical = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!needsCanonical) continue;
     const content = table.rows[group.contentR]?.[group.contentC];
     if (!content) continue;
-    rows[group.r][group.c] = { text: content.text, marker: null };
-    const marker = group.contentC > group.c ? "<" : "^";
-    rows[group.contentR][group.contentC] = { text: "", marker };
-    changed = true;
+    for (let r = group.r; r <= r2; r++) {
+      for (let c = group.c; c <= c2; c++) {
+        const next: TableCell =
+          r === group.r && c === group.c
+            ? { text: content.text, marker: null }
+            : c > group.c
+              ? { text: "", marker: "<" }
+              : { text: "", marker: "^" };
+        if (!sameCell(rows[r][c], next)) {
+          rows[r][c] = next;
+          changed = true;
+        }
+      }
+    }
   }
   return changed ? rows : null;
 }

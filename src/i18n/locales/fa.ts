@@ -138,7 +138,6 @@ export const fa: TranslationCatalog = {
   "table.error.cursorNotInTable": "ابتدا مکان‌نما را درون یک جدول Markdown قرار دهید.",
   "table.error.selectionOutsideTable": "محدودهٔ انتخاب‌شده باید درون یک جدول Markdown باقی بماند.",
   "table.error.selectAtLeastTwo": "برای ادغام، دست‌کم دو سلول را انتخاب کنید.",
-  "table.error.crossesHeader": "سلول ادغام‌شده نمی‌تواند از ردیف سرستون عبور کند.",
   "table.error.notMerged": "این سلول ادغام نشده است.",
   "table.error.noCellLeft": "سلولی در سمت چپ وجود ندارد.",
   "table.error.noCellRight": "سلولی در سمت راست وجود ندارد.",

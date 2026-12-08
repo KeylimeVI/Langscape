@@ -143,8 +143,6 @@ export const sv: TranslationCatalog = {
   "table.error.selectionOutsideTable":
     "Markeringen måste hållas inom en enda Markdown-tabell.",
   "table.error.selectAtLeastTwo": "Markera minst två celler för att sammanfoga.",
-  "table.error.crossesHeader":
-    "En sammanfogad cell får inte sträcka sig över rubrikraden.",
   "table.error.notMerged": "Den här cellen är inte sammanfogad.",
   "table.error.noCellLeft": "Det finns ingen cell till vänster.",
   "table.error.noCellRight": "Det finns ingen cell till höger.",

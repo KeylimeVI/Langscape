@@ -138,7 +138,6 @@ export const zhTW: TranslationCatalog = {
   "table.error.cursorNotInTable": "請先將游標移至 Markdown 表格內。",
   "table.error.selectionOutsideTable": "選取範圍必須維持在同一個 Markdown 表格內。",
   "table.error.selectAtLeastTwo": "請至少選取兩個儲存格以進行合併。",
-  "table.error.crossesHeader": "合併儲存格無法跨越標題列。",
   "table.error.notMerged": "此儲存格尚未合併。",
   "table.error.noCellLeft": "左側沒有儲存格。",
   "table.error.noCellRight": "右側沒有儲存格。",

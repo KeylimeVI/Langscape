@@ -136,7 +136,6 @@ export const en = {
   "table.error.cursorNotInTable": "Put the cursor in a Markdown table first.",
   "table.error.selectionOutsideTable": "The selection must stay inside one Markdown table.",
   "table.error.selectAtLeastTwo": "Select at least two cells to merge.",
-  "table.error.crossesHeader": "A merged cell cannot cross the header row.",
   "table.error.notMerged": "This cell is not merged.",
   "table.error.noCellLeft": "There is no cell to the left.",
   "table.error.noCellRight": "There is no cell to the right.",
