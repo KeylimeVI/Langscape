@@ -5,10 +5,12 @@ import type { FontRecord } from "../../src/fonts/css";
 import {
   LANGSCAPE_MENU_TITLE,
   NOTE_INSERT_FONTS_SECTION,
+  NOTE_INSERT_PREFIX,
   NOTE_INSERT_SECTION,
   addLangscapeFileMenu,
   addLangscapeNoteMenu,
   formatFontMenuTitle,
+  isEditorInTableCell,
 } from "../../src/ui/menus";
 
 const gothicFont: FontRecord = {
@@ -108,6 +110,100 @@ describe("Langscape context submenus", () => {
     expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
       { title: "Syntax tree", section: NOTE_INSERT_SECTION },
     ]);
+  });
+
+  it("re-enables the Insert submenu inside a table cell for loaded fonts while disabling block inserts", () => {
+    const menu = new Menu();
+    (menu as any).sections = [
+      "selection.paragraph.list",
+      "selection.insert.basic",
+      "selection.insert.advanced",
+      "insert",
+    ];
+    (menu as any).submenuConfigs = {
+      "selection.paragraph": { title: "Paragraph", disabled: true, icon: "lucide-pilcrow" },
+      [NOTE_INSERT_PREFIX]: { title: "Insert", disabled: true, icon: "lucide-list-plus" },
+    };
+    const originalSort = vi.fn();
+    (menu as any).sort = originalSort;
+
+    menu.addItem((item) =>
+      item.setSection("selection.insert.basic").setTitle("Footnote").onClick(vi.fn())
+    );
+    menu.addItem((item) =>
+      item.setSection("selection.insert.basic").setTitle("Table").onClick(vi.fn())
+    );
+    menu.addItem((item) =>
+      item.setSection("selection.insert.advanced").setTitle("Code block").onClick(vi.fn())
+    );
+
+    const onInsertFont = vi.fn();
+    addLangscapeNoteMenu(menu, {
+      fonts: [gothicFont, plainFont],
+      inTableCell: true,
+      onInsertSyntaxTree: vi.fn(),
+      onInsertFont,
+    });
+
+    // Core plugins (e.g. Bases) can append to selection.insert.advanced after Langscape.
+    menu.addItem((item) =>
+      item.setSection("selection.insert.advanced").setTitle("New base").onClick(vi.fn())
+    );
+    (menu as any).sort();
+
+    expect(originalSort).toHaveBeenCalledTimes(1);
+    expect((menu as any).submenuConfigs[NOTE_INSERT_PREFIX].disabled).toBe(false);
+    expect((menu as any).submenuConfigs["selection.paragraph"].disabled).toBe(true);
+
+    const items = (menu as any).items;
+    expect(
+      items.map((entry: any) => ({
+        title: entry.title,
+        section: entry.section,
+        disabled: Boolean(entry.disabled),
+      }))
+    ).toEqual([
+      { title: "Footnote", section: "selection.insert.basic", disabled: true },
+      { title: "Table", section: "selection.insert.basic", disabled: true },
+      { title: "Code block", section: "selection.insert.advanced", disabled: true },
+      { title: "Syntax tree", section: NOTE_INSERT_SECTION, disabled: true },
+      { title: "Noto Sans Gothic (gothic)", section: NOTE_INSERT_FONTS_SECTION, disabled: false },
+      { title: "Tengwar Annatar", section: NOTE_INSERT_FONTS_SECTION, disabled: false },
+      { title: "New base", section: "selection.insert.advanced", disabled: true },
+    ]);
+
+    items[4].handler();
+    expect(onInsertFont).toHaveBeenCalledWith(gothicFont);
+  });
+
+  it("keeps the Insert submenu disabled inside a table cell when no fonts are loaded", () => {
+    const menu = new Menu();
+    (menu as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    (menu as any).submenuConfigs = {
+      [NOTE_INSERT_PREFIX]: { title: "Insert", disabled: true, icon: "lucide-list-plus" },
+    };
+    menu.addItem((item) =>
+      item.setSection("selection.insert.basic").setTitle("Table").onClick(vi.fn())
+    );
+
+    addLangscapeNoteMenu(menu, {
+      fonts: [],
+      inTableCell: true,
+      onInsertSyntaxTree: vi.fn(),
+      onInsertFont: vi.fn(),
+    });
+
+    expect((menu as any).submenuConfigs[NOTE_INSERT_PREFIX].disabled).toBe(true);
+    const syntaxTreeItem = (menu as any).items.find(
+      (entry: any) => entry.section === NOTE_INSERT_SECTION
+    );
+    expect(syntaxTreeItem.disabled).toBe(true);
+  });
+
+  it("detects whether an Obsidian Editor is currently inside a table cell", () => {
+    expect(isEditorInTableCell({ inTableCell: true } as unknown as Editor)).toBe(true);
+    expect(isEditorInTableCell({ inTableCell: false } as unknown as Editor)).toBe(false);
+    expect(isEditorInTableCell({} as unknown as Editor)).toBe(false);
   });
 
   it("formats font menu titles without duplicating matching nicknames", () => {

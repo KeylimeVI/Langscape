@@ -38,7 +38,7 @@ import {
 } from "./trees/editor";
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
-import { addLangscapeNoteMenu } from "./ui/menus";
+import { addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { t } from "./i18n";
 
 export default class LangscapePlugin extends Plugin {
@@ -107,6 +107,7 @@ export default class LangscapePlugin extends Plugin {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return;
         addLangscapeNoteMenu(menu, {
           fonts: this.fontManager.list(),
+          inTableCell: isEditorInTableCell(editor),
           onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
           onInsertFont: (font) => this.insertFontSpanForRecord(editor, font),
         });
