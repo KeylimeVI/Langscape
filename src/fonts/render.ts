@@ -322,7 +322,7 @@ class EmptyFontPlaceholderWidget extends WidgetType {
   }
 }
 
-function renderLivePreviewContent(
+export function renderLivePreviewContent(
   dom: HTMLElement,
   labelEl: HTMLElement,
   previewEl: HTMLElement,

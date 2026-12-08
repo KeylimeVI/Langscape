@@ -203,8 +203,9 @@ export default class LangscapePlugin extends Plugin {
   }
 
   async insertFontSpan(): Promise<void> {
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view) {
+    const basesEditor = this.fontDomDecorator?.getActiveBasesEditor() ?? null;
+    const view = basesEditor ? null : this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view && !basesEditor) {
       new Notice(t("notices.openMarkdownForFont"));
       return;
     }
@@ -213,7 +214,18 @@ export default class LangscapePlugin extends Plugin {
       this.openSettings();
       return;
     }
-    const editor = view.editor;
+    if (basesEditor) {
+      const selectedText = basesEditor.ownerDocument.getSelection()?.toString() ?? "";
+      new FontPickerModal(this.app, {
+        manager: this.fontManager,
+        initialText: selectedText,
+        onChoose: (_markup, record) => {
+          this.fontDomDecorator?.insertFontIntoBasesEditor(basesEditor, record, selectedText);
+        },
+      }).open();
+      return;
+    }
+    const editor = view!.editor;
     const selection = editor.getSelection();
     const hadSelection = selection.trim().length > 0;
     new FontPickerModal(this.app, {
@@ -308,7 +320,12 @@ export default class LangscapePlugin extends Plugin {
       id: "insert-font-span",
       name: t("commands.insertFontSpan"),
       checkCallback: (checking) => {
-        if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
+        if (
+          !this.app.workspace.getActiveViewOfType(MarkdownView) &&
+          !this.fontDomDecorator?.getActiveBasesEditor()
+        ) {
+          return false;
+        }
         if (checking) return true;
         void this.insertFontSpan();
         return true;

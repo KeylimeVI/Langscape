@@ -753,6 +753,16 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   padding: 0 2px;
 }
 
+.bases-view .langscape-font-editing.langscape-font-editing,
+.bases-embed .langscape-font-editing.langscape-font-editing,
+.bases-container .langscape-font-editing.langscape-font-editing,
+.bases-table .langscape-font-editing.langscape-font-editing,
+.bases-cards-container .langscape-font-editing.langscape-font-editing {
+  font-family: var(--font-text);
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 -1.5px 0 var(--interactive-accent);
+}
+
 .langscape-font-empty-placeholder {
   display: inline-block;
   padding: 0 6px;
@@ -772,7 +782,8 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   color: var(--text-muted);
 }
 
-.cm-tooltip.langscape-font-live-preview {
+.cm-tooltip.langscape-font-live-preview,
+.langscape-font-live-preview.langscape-font-live-preview-floating {
   display: inline-flex;
   flex-direction: column;
   gap: 2px;
@@ -790,7 +801,13 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   pointer-events: auto;
 }
 
-.cm-tooltip.langscape-font-live-preview.langscape-font-live-preview-hidden {
+.langscape-font-live-preview.langscape-font-live-preview-floating {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+}
+
+.cm-tooltip.langscape-font-live-preview.langscape-font-live-preview-hidden,
+.langscape-font-live-preview.langscape-font-live-preview-floating.langscape-font-live-preview-hidden {
   display: none;
 }
 
