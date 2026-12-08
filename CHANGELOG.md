@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7
+
+- Address Obsidian store automated review findings: move syntax tree feature subtext input height into CSS, remove the deprecated settings `display()` override in favor of `getSettingDefinitions()`, use Obsidian DOM helpers for the floating Bases font preview, replace regex lookbehind in Markdown table cell escaping for older iOS compatibility, bind patched table widget methods, guard desktop `node:*` imports with `Platform.isDesktop`, and tighten TypeScript type checks.
+
 ## 1.0.6
 
 - Move note inserts (Syntax tree and loaded custom fonts) into Obsidian's native **Insert** submenu, group file creation actions into a **Langscape** File Explorer submenu, and enable the font insert submenu inside Markdown table cells.
