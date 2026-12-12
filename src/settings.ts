@@ -17,6 +17,7 @@ export interface LangscapeSettings {
   traceByDefault: boolean;
   lexurgyPanelWidth: number;
   lashPanelWidth: number;
+  lashEditorMode: "code" | "visual";
   testWords: Record<string, string>;
 }
 
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: LangscapeSettings = {
   traceByDefault: false,
   lexurgyPanelWidth: 390,
   lashPanelWidth: 390,
+  lashEditorMode: "code",
   testWords: {},
 };
 
@@ -68,6 +70,7 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
       typeof loaded?.lashPanelWidth === "number" && Number.isFinite(loaded.lashPanelWidth)
         ? Math.max(280, loaded.lashPanelWidth)
         : DEFAULT_SETTINGS.lashPanelWidth,
+    lashEditorMode: loaded?.lashEditorMode === "visual" ? "visual" : "code",
     fontNicknames: { ...DEFAULT_SETTINGS.fontNicknames, ...stringMap(loaded?.fontNicknames) },
     fontAliases: { ...DEFAULT_SETTINGS.fontAliases, ...stringMap(loaded?.fontAliases) },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },

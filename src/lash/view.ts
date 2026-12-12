@@ -7,15 +7,21 @@ import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import type { LashCompletionData } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
 import { previewLash, type LashPreview, type LashWrite } from "./vault";
+import { LashVisualBuilder } from "./visual-builder";
+import { lashToVisual, type VisualCompileResult } from "./visual-model";
 
 export const LASH_VIEW_TYPE = "langscape-lash";
 export const NEW_LASH_TEMPLATE = '"Lash is ready." > print\n';
 
+export type LashEditorMode = "code" | "visual";
 type DetailsMode = "pending" | "applied" | "undone";
 
 interface LashWorkbenchDom {
   errorBar: HTMLElement;
   editorHost: HTMLElement;
+  visualHost: HTMLElement;
+  modeVisualBtn: HTMLButtonElement;
+  modeCodeBtn: HTMLButtonElement;
   syntaxBadge: HTMLElement;
   args: HTMLTextAreaElement;
   preview: HTMLButtonElement;
@@ -27,8 +33,11 @@ interface LashWorkbenchDom {
 
 export class LashView extends TextFileView {
   private source = "";
+  private mode: LashEditorMode;
   private dom: LashWorkbenchDom | null = null;
   private editor: LashEditor | null = null;
+  private visual: LashVisualBuilder | null = null;
+  private visualIncomplete: string | null = null;
   private readonly vaultEvents: EventRef[] = [];
   private scriptCheck: object | null = null;
   private revision = 0;
@@ -46,16 +55,47 @@ export class LashView extends TextFileView {
   ) {
     super(leaf);
     this.navigation = true;
+    this.mode = plugin?.settings.lashEditorMode ?? DEFAULT_SETTINGS.lashEditorMode;
   }
 
   getViewType(): string { return LASH_VIEW_TYPE; }
   getDisplayText(): string { return this.file?.basename ?? t("lash.title"); }
   getIcon(): string { return "terminal"; }
   getViewData(): string { return this.editor?.getDoc() ?? this.source; }
+  getMode(): LashEditorMode { return this.mode; }
+
+  toggleMode(): void {
+    this.setMode(this.mode === "visual" ? "code" : "visual");
+  }
+
+  setMode(mode: LashEditorMode, persist = true): void {
+    if (this.mode === mode && this.dom) {
+      if (mode === "visual") this.syncVisualFromSource();
+      return;
+    }
+    this.mode = mode;
+    if (persist && this.plugin && this.plugin.settings.lashEditorMode !== mode) {
+      this.plugin.settings.lashEditorMode = mode;
+      void this.plugin.saveSettings();
+    }
+    if (mode === "code") {
+      this.visualIncomplete = null;
+      this.editor?.setDoc(this.source);
+    }
+    this.applyModeVisibility();
+    if (mode === "visual") {
+      this.syncVisualFromSource();
+    } else {
+      this.handleSyntax(checkLashSyntax(this.source));
+      this.editor?.requestValidation();
+    }
+    this.renderStatus();
+  }
 
   setViewData(data: string, clear: boolean): void {
     if (!clear && this.source === data) return;
     this.source = data;
+    this.visualIncomplete = null;
     if (this.editor) {
       this.editor.setDoc(data);
     }
@@ -65,6 +105,9 @@ export class LashView extends TextFileView {
       this.undoStack.length = 0;
     }
     this.invalidate();
+    if (this.mode === "visual") {
+      this.syncVisualFromSource();
+    }
     this.handleSyntax(checkLashSyntax(data));
     this.editor?.requestValidation();
   }
@@ -99,6 +142,9 @@ export class LashView extends TextFileView {
     for (const event of this.vaultEvents.splice(0)) this.app.vault.offref(event);
     this.editor?.destroy();
     this.editor = null;
+    this.visual?.destroy();
+    this.visual = null;
+    this.visualIncomplete = null;
     this.dom = null;
     this.scriptCheck = null;
     this.completionCache = null;
@@ -160,7 +206,29 @@ export class LashView extends TextFileView {
 
     const main = root.createDiv({ cls: "langscape-lash-main" });
     const editorPane = main.createDiv({ cls: "langscape-lash-editor-pane" });
+
+    const modeBar = editorPane.createDiv({ cls: "langscape-lash-mode-bar" });
+    const modeSwitch = modeBar.createDiv({
+      cls: "langscape-lash-mode-switch",
+      attr: { role: "group", "aria-label": t("lash.modeAria") },
+    });
+    const modeVisualBtn = modeSwitch.createEl("button", {
+      cls: "langscape-lash-mode-btn",
+      attr: { type: "button", "data-mode": "visual" },
+    });
+    setIcon(modeVisualBtn.createSpan({ attr: { "aria-hidden": "true" } }), "workflow");
+    modeVisualBtn.createSpan({ text: t("lash.modeVisual") });
+
+    const modeCodeBtn = modeSwitch.createEl("button", {
+      cls: "langscape-lash-mode-btn",
+      attr: { type: "button", "data-mode": "code" },
+    });
+    setIcon(modeCodeBtn.createSpan({ attr: { "aria-hidden": "true" } }), "code-2");
+    modeCodeBtn.createSpan({ text: t("lash.modeCode") });
+
     const editorHost = editorPane.createDiv({ cls: "langscape-lash-editor" });
+    const visualHost = editorPane.createDiv({ cls: "langscape-lash-visual is-hidden" });
+    visualHost.hidden = true;
 
     const resizer = main.createDiv({
       cls: "langscape-lash-resizer",
@@ -222,7 +290,20 @@ export class LashView extends TextFileView {
 
     const details = workbench.createDiv({ cls: "langscape-lash-section langscape-lash-details" });
 
-    this.dom = { errorBar, editorHost, syntaxBadge, args, preview, apply, undo, status, details };
+    this.dom = {
+      errorBar,
+      editorHost,
+      visualHost,
+      modeVisualBtn,
+      modeCodeBtn,
+      syntaxBadge,
+      args,
+      preview,
+      apply,
+      undo,
+      status,
+      details,
+    };
 
     this.editor?.destroy();
     this.editor = new LashEditor({
@@ -245,13 +326,82 @@ export class LashView extends TextFileView {
       getCompletionData: () => this.getCompletionData(),
     });
 
+    this.visual?.destroy();
+    this.visual = new LashVisualBuilder({
+      parent: visualHost,
+      getCompletionData: () => this.getCompletionData(),
+      onChange: (compiled) => this.handleVisualChange(compiled),
+      onSwitchToCode: () => this.setMode("code"),
+      onPreview: () => {
+        void this.preview();
+      },
+    });
+
+    modeVisualBtn.addEventListener("click", () => this.setMode("visual"));
+    modeCodeBtn.addEventListener("click", () => this.setMode("code"));
     args.addEventListener("input", () => { if (this.dom?.args === args) this.invalidate(); });
     preview.addEventListener("click", () => { if (this.dom?.preview === preview) void this.preview(); });
     apply.addEventListener("click", () => { if (this.dom?.apply === apply) void this.apply(); });
     undo.addEventListener("click", () => { if (this.dom?.undo === undo) void this.undo(); });
 
+    this.applyModeVisibility();
+    if (this.mode === "visual") {
+      this.syncVisualFromSource();
+    }
     this.handleSyntax(checkLashSyntax(this.source));
     this.renderDetails(null);
+    this.renderStatus();
+  }
+
+  private applyModeVisibility(): void {
+    if (!this.dom) return;
+    const { editorHost, visualHost, modeVisualBtn, modeCodeBtn } = this.dom;
+    const isVisual = this.mode === "visual";
+    editorHost.classList.toggle("is-hidden", isVisual);
+    editorHost.hidden = isVisual;
+    visualHost.classList.toggle("is-hidden", !isVisual);
+    visualHost.hidden = !isVisual;
+    modeVisualBtn.classList.toggle("is-active", isVisual);
+    modeVisualBtn.setAttribute("aria-pressed", String(isVisual));
+    modeCodeBtn.classList.toggle("is-active", !isVisual);
+    modeCodeBtn.setAttribute("aria-pressed", String(!isVisual));
+  }
+
+  private syncVisualFromSource(): void {
+    if (!this.visual) return;
+    this.visualIncomplete = null;
+    if (!this.source.trim()) {
+      this.visual.setScript({ pipelines: [] });
+      return;
+    }
+    try {
+      this.visual.setScript(lashToVisual(this.source));
+    } catch (error) {
+      const raw = describeError(error);
+      const match = /^Line (\d+):\s*(.*)$/.exec(raw);
+      this.visual.setParseError({
+        line: match ? Number(match[1]) : undefined,
+        message: match ? match[2] : raw,
+      });
+    }
+  }
+
+  private handleVisualChange(compiled: VisualCompileResult): void {
+    if (compiled.incomplete.length > 0) {
+      this.visualIncomplete = compiled.incomplete[0];
+      this.invalidate();
+      this.handleSyntax(this.lastSyntax);
+      this.renderStatus();
+      return;
+    }
+    this.visualIncomplete = null;
+    if (compiled.source !== this.source) {
+      this.source = compiled.source;
+      this.editor?.setDoc(this.source);
+      this.invalidate();
+      this.requestSave();
+    }
+    this.handleSyntax(checkLashSyntax(this.source));
     this.renderStatus();
   }
 
@@ -322,7 +472,15 @@ export class LashView extends TextFileView {
     this.lastSyntax = result;
     if (!this.dom) return;
     const { syntaxBadge, errorBar } = this.dom;
-    syntaxBadge.removeClass("is-valid", "is-error");
+    syntaxBadge.removeClass("is-valid", "is-error", "is-checking");
+    if (this.mode === "visual" && this.visualIncomplete) {
+      syntaxBadge.addClass("is-checking");
+      syntaxBadge.textContent = t("lash.syntaxIncomplete");
+      errorBar.addClass("is-hidden");
+      errorBar.hidden = true;
+      errorBar.empty();
+      return;
+    }
     if (result.empty) {
       syntaxBadge.textContent = t("lash.syntaxEmpty");
       errorBar.addClass("is-hidden");
@@ -433,12 +591,16 @@ export class LashView extends TextFileView {
     if (!this.dom) return;
     const { args, preview, apply, undo, status } = this.dom;
     const locked = this.busy === "apply" || this.busy === "undo";
-    preview.disabled = !!this.busy || !!this.scriptCheck || !this.source.trim();
-    apply.disabled = !!this.busy || !!this.scriptCheck || !this.plan?.writes.length;
+    const incomplete = this.mode === "visual" ? this.visualIncomplete : null;
+    preview.disabled = !!this.busy || !!this.scriptCheck || !this.source.trim() || !!incomplete;
+    apply.disabled = !!this.busy || !!this.scriptCheck || !this.plan?.writes.length || !!incomplete;
     undo.disabled = !!this.busy || !!this.scriptCheck || !this.undoStack.length;
     args.readOnly = locked;
     this.editor?.setReadOnly(locked);
-    const message = this.status ?? { state: "idle", text: t("lash.ready") };
+    this.visual?.setReadOnly(locked);
+    const message = incomplete
+      ? { state: "stale", text: t("lash.visual.incompleteHint", { reason: incomplete }) }
+      : this.status ?? { state: "idle", text: t("lash.ready") };
     status.dataset.state = this.busy ? "running" : message.state;
     status.textContent =
       this.busy === "preview"
@@ -498,7 +660,15 @@ export class LashView extends TextFileView {
   }
 
   private async preview(): Promise<void> {
-    if (!this.dom || this.busy || this.scriptCheck || !this.source.trim()) return;
+    if (
+      !this.dom ||
+      this.busy ||
+      this.scriptCheck ||
+      !this.source.trim() ||
+      (this.mode === "visual" && this.visualIncomplete)
+    ) {
+      return;
+    }
     const revision = this.revision;
     const source = this.source;
     const values = this.readArgs();

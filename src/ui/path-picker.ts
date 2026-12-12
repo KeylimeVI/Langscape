@@ -4,6 +4,8 @@ import { t } from "../i18n";
 export interface PathOption {
   path: string;
   kind: "folder" | "file";
+  icon?: string;
+  detail?: string;
 }
 
 interface CreateOption {
@@ -152,12 +154,20 @@ export class PathPickerPopover {
       const icon = row.createSpan({ cls: "langscape-path-icon" });
       setIcon(
         icon,
-        item.kind === "folder" ? "folder" : item.kind === "file" ? "file-code" : "plus"
+        item.kind === "create"
+          ? "plus"
+          : item.icon ?? (item.kind === "folder" ? "folder" : "file-code")
       );
       row.createSpan({
         cls: "langscape-path-label",
         text: item.kind === "create" ? t("pathPicker.create", { path: item.path }) : item.path,
       });
+      if (item.kind !== "create" && item.detail) {
+        row.createSpan({
+          cls: "langscape-path-detail",
+          text: item.detail,
+        });
+      }
       row.addEventListener("click", () => this.choose(item.path));
     });
   }

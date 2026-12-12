@@ -60,6 +60,16 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     name: t("lash.createScript"),
     callback: () => void createLashFile(),
   });
+  plugin.addCommand({
+    id: "toggle-lash-visual-mode",
+    name: t("lash.toggleVisualMode"),
+    checkCallback: (checking) => {
+      const view = workspace.getActiveViewOfType?.(LashView);
+      if (!view) return false;
+      if (!checking) view.toggleMode();
+      return true;
+    },
+  });
   // Obsidian passes the vault root for a right-click on blank explorer space.
   plugin.registerEvent(workspace.on("file-menu", (menu, file, source) => {
     if (source !== "file-explorer-context-menu" || !(file instanceof TFolder)) return;

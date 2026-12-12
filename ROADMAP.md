@@ -20,4 +20,4 @@ Persistent backlog of future goals and planned features for Langscape.
 
 ## Done
 
-- [x] [Lash scripting language](docs/automation-language.md) — desktop script editor, batch bindings, Markdown constructors and merges, dictionary lexer, Lexurgy stages, and preview before writes.
+- [x] [Lash scripting language](docs/automation-language.md) — desktop Code + progressive Visual builder, batch bindings, Markdown constructors and merges, dictionary lexer, Lexurgy and `.lash` script stages, sequential pipelines, and preview/apply/undo.
