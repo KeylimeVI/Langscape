@@ -1,4 +1,5 @@
 import { Notice, TFolder, normalizePath } from "obsidian";
+import { LASH_VIEW_TYPE, LashView, NEW_LASH_TEMPLATE } from "./lash/view";
 import { LEXURGY_DOCS_VIEW_TYPE, LexurgyDocsView } from "./lexurgy/docs-view";
 import { LexurgyService } from "./lexurgy/service";
 import type LangscapePlugin from "./main";
@@ -16,6 +17,8 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
   plugin.registerExtensions(["lsc"], SOUNDCHANGE_VIEW_TYPE);
   plugin.registerView(RECIPE_VIEW_TYPE, (leaf) => new RecipeView(leaf, lexurgy));
   plugin.registerExtensions(["recipe"], RECIPE_VIEW_TYPE);
+  plugin.registerView(LASH_VIEW_TYPE, (leaf) => new LashView(leaf, lexurgy));
+  plugin.registerExtensions(["lash"], LASH_VIEW_TYPE);
 
   const { vault, workspace } = plugin.app;
   const createFile = async (folder: TFolder | null | undefined, name: string, extension: string, content: string) => {
@@ -39,6 +42,8 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     createFile(folder, t("desktop.defaultSoundChangeFileName"), "lsc", NEW_LSC_TEMPLATE);
   const createRecipeFile = (folder = workspace.getActiveFile()?.parent) =>
     createFile(folder, t("desktop.defaultRecipeFileName"), "recipe", serializeRecipe(EMPTY_RECIPE));
+  const createLashFile = (folder = workspace.getActiveFile()?.parent) =>
+    createFile(folder, t("lash.newScript"), "lash", NEW_LASH_TEMPLATE);
 
   plugin.addCommand({
     id: "create-sound-change-file",
@@ -50,12 +55,18 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     name: t("commands.createRecipe"),
     callback: () => void createRecipeFile(),
   });
+  plugin.addCommand({
+    id: "create-lash-file",
+    name: t("lash.createScript"),
+    callback: () => void createLashFile(),
+  });
   // Obsidian passes the vault root for a right-click on blank explorer space.
   plugin.registerEvent(workspace.on("file-menu", (menu, file, source) => {
     if (source !== "file-explorer-context-menu" || !(file instanceof TFolder)) return;
     addLangscapeFileMenu(menu, {
       onNewLexurgyFile: () => void createSoundChangeFile(file),
       onNewRecipe: () => void createRecipeFile(file),
+      onNewLashFile: () => void createLashFile(file),
     });
   }));
 

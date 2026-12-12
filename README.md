@@ -22,6 +22,8 @@
 
 You can also **merge and split cells in Markdown tables** without converting the table to HTML.
 
+On desktop, use **Langscape: Create Lash script** to [automate work across notes](docs/automation-language.md). Lash can copy and merge notes, derive properties with Lexurgy, and look up glosses. Preview all file changes before applying them.
+
 ## Get started
 
 1. On desktop Obsidian **1.15.0 or later**, open **Settings → Community plugins**, search for **Langscape**, then install and enable it.

@@ -9,7 +9,6 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Built-in Aligner
 - [ ] Quick audio recorder
 - [ ] Automatically pull IPA audio from Wikipedia
-- [ ] Langscape scripting language
 - [ ] Lisc sound change applier (Rust WASM)
 - [ ] Built-in word generator
 - [ ] Tutorial/showcase video
@@ -21,4 +20,4 @@ Persistent backlog of future goals and planned features for Langscape.
 
 ## Done
 
-<!-- Move completed items here with a brief note or release version. -->
+- [x] [Lash scripting language](docs/automation-language.md) — desktop script editor, batch bindings, Markdown constructors and merges, dictionary lexer, Lexurgy stages, and preview before writes.

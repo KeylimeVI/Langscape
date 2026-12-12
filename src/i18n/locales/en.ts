@@ -1,4 +1,34 @@
+// Lash is new; locales without translations use these defaults.
+export const lashEn = {
+  "lash.title": "Lash script",
+  "lash.newScript": "New Lash script",
+  "lash.createScript": "Create Lash script",
+  "lash.subtitle": "Preview this script before applying any vault changes.",
+  "lash.source": "Script",
+  "lash.args": "Arguments",
+  "lash.argsHint": "One argument per line, starting with $1. Blank lines between arguments count as empty arguments.",
+  "lash.preview": "Preview",
+  "lash.apply": "Apply changes",
+  "lash.ready": "Select Preview to run the script without writing changes.",
+  "lash.previewing": "Preparing preview…",
+  "lash.applying": "Applying changes…",
+  "lash.review": "Review the pending changes before applying them.",
+  "lash.noChanges": "No file changes to apply.",
+  "lash.applied": "Changes applied.",
+  "lash.stale": "The script, arguments, or vault changed. Preview again before applying.",
+  "lash.previewError": "Preview failed: {error}",
+  "lash.applyError": "Could not apply all changes: {error}",
+  "lash.pendingChanges": "Pending changes",
+  "lash.appliedChanges": "Applied changes",
+  "lash.create": "Create",
+  "lash.overwrite": "Overwrite",
+  "lash.before": "Before",
+  "lash.after": "After",
+  "lash.results": "Results",
+} as const;
+
 export const en = {
+  ...lashEn,
   // Common
   "common.cancel": "Cancel",
   "common.ok": "OK",

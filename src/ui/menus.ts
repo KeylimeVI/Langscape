@@ -173,6 +173,7 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
 export interface FileMenuActions {
   onNewLexurgyFile: () => void;
   onNewRecipe: () => void;
+  onNewLashFile: () => void;
 }
 
 /**
@@ -199,6 +200,12 @@ export function addLangscapeFileMenu(menu: Menu, actions: FileMenuActions): void
         .setTitle(t("menus.newRecipe"))
         .setIcon("book-open")
         .onClick(() => actions.onNewRecipe());
+    });
+    submenu.addItem((sub) => {
+      sub
+        .setTitle(t("lash.newScript"))
+        .setIcon("terminal")
+        .onClick(() => actions.onNewLashFile());
     });
   });
 }

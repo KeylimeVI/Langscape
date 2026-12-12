@@ -1776,12 +1776,14 @@ body .langscape-merged-table th.langscape-table-anchor,
    Recipe card
    ========================================================================== */
 
-.langscape-recipe-view {
+.langscape-recipe-view,
+.langscape-lash-view {
   overflow: auto;
   padding: clamp(12px, 4%, 36px);
 }
 
-.langscape-recipe-card {
+.langscape-recipe-card,
+.langscape-lash-card {
   max-width: 760px;
   margin-inline: auto;
   overflow: hidden;
@@ -1794,11 +1796,15 @@ body .langscape-merged-table th.langscape-table-anchor,
 .langscape-recipe-header,
 .langscape-recipe-section,
 .langscape-recipe-footer,
-.langscape-recipe-recovery {
+.langscape-recipe-recovery,
+.langscape-lash-header,
+.langscape-lash-section,
+.langscape-lash-actions {
   padding: clamp(14px, 4%, 26px);
 }
 
-.langscape-recipe-header {
+.langscape-recipe-header,
+.langscape-lash-header {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1807,24 +1813,29 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-recipe-header h2,
 .langscape-recipe-section h3,
-.langscape-recipe-recovery h3 {
+.langscape-recipe-recovery h3,
+.langscape-lash-header h2,
+.langscape-lash-section h3 {
   margin: 0;
   color: var(--text-normal);
   line-height: 1.25;
 }
 
-.langscape-recipe-header h2 {
+.langscape-recipe-header h2,
+.langscape-lash-header h2 {
   font-size: var(--font-ui-large);
 }
 
 .langscape-recipe-header p,
-.langscape-recipe-recovery p {
+.langscape-recipe-recovery p,
+.langscape-lash-header p {
   margin: 5px 0 0;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
 .langscape-recipe-icon,
+.langscape-lash-icon,
 .langscape-recipe-section-number,
 .langscape-recipe-step-number {
   display: inline-grid;
@@ -1832,7 +1843,8 @@ body .langscape-merged-table th.langscape-table-anchor,
   place-items: center;
 }
 
-.langscape-recipe-icon {
+.langscape-recipe-icon,
+.langscape-lash-icon {
   width: 42px;
   height: 42px;
   color: var(--text-accent);
@@ -2104,10 +2116,94 @@ body .langscape-merged-table th.langscape-table-anchor,
   margin-bottom: 8px;
 }
 
+/* Lash editor */
+.langscape-lash-section,
+.langscape-lash-actions {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.langscape-lash-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.langscape-lash-fields label {
+  display: grid;
+  gap: 4px;
+  font-weight: var(--font-semibold);
+}
+
+.langscape-lash-fields textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font-family: var(--font-monospace);
+  font-weight: normal;
+  text-align: start;
+}
+
+.langscape-lash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 14px;
+  background: var(--background-secondary);
+}
+
+.langscape-lash-hint,
+.langscape-lash-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.langscape-lash-status {
+  flex: 1 1 170px;
+  white-space: pre-wrap;
+}
+
+.langscape-lash-status[data-state="error"] {
+  color: var(--text-error);
+}
+
+.langscape-lash-status[data-state="running"] {
+  color: var(--text-accent);
+}
+
+.langscape-lash-details h3 {
+  font-size: var(--font-ui-medium);
+}
+
+.langscape-lash-details h4 {
+  margin-block: 8px 4px;
+  font-size: var(--font-ui-small);
+}
+
+.langscape-lash-details summary {
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.langscape-lash-details pre {
+  max-height: 18em;
+  margin-block: 0 8px;
+  padding: 8px;
+  overflow: auto;
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+  font-family: var(--font-monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Keep code editors, file paths, syntax snippets, and syntax-tree geometry LTR
    when Obsidian uses an RTL interface language (such as Arabic, Hebrew, or Persian). */
 .langscape-lsc-editor,
 .langscape-recipe-source,
+.langscape-lash-fields textarea,
+.langscape-lash-path,
+.langscape-lash-details pre,
 .langscape-tree-block,
 .langscape-tree,
 .langscape-docs-example pre,

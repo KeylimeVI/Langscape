@@ -1,8 +1,13 @@
 # Lash: the Langscape automation language
 
-**Status:** Draft design. This document specifies the intended behavior of the examples, not a complete grammar. Unresolved choices are listed at the end.
+**Lash** (Langscape + Bash) is a shell for composing Langscape tools. A pipeline carries text or a Markdown note. Lash controls which values to transform and where to write them. **Lexurgy** runs sound changes from `.lsc` files. Lisc is a separate, future tool; `.lisc` files are not supported.
 
-**Lash** (Langscape + Bash) is a shell for composing Langscape tools. Read an input, pass a value through one or more transformations, and write the result if it needs to be saved. A pipeline can carry a string, a structured Markdown note, or another Langscape value; it does not have to turn everything into text. **Lisc** describes sound changes. **Lash** decides what to run them on and where the results go.
+## Run a script
+
+1. On desktop, use **Langscape: Create Lash script** or right-click a folder and choose **Langscape → New Lash script**. Opening a `.lash` file never runs it.
+2. Start with `"Hello" > print` or enter a script below. Arguments are one per line, starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
+3. Click **Preview** to see results and inspect the proposed creates and overwrites. For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
+4. Review the full contents before choosing **Apply changes**. An existing destination is **replaced**, not patched or appended to. Edit the script or arguments and preview again to revise the plan.
 
 ## Operators
 
@@ -12,7 +17,7 @@
 | `value >> destination` or `destination << value` | Write the value to the destination. The arrow points to the destination. Neither form means append. |
 | `left + right` | Build a new Markdown value by merging two Markdown values. Keep what is unique to either side; the right side wins a conflict. Neither operand is modified. |
 
-The direction is a matter of presentation: `word > modern.lisc` and `modern.lisc < word` run the same sound-change program. A `.lisc` file is callable directly in stage position; no separate `lisc` command is needed. Likewise, `result >> Words/love.md` and `Words/love.md << result` write the same value to the same path.
+The direction is a matter of presentation: `word > modern.lsc` and `modern.lsc < word` run the same sound-change program. A `.lsc` file is callable directly in stage position. Lash batches text inputs for a stage and keeps the results paired with their source notes. Likewise, `result >> Words/love.md` and `Words/love.md << result` write the same value to the same path.
 
 ## Property access
 
@@ -26,7 +31,7 @@ A `{ ... }` block constructs a Markdown value. It optionally takes an existing n
 
 ```text
 Protowords/love.md > {
-    :modern << (:proto > modern.lisc)
+    :modern << (:proto > modern.lsc)
     :old << :proto
 } >> Words/love.md
 ```
@@ -35,7 +40,7 @@ For the resulting note, `modern` is the sound-changed form of `proto`, and `old`
 
 ```text
 Words/love.md << ({
-    :modern << (modern.lisc < :proto)
+    :modern << (modern.lsc < :proto)
     :old << :proto
 } < Protowords/love.md)
 ```
@@ -61,13 +66,13 @@ If the base supplies `gloss` and `register`, and the override supplies `register
 
 ## Named bindings and batching
 
-In an input pattern such as `Protowords/$file.md`, `$file` declares a named binding. The pattern determines all possible values; the workflow repeats its remaining actions once per match. In each iteration, later uses of `$file` refer to the same match, including in later pipelines. They do not start a new search. Multiple names let a script refer to distinct matches; the rules for combining those bindings are still open.
+In an input pattern such as `Protowords/$file.md`, `$file` declares a named binding. The pattern determines all possible values; the workflow repeats its remaining actions once per match. In each iteration, later uses of `$file` refer to the same match, including in later pipelines. They do not start a new search. Each new name introduces another loop. For example, `Proto/$word.md + Registers/$style.md >> Results/$style/$word.md` makes one note for each combination. Reusing a name in another path substitutes its capture instead. Matches are confined to one path component: `Proto/*.md` excludes subfolders. Declare at most one new binding per input path. An unmatched pattern is an error, as is a batch exceeding 50,000 combinations.
 
 ### Transform a folder using `$file`
 
 ```text
 Protowords/$file.md + {
-    $file:modern << ($file:proto > modern.lisc)
+    $file:modern << ($file:proto > modern.lsc)
     $file:old << $file:proto
 } >> Words/$file.md
 ```
@@ -89,7 +94,7 @@ The constructor produces the replacement fields, and `+` merges them into a copy
 
 ```text
 Protowords/*.md + {
-    *:modern << (*:proto > modern.lisc)
+    *:modern << (*:proto > modern.lsc)
     *:old << *:proto
 } >> Words/*.md
 ```
@@ -98,7 +103,7 @@ Protowords/*.md + {
 
 ```text
 Words/*.md + {
-    *:modern << (*:proto > modern.lisc)
+    *:modern << (*:proto > modern.lsc)
     *:old << *:proto
 } >> Words/*.md
 ```
@@ -112,15 +117,16 @@ The same pattern on both sides means each result goes back to its own source pat
 ### Gloss to surface form
 
 ```text
-$1 > lexer(Protowords:gloss, Protowords:word) > modern.lisc >> Sentences/sentence.md
+$1 > lexer(Protowords:gloss, Protowords:word) > modern.lsc >> Sentences/sentence.md
 ```
 
-Here `Protowords:gloss` and `Protowords:word` designate two fields of the same lexicon: `gloss` supplies the keys and `word` the values. The constructed lexer replaces the glosses in the argument with proto forms, then `modern.lisc` applies sound changes. The writer saves the result. The notation for projecting lexicon fields and saving text to Markdown is still provisional.
+Here `Protowords:gloss` and `Protowords:word` designate two fields of the same lexicon: `gloss` supplies the keys and `word` the values. The constructed lexer replaces the glosses in the argument with proto forms, then `modern.lsc` applies sound changes. The writer saves the result. Both fields must name the same folder. Lash reads direct Markdown children and rejects missing fields and empty or duplicate keys. Matching is case-sensitive and prefers the longest literal key, including multiword keys. Letters, combining marks, numbers and underscores form words, so `love` does not match inside `lover`. Unmatched text is preserved, and replacements aren't matched again.
 
-## Open decisions
+## Evaluation and safeguards
 
-- **Constructors and merges:** Can a field expression see a property assigned on a previous line, or only the base? What happens when a field is missing? For `+`, do nested properties merge recursively, and how do two nonempty note bodies combine?
-- **Binding scope and matching:** How do multiple names combine (nested iteration, matching by key, or another rule)? How do recursion, zero matches, and redeclaration work? What do `$name` and `*` provide in contexts other than note access and path interpolation?
-- **Writes:** Outside intentional source-to-source updates, what happens when the destination already exists? Should a failed iteration prevent all writes or only its own? How is a string written into a Markdown file?
-- **Lexing:** What defines a match: whole tokens, substrings, or multiword keys? How are overlapping keys, duplicate keys, unmatched text, and separators handled?
-- **Grammar:** Finalize path quoting, variable references, operator precedence and grouping for mixed-direction expressions, and whether `print` is a terminal command or a pass-through preview.
+- Use double-quoted strings with JSON escapes. Enclose paths and property names containing spaces or punctuation in backticks. `#` starts a comment outside quotes. Separate statements with newlines or `;`. A newline immediately after an operator continues the expression.
+- `+` binds more tightly than piping, which binds more tightly than writing. Parenthesize mixed pipe directions. `print` displays its input and passes it on. A pipeline without a writer also shows its final result.
+- `$1`, `$2`, … are text arguments. Named bindings start with `$` followed by an ASCII letter or underscore, then letters, digits or underscores. A bare bound file such as `$file` denotes its matched note; `word:modern` selects the property from `word.md`.
+- Constructors read the original base, not the results of earlier assignments. Property expressions require text; missing and non-text fields are errors. `+` replaces a conflicting field as a whole, including lists and nested maps. A nonempty right-hand body replaces the left body. Editing can reformat YAML; aliases are rejected when editing to avoid changing unrelated fields.
+- All pipelines read the vault as it was before the script's writes. Only vault-relative `.md` destinations are supported. Writing text sets the entire file contents. New folders are created on Apply. Duplicate destinations, including case-only and Unicode normalization collisions, fail the preview. Unchanged files are skipped.
+- A failed preview never writes. Apply rechecks the inputs and destinations first. A failure during the actual writes can leave earlier writes in place; Lash reports how many succeeded. There is no automatic rollback.

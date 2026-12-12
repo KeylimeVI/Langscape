@@ -156,7 +156,7 @@ function vaultPath(path: string): string {
   return parts.length ? parts.join("/") : "/";
 }
 
-async function checkDestinations(app: App, folder: string, paths: string[], disk?: RecipeDisk): Promise<void> {
+export async function checkOutputFolder(app: App, folder: string, disk?: RecipeDisk): Promise<void> {
   if (disk) await assertRecipeFolder(disk, folder);
   else if (folder !== "/") {
     let current = "";
@@ -168,6 +168,10 @@ async function checkDestinations(app: App, folder: string, paths: string[], disk
       }
     }
   }
+}
+
+async function checkDestinations(app: App, folder: string, paths: string[], disk?: RecipeDisk): Promise<void> {
+  await checkOutputFolder(app, folder, disk);
   const claimed = new Set<string>();
   for (const path of paths) {
     const key = path.normalize("NFC").toLowerCase();
@@ -177,7 +181,7 @@ async function checkDestinations(app: App, folder: string, paths: string[], disk
   }
 }
 
-async function writableNoteAt(app: App, path: string, disk?: RecipeDisk): Promise<TFile | null> {
+export async function writableNoteAt(app: App, path: string, disk?: RecipeDisk): Promise<TFile | null> {
   const stats = await disk?.stat(path);
   const entry = app.vault.getAbstractFileByPath(path);
   if (stats && (!stats.isFile() || stats.nlink > 1)) {
