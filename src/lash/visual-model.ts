@@ -23,10 +23,16 @@ export interface VisualMiniExpr {
   stages: VisualMiniStage[];
 }
 
-export interface VisualPropertyAssignment {
+export type VisualPropertyDestination =
+  | { kind: "property"; property: string }
+  | { kind: "same" };
+
+/** Recursive inner pipeline inside a note C-block: source -> stages -> destination. */
+export interface VisualPropertyFlow {
   id: string;
-  property: string;
-  expr: VisualMiniExpr;
+  source: VisualMiniSource | null;
+  stages: VisualMiniStage[];
+  destination: VisualPropertyDestination | null;
 }
 
 export type VisualSource =
@@ -40,7 +46,7 @@ export type VisualSource =
       property: string;
     }
   | { kind: "binding"; name: string }
-  | { kind: "new-note"; assignments: VisualPropertyAssignment[] }
+  | { kind: "new-note"; flows: VisualPropertyFlow[] }
   | { kind: "text"; value: string }
   | { kind: "arg"; index: number }
   | { kind: "lash-call"; script: string; args: VisualMiniExpr[] }
@@ -53,7 +59,7 @@ export type VisualStep =
       kind: "update-properties";
       mode: "pipe" | "merge";
       owner?: string;
-      assignments: VisualPropertyAssignment[];
+      flows: VisualPropertyFlow[];
     }
   | {
       id: string;
@@ -107,6 +113,13 @@ export type NextStepActionId =
   | "dest-file"
   | "dest-property";
 
+export type NextPropertyActionId =
+  | "lsc"
+  | "lexer"
+  | "lash"
+  | "dest-property"
+  | "dest-same";
+
 export interface NextStepOption {
   id: NextStepActionId;
   category: NextStepCategory;
@@ -123,6 +136,18 @@ export interface NextStepOption {
     | "lash.visual.dest.folder"
     | "lash.visual.dest.file"
     | "lash.visual.dest.property";
+}
+
+export interface NextPropertyOption {
+  id: NextPropertyActionId;
+  category: NextStepCategory;
+  icon: string;
+  labelKey:
+    | "lash.visual.step.lsc"
+    | "lash.visual.step.lexer"
+    | "lash.visual.step.lash"
+    | "lash.visual.dest.property"
+    | "lash.visual.dest.sameProperty";
 }
 
 export interface VisualCompileResult {
@@ -146,14 +171,12 @@ export function createEmptyPipeline(): VisualPipeline {
   };
 }
 
-export function createPropertyAssignment(
-  property = "",
-  source: VisualMiniSource = { kind: "base-property", property: "" }
-): VisualPropertyAssignment {
+export function createEmptyPropertyFlow(): VisualPropertyFlow {
   return {
-    id: nextVisualId("a"),
-    property,
-    expr: { source, stages: [] },
+    id: nextVisualId("pf"),
+    source: null,
+    stages: [],
+    destination: null,
   };
 }
 
@@ -186,7 +209,10 @@ export function buildFolderNotePattern(folder: string, binding: string): string 
 }
 
 /** Compute the value type carried by a pipeline after `stepCount` steps (defaults to all steps). */
-export function getPipelineFlowType(pipeline: VisualPipeline, stepCount = pipeline.steps.length): FlowType {
+export function getPipelineFlowType(
+  pipeline: VisualPipeline,
+  stepCount = pipeline.steps.length
+): FlowType {
   if (!pipeline.source) return "none";
   let current: FlowType;
   switch (pipeline.source.kind) {
@@ -244,7 +270,15 @@ export function canUpdateInPlace(pipeline: VisualPipeline): boolean {
   }
 }
 
-/** Named or anonymous bindings available inside this pipeline (from prior pipelines or this pipeline's source/merges). */
+/** Whether this pipeline processes a batch of multiple notes from a folder. */
+export function isFolderBatchPipeline(pipeline: VisualPipeline): boolean {
+  if (!pipeline.source) return false;
+  if (pipeline.source.kind === "folder-notes" || pipeline.source.kind === "binding") return true;
+  if (pipeline.source.kind === "property" && pipeline.source.targetKind !== "file") return true;
+  return pipeline.steps.some((step) => step.kind === "merge-note" && step.targetKind === "folder");
+}
+
+/** Named or anonymous bindings available inside this pipeline. */
 export function getAvailableBindingsForPipeline(
   pipeline: VisualPipeline,
   priorBindings: readonly string[]
@@ -285,17 +319,29 @@ export function getDeclaredBindingsBefore(script: VisualScript, pipelineIndex: n
   return declared;
 }
 
+function propertyFlowTargetName(flow: VisualPropertyFlow): string | null {
+  if (!flow.destination) return null;
+  if (flow.destination.kind === "property") {
+    return flow.destination.property.trim() || null;
+  }
+  return flow.source?.kind === "base-property" ? flow.source.property.trim() || null : null;
+}
+
 /** Properties created or updated by earlier pipelines, for surfacing as suggestions in later pipelines. */
 export function getVirtualPropertiesBefore(script: VisualScript, pipelineIndex: number): string[] {
   const props = new Set<string>();
+  const addFlow = (flow: VisualPropertyFlow) => {
+    const name = propertyFlowTargetName(flow);
+    if (name) props.add(name);
+  };
   for (let i = 0; i < Math.min(pipelineIndex, script.pipelines.length); i++) {
     const p = script.pipelines[i];
     if (p.source?.kind === "new-note") {
-      for (const a of p.source.assignments) if (a.property.trim()) props.add(a.property.trim());
+      for (const f of p.source.flows) addFlow(f);
     }
     for (const step of p.steps) {
       if (step.kind === "update-properties") {
-        for (const a of step.assignments) if (a.property.trim()) props.add(a.property.trim());
+        for (const f of step.flows) addFlow(f);
       }
     }
     if (p.destination?.kind === "property" && p.destination.property.trim()) {
@@ -305,17 +351,9 @@ export function getVirtualPropertiesBefore(script: VisualScript, pipelineIndex: 
   return [...props].sort((a, b) => a.localeCompare(b));
 }
 
-/** Whether this pipeline processes a batch of multiple notes from a folder. */
-export function isFolderBatchPipeline(pipeline: VisualPipeline): boolean {
-  if (!pipeline.source) return false;
-  if (pipeline.source.kind === "folder-notes" || pipeline.source.kind === "binding") return true;
-  if (pipeline.source.kind === "property" && pipeline.source.targetKind !== "file") return true;
-  return pipeline.steps.some((step) => step.kind === "merge-note" && step.targetKind === "folder");
-}
-
 /**
- * Progressive disclosure: compute ONLY the focused, valid next actions for a pipeline
- * given its current source, steps, value type, and whether it is a batch.
+ * Progressive disclosure for an outer pipeline: compute ONLY the focused, valid next actions
+ * given its current source, steps, value type, and whether it is a folder batch.
  */
 export function getNextStepOptions(
   pipeline: VisualPipeline,
@@ -410,6 +448,34 @@ export function getNextStepOptions(
   return options;
 }
 
+/**
+ * Progressive disclosure for an inner property flow inside an Edit-note C-block:
+ * mirrors the exact same Transform | Save pattern recursively!
+ */
+export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
+  if (!flow.source || flow.destination) return [];
+  const options: NextPropertyOption[] = [
+    { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
+    { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
+    { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
+    {
+      id: "dest-property",
+      category: "save",
+      icon: "tag",
+      labelKey: "lash.visual.dest.property",
+    },
+  ];
+  if (flow.source.kind === "base-property" && flow.stages.length > 0) {
+    options.push({
+      id: "dest-same",
+      category: "save",
+      icon: "refresh-cw",
+      labelKey: "lash.visual.dest.sameProperty",
+    });
+  }
+  return options;
+}
+
 // ============================================================================
 // AST -> Lash string (used for lossless fallback on exotic sub-expressions)
 // ============================================================================
@@ -433,11 +499,7 @@ export function astExprToLash(expr: Expression): string {
       return `${formatLashToken(expr.callee)}(${expr.args.map(astExprToLash).join(", ")})`;
     case "note": {
       if (!expr.assignments.length) return "{}";
-      const lines = expr.assignments.map((a) => {
-        const val = astExprToLash(a.value);
-        const needsParens = a.value.kind === "pipe" || a.value.kind === "merge";
-        return `  ${formatField(a.field)} << ${needsParens ? `(${val})` : val}`;
-      });
+      const lines = expr.assignments.map((a) => `  ${astExprToLash(a.value)} >> ${formatField(a.field)}`);
       return `{\n${lines.join("\n")}\n}`;
     }
     case "merge": {
@@ -517,18 +579,28 @@ function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
   return { source, stages };
 }
 
-function parseAssignments(
+function parsePropertyFlows(
   expr: Extract<Expression, { kind: "note" }>,
   baseOwner?: string
-): { owner?: string; assignments: VisualPropertyAssignment[] } {
+): { owner?: string; flows: VisualPropertyFlow[] } {
   const owners = new Set(expr.assignments.map((a) => a.field.owner).filter(Boolean));
   const commonOwner = owners.size === 1 ? [...owners][0] : baseOwner;
-  const assignments: VisualPropertyAssignment[] = expr.assignments.map((a) => ({
-    id: nextVisualId("a"),
-    property: a.field.key,
-    expr: parseMiniExpr(a.value, commonOwner),
-  }));
-  return { owner: owners.size === 1 ? [...owners][0] : undefined, assignments };
+  const flows: VisualPropertyFlow[] = expr.assignments.map((a) => {
+    const mini = parseMiniExpr(a.value, commonOwner);
+    const isSameInPlace =
+      mini.source.kind === "base-property" &&
+      mini.source.property === a.field.key &&
+      mini.stages.length > 0;
+    return {
+      id: nextVisualId("pf"),
+      source: mini.source,
+      stages: mini.stages,
+      destination: isSameInPlace
+        ? { kind: "same" }
+        : { kind: "property", property: a.field.key },
+    };
+  });
+  return { owner: owners.size === 1 ? [...owners][0] : undefined, flows };
 }
 
 function parseVisualSource(expr: Expression): VisualSource {
@@ -580,8 +652,8 @@ function parseVisualSource(expr: Expression): VisualSource {
     return { kind: "raw", code: astExprToLash(expr) };
   }
   if (expr.kind === "note") {
-    const { assignments } = parseAssignments(expr);
-    return { kind: "new-note", assignments };
+    const { flows } = parsePropertyFlows(expr);
+    return { kind: "new-note", flows };
   }
   return { kind: "raw", code: astExprToLash(expr) };
 }
@@ -642,7 +714,6 @@ function parseVisualDestination(
     return { kind: "raw", code: formatLashToken(dest.path) };
   }
 
-  // dest.kind === "property"
   if (
     srcSpec?.kind === "property" &&
     srcSpec.owner === dest.field.owner &&
@@ -690,13 +761,13 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
   for (const item of chain) {
     if (item.op === "+") {
       if (item.expr.kind === "note") {
-        const { owner, assignments } = parseAssignments(item.expr, ownerHint);
+        const { owner, flows } = parsePropertyFlows(item.expr, ownerHint);
         steps.push({
           id: nextVisualId("s"),
           kind: "update-properties",
           mode: "merge",
           owner: owner ?? ownerHint,
-          assignments,
+          flows,
         });
       } else if (item.expr.kind === "ref") {
         if (NAMED_VAR_EXACT.test(item.expr.name)) {
@@ -745,16 +816,15 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
       continue;
     }
 
-    // item.op === ">"
     const stage = item.expr;
     if (stage.kind === "note") {
-      const { owner, assignments } = parseAssignments(stage);
+      const { owner, flows } = parsePropertyFlows(stage);
       steps.push({
         id: nextVisualId("s"),
         kind: "update-properties",
         mode: "pipe",
         owner,
-        assignments,
+        flows,
       });
     } else if (stage.kind === "lexer") {
       steps.push({
@@ -807,113 +877,142 @@ export function lashToVisual(source: string): VisualScript {
 }
 
 // ============================================================================
-// VisualScript -> Lash source text
+// VisualScript -> Lash source text (consistently left-to-right!)
 // ============================================================================
 
-function compileMiniExpr(
-  expr: VisualMiniExpr,
-  implicitOwner?: string
-): { code: string; hasPipe: boolean; incomplete: string | null } {
-  let code = "";
-  switch (expr.source.kind) {
-    case "base-property": {
-      const prop = expr.source.property.trim();
-      if (!prop) return { code: "", hasPipe: false, incomplete: "Choose a property name." };
-      code = implicitOwner
-        ? `${formatLashToken(implicitOwner)}:${formatLashToken(prop)}`
-        : `:${formatLashToken(prop)}`;
-      break;
-    }
-    case "text":
-      code = JSON.stringify(expr.source.value);
-      break;
-    case "arg": {
-      const idx = Math.max(1, Math.floor(expr.source.index || 1));
-      code = `$${idx}`;
-      break;
-    }
-    case "file-property": {
-      const target = expr.source.target.trim();
-      const prop = expr.source.property.trim();
-      if (!target) return { code: "", hasPipe: false, incomplete: "Choose a source note." };
-      if (!prop) return { code: "", hasPipe: false, incomplete: "Choose a property name." };
-      code = `${formatLashToken(target)}:${formatLashToken(prop)}`;
-      break;
-    }
-    case "lash-call": {
-      const script = expr.source.script.trim();
-      if (!script) return { code: "", hasPipe: false, incomplete: "Choose a Lash script." };
-      code = formatLashToken(script);
-      break;
-    }
-    case "raw": {
-      const raw = expr.source.code.trim();
-      if (!raw) return { code: "", hasPipe: false, incomplete: "Enter an expression." };
-      code = raw;
-      break;
-    }
-  }
-
-  let hasPipe = false;
-  for (const stage of expr.stages) {
+function compileMiniStages(
+  stages: readonly VisualMiniStage[]
+): { codes: string[]; incomplete: string | null } {
+  const codes: string[] = [];
+  for (const stage of stages) {
     switch (stage.kind) {
       case "lsc": {
         const file = stage.file.trim();
-        if (!file) return { code: "", hasPipe, incomplete: "Choose a Lexurgy (.lsc) file." };
-        code = `${code} > ${formatLashToken(file)}`;
-        hasPipe = true;
+        if (!file) return { codes: [], incomplete: "Choose a Lexurgy (.lsc) file." };
+        codes.push(formatLashToken(file));
         break;
       }
       case "lexer": {
         const folder = stage.folder.trim();
         const k = stage.keyProperty.trim();
         const v = stage.valueProperty.trim();
-        if (!folder) return { code: "", hasPipe, incomplete: "Choose a lexer folder." };
-        if (!k || !v) return { code: "", hasPipe, incomplete: "Choose lexer key and value properties." };
-        code = `${code} > lexer(${formatLashToken(folder)}:${formatLashToken(k)}, ${formatLashToken(folder)}:${formatLashToken(v)})`;
-        hasPipe = true;
+        if (!folder) return { codes: [], incomplete: "Choose a dictionary folder." };
+        if (!k || !v) return { codes: [], incomplete: "Choose dictionary key and value properties." };
+        codes.push(
+          `lexer(${formatLashToken(folder)}:${formatLashToken(k)}, ${formatLashToken(folder)}:${formatLashToken(v)})`
+        );
         break;
       }
       case "lash": {
         const script = stage.script.trim();
-        if (!script) return { code: "", hasPipe, incomplete: "Choose a Lash (.lash) script." };
-        code = `${code} > ${formatLashToken(script)}`;
-        hasPipe = true;
+        if (!script) return { codes: [], incomplete: "Choose a Lash (.lash) script." };
+        codes.push(formatLashToken(script));
         break;
       }
       case "print":
-        code = `${code} > print`;
-        hasPipe = true;
+        codes.push("print");
         break;
       case "raw": {
         const raw = stage.code.trim();
-        if (!raw) return { code: "", hasPipe, incomplete: "Enter a stage." };
-        code = `${code} > ${raw}`;
-        hasPipe = true;
+        if (!raw) return { codes: [], incomplete: "Enter a stage." };
+        codes.push(raw);
         break;
       }
     }
   }
+  return { codes, incomplete: null };
+}
 
-  return { code, hasPipe, incomplete: null };
+function compileMiniSource(
+  source: VisualMiniSource,
+  implicitOwner?: string
+): { code: string; incomplete: string | null } {
+  switch (source.kind) {
+    case "base-property": {
+      const prop = source.property.trim();
+      if (!prop) return { code: "", incomplete: "Choose a source property." };
+      return {
+        code: implicitOwner
+          ? `${formatLashToken(implicitOwner)}:${formatLashToken(prop)}`
+          : `:${formatLashToken(prop)}`,
+        incomplete: null,
+      };
+    }
+    case "text":
+      return { code: JSON.stringify(source.value), incomplete: null };
+    case "arg": {
+      const idx = Math.max(1, Math.floor(source.index || 1));
+      return { code: `$${idx}`, incomplete: null };
+    }
+    case "file-property": {
+      const target = source.target.trim();
+      const prop = source.property.trim();
+      if (!target) return { code: "", incomplete: "Choose a source note." };
+      if (!prop) return { code: "", incomplete: "Choose a source property." };
+      return { code: `${formatLashToken(target)}:${formatLashToken(prop)}`, incomplete: null };
+    }
+    case "lash-call": {
+      const script = source.script.trim();
+      if (!script) return { code: "", incomplete: "Choose a Lash script." };
+      return { code: formatLashToken(script), incomplete: null };
+    }
+    case "raw": {
+      const raw = source.code.trim();
+      if (!raw) return { code: "", incomplete: "Enter an expression." };
+      return { code: raw, incomplete: null };
+    }
+  }
+}
+
+function compileMiniExpr(
+  expr: VisualMiniExpr,
+  implicitOwner?: string
+): { code: string; incomplete: string | null } {
+  const src = compileMiniSource(expr.source, implicitOwner);
+  if (src.incomplete) return { code: "", incomplete: src.incomplete };
+  const stages = compileMiniStages(expr.stages);
+  if (stages.incomplete) return { code: "", incomplete: stages.incomplete };
+  const code = stages.codes.length ? `${src.code} > ${stages.codes.join(" > ")}` : src.code;
+  return { code, incomplete: null };
 }
 
 function compileConstructor(
-  assignments: readonly VisualPropertyAssignment[],
+  flows: readonly VisualPropertyFlow[],
   owner?: string
 ): { code: string; incomplete: string | null } {
-  if (!assignments.length) {
-    return { code: "", incomplete: "Add at least one property assignment." };
+  if (!flows.length) {
+    return { code: "", incomplete: "Add at least one property step." };
   }
   const lines: string[] = [];
-  for (const item of assignments) {
-    const prop = item.property.trim();
-    if (!prop) return { code: "", incomplete: "Enter a target property name." };
-    const value = compileMiniExpr(item.expr, owner);
-    if (value.incomplete) return { code: "", incomplete: value.incomplete };
-    const lhs = owner ? `${formatLashToken(owner)}:${formatLashToken(prop)}` : `:${formatLashToken(prop)}`;
-    const rhs = value.hasPipe ? `(${value.code})` : value.code;
-    lines.push(`  ${lhs} << ${rhs}`);
+  for (const flow of flows) {
+    if (!flow.source) {
+      return { code: "", incomplete: "Choose a starting input inside Edit each note." };
+    }
+    const src = compileMiniSource(flow.source, owner);
+    if (src.incomplete) return { code: "", incomplete: src.incomplete };
+    const stages = compileMiniStages(flow.stages);
+    if (stages.incomplete) return { code: "", incomplete: stages.incomplete };
+    if (!flow.destination) {
+      return { code: "", incomplete: "Choose a destination property." };
+    }
+    if (flow.destination.kind === "same") {
+      if (flow.source.kind !== "base-property") {
+        return { code: "", incomplete: "Choose a destination property." };
+      }
+      if (stages.codes.length) {
+        lines.push(`  ${src.code} ><< ${stages.codes.join(" > ")}`);
+      } else {
+        lines.push(`  ${src.code} >> ${src.code}`);
+      }
+    } else {
+      const targetProp = flow.destination.property.trim();
+      if (!targetProp) return { code: "", incomplete: "Choose a destination property." };
+      const rhs = owner
+        ? `${formatLashToken(owner)}:${formatLashToken(targetProp)}`
+        : `:${formatLashToken(targetProp)}`;
+      const lhs = stages.codes.length ? `${src.code} > ${stages.codes.join(" > ")}` : src.code;
+      lines.push(`  ${lhs} >> ${rhs}`);
+    }
   }
   return { code: `{\n${lines.join("\n")}\n}`, incomplete: null };
 }
@@ -951,7 +1050,6 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
     }
     case "property": {
       const prop = pipeline.source.property.trim();
-      if (!prop) return { code: "", incomplete: "Choose a property name." };
       let ownerToken = "";
       if (pipeline.source.targetKind === "folder") {
         if (!pipeline.source.target.trim()) return { code: "", incomplete: "Choose a folder." };
@@ -967,12 +1065,13 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
         if (!file) return { code: "", incomplete: "Choose a Markdown note." };
         ownerToken = formatLashToken(file);
       }
+      if (!prop) return { code: "", incomplete: "Choose a property name." };
       sourceCode = `${ownerToken}:${formatLashToken(prop)}`;
       inPlaceTarget = sourceCode;
       break;
     }
     case "new-note": {
-      const constructed = compileConstructor(pipeline.source.assignments);
+      const constructed = compileConstructor(pipeline.source.flows);
       if (constructed.incomplete) return { code: "", incomplete: constructed.incomplete };
       sourceCode = constructed.code;
       break;
@@ -1009,7 +1108,6 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
     }
   }
 
-  // Handle optional leading select-property step by folding it onto the source ref.
   let startStep = 0;
   if (pipeline.steps[0]?.kind === "select-property") {
     const prop = pipeline.steps[0].property.trim();
@@ -1026,10 +1124,13 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
   for (const step of remainingSteps) {
     switch (step.kind) {
       case "select-property":
-        return { code: "", incomplete: "Select property can only be placed immediately after a note source." };
+        return {
+          code: "",
+          incomplete: "Pick property can only be placed immediately after a note source.",
+        };
       case "update-properties": {
         const useOwner = step.mode === "merge" ? step.owner ?? ownerHint ?? "*" : undefined;
-        const constructed = compileConstructor(step.assignments, useOwner);
+        const constructed = compileConstructor(step.flows, useOwner);
         if (constructed.incomplete) return { code: "", incomplete: constructed.incomplete };
         compiledSteps.push({ op: step.mode === "merge" ? "+" : ">", code: constructed.code });
         break;
@@ -1065,8 +1166,8 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
         const folder = step.folder.trim();
         const k = step.keyProperty.trim();
         const v = step.valueProperty.trim();
-        if (!folder) return { code: "", incomplete: "Choose a dictionary folder for lexer." };
-        if (!k || !v) return { code: "", incomplete: "Choose key and value properties for lexer." };
+        if (!folder) return { code: "", incomplete: "Choose a dictionary folder." };
+        if (!k || !v) return { code: "", incomplete: "Choose dictionary key and value properties." };
         compiledSteps.push({
           op: ">",
           code: `lexer(${formatLashToken(folder)}:${formatLashToken(k)}, ${formatLashToken(folder)}:${formatLashToken(v)})`,
@@ -1104,7 +1205,6 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
     }
   }
 
-  // Use concise `target ><< stage1 > stage2` when updating in place through pure pipe stages.
   if (
     pipeline.destination?.kind === "in-place" &&
     inPlaceTarget &&
@@ -1157,7 +1257,6 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
     }
     case "property": {
       const prop = pipeline.destination.property.trim();
-      if (!prop) return { code: "", incomplete: "Choose a destination property name." };
       let ownerToken = "";
       if (pipeline.destination.targetKind === "folder") {
         if (!pipeline.destination.target.trim()) {
@@ -1167,13 +1266,13 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
           buildFolderNotePattern(pipeline.destination.target, pipeline.destination.binding)
         );
       } else if (pipeline.destination.targetKind === "binding") {
-        const name = normalizeBindingName(pipeline.destination.target);
-        ownerToken = name;
+        ownerToken = normalizeBindingName(pipeline.destination.target);
       } else {
         const file = pipeline.destination.target.trim();
         if (!file) return { code: "", incomplete: "Choose a destination note." };
         ownerToken = formatLashToken(file);
       }
+      if (!prop) return { code: "", incomplete: "Choose a destination property name." };
       return {
         code: `${exprCode} >> ${ownerToken}:${formatLashToken(prop)}`,
         incomplete: null,
@@ -1199,7 +1298,7 @@ export function visualToLash(script: VisualScript): VisualCompileResult {
     if (res.incomplete) {
       incomplete.push(
         script.pipelines.length > 1
-          ? `Pipeline ${i + 1}: ${res.incomplete}`
+          ? `Step ${i + 1}: ${res.incomplete}`
           : res.incomplete
       );
     } else if (res.code) {
@@ -1248,14 +1347,12 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
               id: nextVisualId("s"),
               kind: "update-properties",
               mode: "pipe",
-              assignments: [
+              flows: [
                 {
-                  id: nextVisualId("a"),
-                  property: "modern",
-                  expr: {
-                    source: { kind: "base-property", property },
-                    stages: [{ id: nextVisualId("ms"), kind: "lsc", file: lscFile }],
-                  },
+                  id: nextVisualId("pf"),
+                  source: { kind: "base-property", property },
+                  stages: [{ id: nextVisualId("ms"), kind: "lsc", file: lscFile }],
+                  destination: { kind: "property", property: "modern" },
                 },
               ],
             },

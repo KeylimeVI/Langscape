@@ -197,31 +197,72 @@ describe("Lash visual automation builder UI", () => {
     );
   });
 
-  it("keeps the GUI jargon-free (no binding controls or Note:prop clutter), supports templates and sequential steps", async () => {
+  it("builds a recursive left-to-right C-block (Protowords -> Edit each note { proto -> modern.lsc -> new } -> Save in place)", async () => {
     const ui = await openVisual("", "visual");
-    // Blank state shows 5 focused starter choices and 3 starter templates
-    expect(ui.visualHost.querySelectorAll(".langscape-v-choice-btn")).toHaveLength(5);
-    const templateBtns = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-template-card")];
-    expect(templateBtns).toHaveLength(3);
-    templateBtns[0].click();
-    await vi.waitFor(() =>
-      expect(ui.view.getViewData()).toContain("Protowords/*.md > {")
+    // Blank state shows 5 focused starter choices and 3 templates
+    expect(ui.visualHost.querySelectorAll("[data-source-kind]")).toHaveLength(5);
+    expect(ui.visualHost.querySelectorAll(".langscape-v-template-card")).toHaveLength(3);
+
+    // 1. Outer input: Folder -> Protowords
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-pill-folder")!,
+      "Protowords"
     );
 
-    // No variable binding dropdown or *.md syntax clutter in the visual builder body
+    // 2. Outer action: Edit each note (opens Scratch-style C-block with recursive inner flow!)
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="update-properties"]')!.click();
+    expect(ui.visualHost.querySelector(".langscape-c-block")).not.toBeNull();
+    expect(ui.visualHost.querySelector(".langscape-c-mouth")).not.toBeNull();
+
+    // 3. Inner flow (left-to-right!): Property -> proto -> Sound changes (modern.lsc) -> Save to property -> new
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-source="base-property"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-c-mouth .langscape-v-pill-prop")!,
+      "proto"
+    );
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="lsc"]')!.click();
+    // Adding a stage unlocks Same property alongside Save to property
+    expect(ui.visualHost.querySelector('[data-inner-next="dest-same"]')).not.toBeNull();
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="dest-property"]')!.click();
+
+    // Pick/create custom destination property "new"
+    const targetPill = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-c-mouth .langscape-f-chip-dest .langscape-v-pill-prop"
+    )!;
+    targetPill.click();
+    const search = await vi.waitFor(() => {
+      const input = document.body.querySelector<HTMLInputElement>(".langscape-path-search");
+      expect(input).not.toBeNull();
+      return input!;
+    });
+    search.value = "new";
+    search.dispatchEvent(new Event("input"));
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() =>
+      expect(
+        ui.visualHost.querySelector(".langscape-c-mouth .langscape-f-chip-dest")?.textContent
+      ).toContain("new")
+    );
+
+    // 4. Outer destination: Save in place
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="dest-in-place"]')!.click();
+
+    // Verify left-to-right visual order in the DOM: Input (proto) -> Action (modern.lsc) -> Dest (new)
+    const innerChips = [...ui.visualHost.querySelectorAll(".langscape-c-inner-row .langscape-f-chip")].map(
+      (c) => c.textContent?.trim()
+    );
+    expect(innerChips).toEqual(["proto", "modern.lsc", "new"]);
+
+    // Verify compiled Lash is left-to-right and jargon-free in the visual body
+    expect(ui.view.getViewData()).toBe(
+      "Protowords/*.md ><< {\n  :proto > modern.lsc >> :new\n}\n"
+    );
     const bodyText = ui.visualHost.querySelector(".langscape-v-pipeline-body")!.textContent!;
-    expect(ui.visualHost.querySelector(".langscape-v-binding-select")).toBeNull();
-    expect(bodyText).not.toContain("this pipeline");
     expect(bodyText).not.toContain("*.md");
+    expect(bodyText).not.toContain("From property");
 
-    // Set properties value dropdown has ONLY the 3 clear choices: From property, Fixed text, Input ($1)
-    const valueSelect = ui.visualHost.querySelector<HTMLSelectElement>(".langscape-v-assignment-row .langscape-v-select")!;
-    const optionValues = [...valueSelect.options].map((o) => o.value);
-    expect(optionValues).toEqual(["base-property", "text", "arg"]);
-    expect(optionValues).not.toContain("file-property");
-    expect(optionValues).not.toContain("lash-call");
-
-    // Add a second sequential step -> shows `then` divider and step labels
+    // 5. Add a second sequential step -> shows `then` divider and step labels
     ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-add-pipeline-btn")!.click();
     expect(ui.visualHost.querySelector(".langscape-v-seq-divider")).not.toBeNull();
     expect(ui.visualHost.querySelectorAll(".langscape-v-pipeline-badge")).toHaveLength(2);
@@ -230,8 +271,11 @@ describe("Lash visual automation builder UI", () => {
   it("preserves existing named $file bindings behind the scenes when round-tripping Code -> Visual -> Code", async () => {
     const namedScript = `Protowords/$file.md + {\n  $file:modern << ($file:proto > modern.lsc)\n} >> Words/$file.md\n`;
     const ui = await openVisual(namedScript, "visual");
-    // GUI hides the $file binding plumbing
-    expect(ui.visualHost.querySelector(".langscape-v-binding-select")).toBeNull();
+    // Renders inside a C-block left-to-right: proto -> modern.lsc -> modern
+    const innerChips = [...ui.visualHost.querySelectorAll(".langscape-c-inner-row .langscape-f-chip")].map(
+      (c) => c.textContent?.trim()
+    );
+    expect(innerChips).toEqual(["proto", "modern.lsc", "modern"]);
     // Changing the destination folder preserves $file in the compiled Lash
     const folderPills = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-pill-folder")];
     await pickPopoverOption(folderPills[1], "Protowords");

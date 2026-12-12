@@ -3,7 +3,9 @@ import { parse } from "yaml";
 import { previewLash } from "../../src/lash/vault";
 import {
   createEmptyPipeline,
+  createEmptyPropertyFlow,
   getDeclaredBindingsBefore,
+  getNextPropertyStepOptions,
   getNextStepOptions,
   getPipelineFlowType,
   getVirtualPropertiesBefore,
@@ -171,10 +173,38 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(next).toContain("dest-property");
   });
 
+  it("provides recursive left-to-right progressive next steps inside Edit-note property flows", () => {
+    const flow = createEmptyPropertyFlow();
+    expect(getNextPropertyStepOptions(flow)).toEqual([]);
+
+    // Pick a source property -> offers transforms and Save to property (not Same property until a stage is added)
+    flow.source = { kind: "base-property", property: "word" };
+    expect(getNextPropertyStepOptions(flow).map((o) => o.id)).toEqual([
+      "lsc",
+      "lexer",
+      "lash",
+      "dest-property",
+    ]);
+
+    // Add a sound change stage -> unlocks Same property (in-place :word ><< file.lsc)
+    flow.stages.push({ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" });
+    expect(getNextPropertyStepOptions(flow).map((o) => o.id)).toEqual([
+      "lsc",
+      "lexer",
+      "lash",
+      "dest-property",
+      "dest-same",
+    ]);
+
+    // Picking a destination closes the inner next-step choices
+    flow.destination = { kind: "same" };
+    expect(getNextPropertyStepOptions(flow)).toEqual([]);
+  });
+
   it("tracks named bindings and virtual properties across sequential pipelines", () => {
     const script: VisualScript = lashToVisual(`
 Protowords/$word.md > {
-  :modern << (:proto > modern.lsc)
+  :proto > modern.lsc >> :modern
 } >> Words/$word.md
 
 Words/$word.md:latest << "done"
@@ -187,10 +217,10 @@ Words/$word.md:latest << "done"
 });
 
 describe("Lash visual model: end-to-end execution on the Lash backend", () => {
-  it("compiles a visually constructed multi-pipeline workflow and executes preview, commit, and undo", async () => {
+  it("compiles a visually constructed multi-pipeline workflow left-to-right and executes preview, commit, and undo", async () => {
     const visual: VisualScript = {
       pipelines: [
-        // Pipeline 1: Folder -> Update properties -> Write to Words/*.md
+        // Pipeline 1: Folder -> Edit each note (proto -> modern.lsc -> modern; proto -> old) -> Words
         {
           id: nextVisualId("p"),
           source: { kind: "folder-notes", folder: "Proto", binding: "$file" },
@@ -199,26 +229,25 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
               id: nextVisualId("s"),
               kind: "update-properties",
               mode: "pipe",
-              assignments: [
+              flows: [
                 {
-                  id: nextVisualId("a"),
-                  property: "modern",
-                  expr: {
-                    source: { kind: "base-property", property: "proto" },
-                    stages: [{ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" }],
-                  },
+                  id: nextVisualId("pf"),
+                  source: { kind: "base-property", property: "proto" },
+                  stages: [{ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" }],
+                  destination: { kind: "property", property: "modern" },
                 },
                 {
-                  id: nextVisualId("a"),
-                  property: "old",
-                  expr: { source: { kind: "base-property", property: "proto" }, stages: [] },
+                  id: nextVisualId("pf"),
+                  source: { kind: "base-property", property: "proto" },
+                  stages: [],
+                  destination: { kind: "property", property: "old" },
                 },
               ],
             },
           ],
           destination: { kind: "folder-notes", folder: "Words", binding: "$file" },
         },
-        // Pipeline 2: Folder -> Select property -> Apply Lexurgy -> Update in place
+        // Pipeline 2: Folder -> Pick property -> Apply Lexurgy -> Save in place
         {
           id: nextVisualId("p"),
           source: { kind: "folder-notes", folder: "Words", binding: "*" },
@@ -233,6 +262,8 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
 
     const compiled = visualToLash(visual);
     expect(compiled.incomplete).toEqual([]);
+    expect(compiled.source).toContain(":proto > modern.lsc >> :modern");
+    expect(compiled.source).toContain(":proto >> :old");
     expect(compiled.source).toContain("Words/*.md:modern ><< late.lsc");
 
     const v = vault({
