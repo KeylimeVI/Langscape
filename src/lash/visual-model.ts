@@ -305,9 +305,17 @@ export function getVirtualPropertiesBefore(script: VisualScript, pipelineIndex: 
   return [...props].sort((a, b) => a.localeCompare(b));
 }
 
+/** Whether this pipeline processes a batch of multiple notes from a folder. */
+export function isFolderBatchPipeline(pipeline: VisualPipeline): boolean {
+  if (!pipeline.source) return false;
+  if (pipeline.source.kind === "folder-notes" || pipeline.source.kind === "binding") return true;
+  if (pipeline.source.kind === "property" && pipeline.source.targetKind !== "file") return true;
+  return pipeline.steps.some((step) => step.kind === "merge-note" && step.targetKind === "folder");
+}
+
 /**
- * Progressive disclosure: compute ONLY the valid next actions for a pipeline
- * given its current source, steps, value type, and available bindings.
+ * Progressive disclosure: compute ONLY the focused, valid next actions for a pipeline
+ * given its current source, steps, value type, and whether it is a batch.
  */
 export function getNextStepOptions(
   pipeline: VisualPipeline,
@@ -337,12 +345,6 @@ export function getNextStepOptions(
         labelKey: "lash.visual.step.selectProperty",
       });
     }
-    options.push({
-      id: "merge-note",
-      category: "transform",
-      icon: "git-merge",
-      labelKey: "lash.visual.step.mergeNote",
-    });
   }
 
   if (flow === "text" || flow === "any") {
@@ -362,23 +364,16 @@ export function getNextStepOptions(
     );
   }
 
-  options.push(
-    {
-      id: "lash",
-      category: "transform",
-      icon: "terminal",
-      labelKey: "lash.visual.step.lash",
-    },
-    {
-      id: "print",
-      category: "transform",
-      icon: "eye",
-      labelKey: "lash.visual.step.print",
-    }
-  );
+  options.push({
+    id: "lash",
+    category: "transform",
+    icon: "terminal",
+    labelKey: "lash.visual.step.lash",
+  });
 
   // Save / terminal options
   const bindings = getAvailableBindingsForPipeline(pipeline, priorBindings);
+  const isBatch = isFolderBatchPipeline(pipeline);
   if (canUpdateInPlace(pipeline)) {
     options.push({
       id: "dest-in-place",
@@ -395,12 +390,14 @@ export function getNextStepOptions(
       labelKey: "lash.visual.dest.folder",
     });
   }
-  options.push({
-    id: "dest-file",
-    category: "save",
-    icon: "file-output",
-    labelKey: "lash.visual.dest.file",
-  });
+  if (!isBatch) {
+    options.push({
+      id: "dest-file",
+      category: "save",
+      icon: "file-output",
+      labelKey: "lash.visual.dest.file",
+    });
+  }
   if (flow === "text" || flow === "any") {
     options.push({
       id: "dest-property",
@@ -1260,18 +1257,13 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
                     stages: [{ id: nextVisualId("ms"), kind: "lsc", file: lscFile }],
                   },
                 },
-                {
-                  id: nextVisualId("a"),
-                  property: "old",
-                  expr: {
-                    source: { kind: "base-property", property },
-                    stages: [],
-                  },
-                },
               ],
             },
           ],
-          destination: { kind: "folder-notes", folder: "Words", binding: "*" },
+          destination:
+            folder === "Words"
+              ? { kind: "in-place" }
+              : { kind: "folder-notes", folder: "Words", binding: "*" },
         },
       ],
     }),
@@ -1317,7 +1309,6 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
               valueProperty: property,
             },
             ...(lscFile ? [{ id: nextVisualId("s"), kind: "lsc" as const, file: lscFile }] : []),
-            { id: nextVisualId("s"), kind: "print" },
           ],
           destination: null,
         },

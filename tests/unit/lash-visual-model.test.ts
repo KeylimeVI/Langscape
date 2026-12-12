@@ -110,36 +110,37 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(getPipelineFlowType(p)).toBe("none");
     expect(getNextStepOptions(p, [])).toEqual([]);
 
-    // 2. Folder of notes -> carries Note
+    // 2. Folder of notes -> carries Note (focused options only, no single-file write on a multi-note folder)
     p.source = { kind: "folder-notes", folder: "Protowords", binding: "$file" };
     expect(getPipelineFlowType(p)).toBe("note");
     const noteNext = getNextStepOptions(p, []).map((o) => o.id);
-    expect(noteNext).toContain("update-properties");
-    expect(noteNext).toContain("select-property");
-    expect(noteNext).toContain("merge-note");
-    expect(noteNext).toContain("lash");
-    expect(noteNext).toContain("print");
-    expect(noteNext).toContain("dest-in-place");
-    expect(noteNext).toContain("dest-folder");
-    expect(noteNext).toContain("dest-file");
-    // Text-only steps must NOT be shown while carrying a Note
+    expect(noteNext).toEqual([
+      "update-properties",
+      "select-property",
+      "lash",
+      "dest-in-place",
+      "dest-folder",
+    ]);
+    // Text-only steps and single-file write must NOT appear while flowing a folder of notes
     expect(noteNext).not.toContain("lsc");
     expect(noteNext).not.toContain("lexer");
+    expect(noteNext).not.toContain("dest-file");
     expect(noteNext).not.toContain("dest-property");
 
     // 3. Selecting a property switches flow from Note -> Text!
     p.steps.push({ id: nextVisualId("s"), kind: "select-property", property: "proto" });
     expect(getPipelineFlowType(p)).toBe("text");
     const textNext = getNextStepOptions(p, []).map((o) => o.id);
-    expect(textNext).toContain("lsc");
-    expect(textNext).toContain("lexer");
-    expect(textNext).toContain("lash");
-    expect(textNext).toContain("print");
-    expect(textNext).toContain("dest-in-place");
-    expect(textNext).toContain("dest-property");
+    expect(textNext).toEqual([
+      "lsc",
+      "lexer",
+      "lash",
+      "dest-in-place",
+      "dest-folder",
+      "dest-property",
+    ]);
     // Note-only steps must NOT be shown while carrying Text
     expect(textNext).not.toContain("update-properties");
-    expect(textNext).not.toContain("merge-note");
     expect(textNext).not.toContain("select-property");
 
     // 4. Piping into a .lash script yields Any -> unlocks both note and text stages

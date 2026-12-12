@@ -197,9 +197,10 @@ describe("Lash visual automation builder UI", () => {
     );
   });
 
-  it("supports sequential pipelines, named binding propagation, and starter templates", async () => {
+  it("keeps the GUI jargon-free (no binding controls or Note:prop clutter), supports templates and sequential steps", async () => {
     const ui = await openVisual("", "visual");
-    // Apply the "Evolve a folder of notes" starter template
+    // Blank state shows 5 focused starter choices and 3 starter templates
+    expect(ui.visualHost.querySelectorAll(".langscape-v-choice-btn")).toHaveLength(5);
     const templateBtns = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-template-card")];
     expect(templateBtns).toHaveLength(3);
     templateBtns[0].click();
@@ -207,19 +208,35 @@ describe("Lash visual automation builder UI", () => {
       expect(ui.view.getViewData()).toContain("Protowords/*.md > {")
     );
 
-    // Name Pipeline 1's binding as $file
-    const bindingSelect = ui.visualHost.querySelector<HTMLSelectElement>(".langscape-v-binding-select")!;
-    bindingSelect.value = "named";
-    bindingSelect.dispatchEvent(new Event("change"));
-    expect(ui.view.getViewData()).toContain("Protowords/$file.md");
-    expect(ui.view.getViewData()).toContain(">> Words/$file.md");
+    // No variable binding dropdown or *.md syntax clutter in the visual builder body
+    const bodyText = ui.visualHost.querySelector(".langscape-v-pipeline-body")!.textContent!;
+    expect(ui.visualHost.querySelector(".langscape-v-binding-select")).toBeNull();
+    expect(bodyText).not.toContain("this pipeline");
+    expect(bodyText).not.toContain("*.md");
 
-    // Add Pipeline 2 -> sees sequential `then` divider AND offers `Bound note ($file)` as a starter!
+    // Set properties value dropdown has ONLY the 3 clear choices: From property, Fixed text, Input ($1)
+    const valueSelect = ui.visualHost.querySelector<HTMLSelectElement>(".langscape-v-assignment-row .langscape-v-select")!;
+    const optionValues = [...valueSelect.options].map((o) => o.value);
+    expect(optionValues).toEqual(["base-property", "text", "arg"]);
+    expect(optionValues).not.toContain("file-property");
+    expect(optionValues).not.toContain("lash-call");
+
+    // Add a second sequential step -> shows `then` divider and step labels
     ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-add-pipeline-btn")!.click();
     expect(ui.visualHost.querySelector(".langscape-v-seq-divider")).not.toBeNull();
-    const boundChoice = ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="binding"]');
-    expect(boundChoice).not.toBeNull();
-    expect(boundChoice!.textContent).toContain("$file");
+    expect(ui.visualHost.querySelectorAll(".langscape-v-pipeline-badge")).toHaveLength(2);
+  });
+
+  it("preserves existing named $file bindings behind the scenes when round-tripping Code -> Visual -> Code", async () => {
+    const namedScript = `Protowords/$file.md + {\n  $file:modern << ($file:proto > modern.lsc)\n} >> Words/$file.md\n`;
+    const ui = await openVisual(namedScript, "visual");
+    // GUI hides the $file binding plumbing
+    expect(ui.visualHost.querySelector(".langscape-v-binding-select")).toBeNull();
+    // Changing the destination folder preserves $file in the compiled Lash
+    const folderPills = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-pill-folder")];
+    await pickPopoverOption(folderPills[1], "Protowords");
+    expect(ui.view.getViewData()).toContain("Protowords/$file.md");
+    expect(ui.view.getViewData()).toContain(">> Protowords/$file.md");
   });
 
   it("shows a recovery card instead of losing broken code when switching to Visual mode", async () => {

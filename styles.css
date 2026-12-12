@@ -2331,9 +2331,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  background: color-mix(in srgb, var(--background-secondary) 85%, var(--background-primary));
+  padding: 6px 12px 0;
 }
 
 .langscape-v-pipeline-title {
@@ -2346,62 +2344,36 @@ body .langscape-merged-table th.langscape-table-anchor,
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.langscape-v-var-badge {
-  font-family: var(--font-monospace);
-  font-size: var(--font-ui-smaller);
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(var(--color-purple-rgb, 168, 130, 255), 0.14);
-  color: var(--color-purple, var(--text-accent));
-  font-weight: var(--font-semibold);
 }
 
 .langscape-v-pipeline-controls {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  margin-inline-start: auto;
 }
 
 .langscape-v-pipeline-body {
-  padding: 12px;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 2px;
 }
 
-.langscape-v-block {
-  position: relative;
-  border: 1px solid var(--background-modifier-border);
-  border-inline-start-width: 3px;
+.langscape-v-step-row {
   border-radius: var(--radius-s);
   background: var(--background-primary);
-  padding: 9px 11px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.langscape-v-block-source {
-  border-inline-start-color: var(--color-blue, var(--interactive-accent));
-}
-
-.langscape-v-block-step {
-  border-inline-start-color: var(--color-purple, var(--interactive-accent));
-}
-
-.langscape-v-block-dest {
-  border-inline-start-color: var(--color-green, var(--text-success));
 }
 
 .langscape-v-sentence {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: var(--font-ui-small);
 }
 
@@ -2410,6 +2382,10 @@ body .langscape-merged-table th.langscape-table-anchor,
   align-items: center;
   color: var(--text-muted);
   flex: 0 0 auto;
+}
+
+.langscape-v-step-dest .langscape-v-block-icon {
+  color: var(--color-green, var(--text-success));
 }
 
 .langscape-v-block-icon svg {
@@ -2432,59 +2408,32 @@ body .langscape-merged-table th.langscape-table-anchor,
 .langscape-v-connector {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 0 4px 16px;
-  position: relative;
+  padding: 2px 0 2px 10px;
 }
 
-.langscape-v-connector-line {
-  width: 2px;
-  height: 18px;
-  background: var(--background-modifier-border);
-  border-radius: 1px;
+.langscape-v-connector-arrow {
+  display: inline-flex;
+  color: var(--text-faint);
 }
 
-.langscape-v-type-pill {
-  font-size: 11px;
-  font-weight: var(--font-semibold);
-  padding: 1px 7px;
-  border-radius: 999px;
-  line-height: 1.4;
-}
-
-.langscape-v-type-note {
-  background: rgba(var(--color-blue-rgb, 83, 155, 245), 0.14);
-  color: var(--color-blue, var(--text-accent));
-}
-
-.langscape-v-type-text {
-  background: rgba(var(--color-orange-rgb, 236, 154, 71), 0.14);
-  color: var(--color-orange, var(--text-accent));
-}
-
-.langscape-v-type-any {
-  background: rgba(var(--color-purple-rgb, 168, 130, 255), 0.14);
-  color: var(--color-purple, var(--text-accent));
-}
-
-.langscape-v-connector-op {
-  font-family: var(--font-monospace);
+.langscape-v-connector-arrow svg {
+  width: 13px;
+  height: 13px;
 }
 
 .langscape-v-picker-box {
-  border: 1px dashed var(--background-modifier-border-hover, var(--background-modifier-border));
+  border: 1px dashed var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--background-primary) 70%, var(--background-secondary));
-  padding: 10px 12px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .langscape-v-picker-prompt {
   font-size: var(--font-ui-small);
-  font-weight: var(--font-semibold);
-  color: var(--text-normal);
+  font-weight: var(--font-medium);
+  color: var(--text-muted);
 }
 
 .langscape-v-choice-grid {
@@ -2519,21 +2468,17 @@ body .langscape-merged-table th.langscape-table-anchor,
 .langscape-v-choice-icon {
   display: inline-flex;
   align-items: center;
+  color: var(--text-muted);
+}
+
+.langscape-v-choice-btn:hover .langscape-v-choice-icon,
+.langscape-v-next-btn:hover .langscape-v-choice-icon {
   color: var(--text-accent);
 }
 
 .langscape-v-choice-icon svg {
   width: 14px;
   height: 14px;
-}
-
-.langscape-v-choice-badge {
-  font-size: 10px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  font-family: var(--font-monospace);
 }
 
 .langscape-v-next-group {
@@ -2545,9 +2490,9 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-v-next-label {
   font-size: var(--font-ui-smaller);
-  font-weight: var(--font-semibold);
-  color: var(--text-muted);
-  min-width: 46px;
+  font-weight: var(--font-medium);
+  color: var(--text-faint);
+  min-width: 36px;
 }
 
 .langscape-v-next-chips {
@@ -2555,10 +2500,6 @@ body .langscape-merged-table th.langscape-table-anchor,
   flex-wrap: wrap;
   gap: 6px;
   flex: 1 1 auto;
-}
-
-.langscape-v-next-saves .langscape-v-next-btn {
-  border-color: rgba(var(--color-green-rgb, 68, 207, 110), 0.35);
 }
 
 .langscape-v-next-saves .langscape-v-choice-icon {
@@ -2573,7 +2514,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   max-width: 100%;
   padding: 0 9px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--background-secondary);
   box-shadow: none;
   color: var(--text-normal);
@@ -2591,14 +2532,6 @@ body .langscape-merged-table th.langscape-table-anchor,
   border-style: dashed;
   border-color: var(--interactive-accent);
   color: var(--text-accent);
-}
-
-.langscape-v-pill-stage {
-  background: rgba(var(--color-purple-rgb, 168, 130, 255), 0.1);
-}
-
-.langscape-v-pill-prop {
-  background: rgba(var(--color-blue-rgb, 83, 155, 245), 0.1);
 }
 
 .langscape-v-pill-icon {
@@ -2650,14 +2583,8 @@ body .langscape-merged-table th.langscape-table-anchor,
   font-size: var(--font-ui-smaller);
 }
 
-.langscape-v-input.is-mono,
-.langscape-v-binding-input {
+.langscape-v-input.is-mono {
   font-family: var(--font-monospace);
-}
-
-.langscape-v-binding-input {
-  width: 96px;
-  min-width: 72px;
 }
 
 .langscape-v-icon-btn,
@@ -2683,7 +2610,7 @@ body .langscape-merged-table th.langscape-table-anchor,
 }
 
 .langscape-v-icon-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   cursor: default;
 }
 
@@ -2697,20 +2624,40 @@ body .langscape-merged-table th.langscape-table-anchor,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-inline-start: 16px;
-  border-inline-start: 2px solid var(--background-modifier-border);
+  padding-top: 2px;
 }
 
 .langscape-v-assignment-row,
 .langscape-v-arg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-smaller);
+}
+
+.langscape-v-assignment-content {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
-  border-radius: var(--radius-s);
-  background: var(--background-secondary);
-  font-size: var(--font-ui-smaller);
+  min-width: 0;
+}
+
+.langscape-v-assignment-remove {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 1px;
+}
+
+.langscape-v-eq,
+.langscape-v-mini-arrow,
+.langscape-v-colon {
+  color: var(--text-muted);
+  font-weight: var(--font-semibold);
 }
 
 .langscape-v-arg-tag {
@@ -2720,33 +2667,56 @@ body .langscape-merged-table th.langscape-table-anchor,
   min-width: 22px;
 }
 
-.langscape-v-mini-expr {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  flex: 1 1 auto;
-}
-
-.langscape-v-mini-arrow {
-  color: var(--text-muted);
-  font-weight: 700;
-}
-
-.langscape-v-mini-stage {
+.langscape-v-stage-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  padding-inline-end: 2px;
+}
+
+.langscape-v-stage-chip .langscape-v-pill {
+  border: 0;
+  background: transparent;
+  height: 24px;
+  padding-inline-end: 4px;
+}
+
+.langscape-v-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.langscape-v-chip-remove:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.langscape-v-chip-remove svg {
+  width: 12px;
+  height: 12px;
 }
 
 .langscape-v-mini-add-select {
-  height: 24px;
-  padding: 0 6px;
+  height: 26px;
+  padding: 0 7px;
   border: 1px dashed var(--background-modifier-border);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--font-ui-smaller);
   cursor: pointer;
 }
 
@@ -2762,7 +2732,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border: 1px dashed var(--background-modifier-border);
+  border: 0;
   border-radius: var(--radius-s);
   background: transparent;
   box-shadow: none;
@@ -2772,8 +2742,8 @@ body .langscape-merged-table th.langscape-table-anchor,
 }
 
 .langscape-v-inline-add-btn:hover {
-  border-color: var(--interactive-accent);
   color: var(--text-normal);
+  background: var(--background-modifier-hover);
 }
 
 .langscape-v-inline-add-btn svg {
@@ -2782,29 +2752,21 @@ body .langscape-merged-table th.langscape-table-anchor,
 }
 
 .langscape-v-pipeline-footer {
-  padding: 7px 12px;
+  padding: 6px 12px;
   border-top: 1px solid var(--background-modifier-border);
-  background: color-mix(in srgb, var(--background-primary) 55%, var(--background-secondary));
+  background: color-mix(in srgb, var(--background-primary) 50%, var(--background-secondary));
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+}
+
+.langscape-v-pipeline-footer[hidden] {
+  display: none;
 }
 
 .langscape-v-pipeline-footer[data-state="incomplete"] {
-  color: var(--text-warning, var(--text-accent));
+  color: var(--text-muted);
   font-size: var(--font-ui-smaller);
-}
-
-.langscape-v-footer-icon {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
-
-.langscape-v-footer-icon svg {
-  width: 14px;
-  height: 14px;
 }
 
 .langscape-v-code-preview {
@@ -2814,7 +2776,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   overflow-wrap: anywhere;
   background: transparent;
   padding: 0;
-  color: var(--text-normal);
+  color: var(--text-muted);
 }
 
 .langscape-v-add-pipeline-row {
