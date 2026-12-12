@@ -60,15 +60,18 @@ describe("Lash", () => {
     const { app } = vault(lexicon);
     const script = `Proto/$file.md >> Words/$file.md\n$file:proto > print\nProto/*.md:gloss > print\n$file:gloss > print`;
     const plan = await previewLash(app, script, [], apply);
-    expect(plan.output).toEqual(["ama", "bata", "love", "water", "love", "water", "love", "water"]);
+    expect(plan.output).toEqual(["ama", "bata", "love", "water", "love", "water"]);
     await expect(previewLash(app, "Proto/*.md > print\n*:proto", [], apply)).rejects.toThrow(/Unbound/);
   });
 
   it("expands independent names and reuses bound names in other paths", async () => {
-    const { app } = vault({ ...lexicon, "B/1.md": "one", "B/2.md": "two", "More/a.md": "A", "More/b.md": "B" });
-    const plan = await previewLash(app, `Proto/$word.md + B/$num.md >> Out/$word/$num.md\nMore/$word.md > print`, [], apply);
-    expect(plan.writes.map(w => w.path)).toEqual(["Out/a/1.md", "Out/a/2.md", "Out/b/1.md", "Out/b/2.md"]);
-    expect(plan.output).toEqual(["A", "A", "B", "B"]);
+    const { app, values } = vault({ ...lexicon, "B/1.md": "one", "B/2.md": "two", "More/a.md": "A", "More/b.md": "B" });
+    const plan = await previewLash(app, `Proto/$word.md + B/$num.md >> Out/$word/$num.md\nMore/$word.md > print >> Copy/$word.md`, [], apply);
+    expect(plan.writes.map(w => w.path)).toEqual(["Out/a/1.md", "Out/a/2.md", "Out/b/1.md", "Out/b/2.md", "Copy/a.md", "Copy/b.md"]);
+    expect(plan.output).toEqual(["A", "B"]);
+    await plan.commit();
+    expect(values.get("Copy/a.md")).toBe("A");
+    expect(values.get("Copy/b.md")).toBe("B");
   });
 
   it("constructs new notes and merges right-biased nested values without touching the originals", async () => {
@@ -187,9 +190,11 @@ describe("Lash", () => {
     expect(fields(v3.values.get("Proto/b.md")!)).toMatchObject({ proto: "bete", gloss: "weter" });
   });
 
-  it("updates multiple distinct properties of the same file in sequence and rejects duplicate property writes", async () => {
+  it("executes sequential property and file updates in order while rejecting within-pipeline collisions", async () => {
     const v = vault({
       "word.md": "---\nproto: ama\nold: bata\ngloss: love\n---\n# Body\n",
+      "Proto/a.md": lexicon["Proto/a.md"],
+      "Proto/b.md": lexicon["Proto/b.md"],
       "modern.lsc": rules,
       "late.lsc": "Shift2:\ne => i\n",
     });
@@ -206,12 +211,217 @@ describe("Lash", () => {
     expect(fields(v.values.get("word.md")!)).toEqual({ proto: "imi", old: "bete", gloss: "love" });
     expect(v.values.get("word.md")).toMatch(/# Body\n$/);
 
+    // Sequential updates to the same property and file execute one after another
+    const vSeq = vault({
+      "word.md": "---\nproto: ama\ngloss: love\n---\n# Body\n",
+      "modern.lsc": rules,
+      "late.lsc": "Shift2:\ne => i\n",
+    });
+    const seqPlan = await previewLash(
+      vSeq.app,
+      `word:proto ><< modern.lsc\nword:proto ><< late.lsc\nword.md ><< { :gloss << "x" }`,
+      [],
+      applyTwo
+    );
+    await seqPlan.commit();
+    expect(fields(vSeq.values.get("word.md")!)).toEqual({ proto: "imi", gloss: "x" });
+    expect(vSeq.values.get("word.md")).toMatch(/# Body\n$/);
+
+    // Within-pipeline collision to the same property still fails
     await expect(
-      previewLash(v.app, "word:proto ><< modern.lsc\nword:proto ><< late.lsc", [], applyTwo)
+      previewLash(v.app, "Proto/*.md:proto >> word.md:proto", [], applyTwo)
     ).rejects.toThrow(/Multiple writes/);
+  });
+
+  it("executes multiple sequential pipelines on the same files and propagates virtual writes", async () => {
+    // Exact pattern from user screenshot: two pipelines transforming the same folder
+    const v1 = vault({
+      "Test/Input/good.md": "---\nword: ama\n---\n# Good\n",
+      "Test/Input/other.md": "---\nword: bata\n---\n# Other\n",
+      "LexurgySoundChanges.lsc": rules,
+    });
+    const screenshotScript = `Test/Input/*.md + {
+*:modern << (*:word > LexurgySoundChanges.lsc)
+} >> Test/Input/*.md
+
+Test/Input/*.md << Test/Input/*.md + {
+    *:modern << (*:word > LexurgySoundChanges.lsc)
+}`;
+    const plan1 = await previewLash(v1.app, screenshotScript, [], apply);
+    expect(plan1.writes.map(w => w.path)).toEqual(["Test/Input/good.md", "Test/Input/other.md"]);
+    await plan1.commit();
+    expect(fields(v1.values.get("Test/Input/good.md")!)).toEqual({ word: "ama", modern: "eme" });
+    expect(fields(v1.values.get("Test/Input/other.md")!)).toEqual({ word: "bata", modern: "bete" });
+    await plan1.undo();
+    expect(v1.values.get("Test/Input/good.md")).toBe("---\nword: ama\n---\n# Good\n");
+    expect(v1.values.get("Test/Input/other.md")).toBe("---\nword: bata\n---\n# Other\n");
+
+    // Pipeline 1 creates files; Pipeline 2 reads/transforms those virtual files; Pipeline 3 lexes them
+    const lateRules = "Shift2:\ne => i\n";
+    const applyTwo = async (src: string, words: string[]) => ({
+      words: src === lateRules ? words.map(w => w.replaceAll("e", "i")) : words.map(w => w.replaceAll("a", "e")),
+    });
+    const v2 = vault({
+      ...lexicon,
+      "Other/x.md": "---\nraw: tata\n---\n",
+      "late.lsc": lateRules,
+    });
+    const multiStep = `
+Proto/$file.md + {
+  $file:modern << ($file:proto > modern.lsc)
+} >> Words/$file.md
+
+Words/*.md + {
+  *:latest << (*:modern > late.lsc)
+} >> Words/*.md
+
+# Unrelated wildcard pipeline must not collide due to earlier $file binding
+Other/*.md:raw ><< modern.lsc
+
+"love water" > lexer(Words:gloss, Words:latest) > print
+$file:proto > print
+`;
+    const plan2 = await previewLash(v2.app, multiStep, [], applyTwo);
+    await plan2.commit();
+    expect(fields(v2.values.get("Words/a.md")!)).toMatchObject({ proto: "ama", modern: "eme", latest: "imi" });
+    expect(fields(v2.values.get("Words/b.md")!)).toMatchObject({ proto: "bata", modern: "bete", latest: "biti" });
+    expect(fields(v2.values.get("Other/x.md")!)).toEqual({ raw: "tete" });
+    expect(plan2.output).toEqual(["imi biti", "ama", "bata"]);
+  });
+
+  it("calls other .lash scripts as functions (piped, with args, direct calls, and standalone)", async () => {
+    const lateRules = "Shift2:\ne => i\n";
+    const applyTwo = async (src: string, words: string[]) => ({
+      words: src === lateRules ? words.map(w => w.replaceAll("e", "i")) : words.map(w => w.replaceAll("a", "e")),
+    });
+    const sca = vi.fn(applyTwo);
+
+    const v = vault({
+      ...lexicon,
+      "late.lsc": lateRules,
+      "Scripts/step1.lash": "$1 > modern.lsc",
+      "Scripts/modernize.lash": "$1 > Scripts/step1.lash > late.lsc",
+      "Scripts/evolve-note.lash": "$1 + {\n  $1:modern << ($1:proto > Scripts/modernize.lash)\n  $1:tag << $2\n}",
+      "Scripts/make-word.lash": "{\n  :gloss << $1\n  :modern << ($2 > Scripts/modernize.lash)\n}",
+      "Scripts/copy-folder.lash": "$1/*.md >> $2/*.md",
+      "Scripts/evolve-words.lash": "Words/*.md:proto ><< Scripts/modernize.lash",
+      "Scripts/save-entry.lash": "{ :word << $1 } >> Saved/$1.md",
+    });
+
+    // 1. Piped pure .lash helper batches Lexurgy across all rows (even through nested .lash calls!)
+    const p1 = await previewLash(
+      v.app,
+      `Proto/*.md > Scripts/evolve-note.lash("noun") >> Out/*.md`,
+      [],
+      sca
+    );
+    expect(sca).toHaveBeenCalledTimes(2);
+    expect(sca.mock.calls[0]).toEqual([rules, ["ama", "bata"]]);
+    expect(sca.mock.calls[1]).toEqual([lateRules, ["eme", "bete"]]);
+    await p1.commit();
+    expect(fields(v.values.get("Out/a.md")!)).toMatchObject({ proto: "ama", modern: "imi", tag: "noun" });
+    expect(fields(v.values.get("Out/b.md")!)).toMatchObject({ proto: "bata", modern: "biti", tag: "noun" });
+
+    // 2. Direct function calls, left-facing pipe, ><< with .lash, standalone script calls, and sink pipes
+    const v2 = vault({
+      ...lexicon,
+      "late.lsc": lateRules,
+      "Scripts/step1.lash": "$1 > modern.lsc",
+      "Scripts/modernize.lash": "$1 > Scripts/step1.lash > late.lsc",
+      "Scripts/make-word.lash": "{\n  :gloss << $1\n  :modern << ($2 > Scripts/modernize.lash)\n}",
+      "Scripts/copy-folder.lash": "$1/*.md >> $2/*.md",
+      "Scripts/evolve-words.lash": "Words/*.md:proto ><< Scripts/modernize.lash",
+      "Scripts/save-entry.lash": "{ :word << $1 } >> Saved/$1.md",
+    });
+    const script = `
+Scripts/copy-folder.lash("Proto", "Words")
+Scripts/evolve-words.lash
+Scripts/make-word.lash("sky", "ata") >> Extra/sky.md
+(Scripts/modernize.lash < "baba") > print
+"mama" > Scripts/save-entry.lash
+`;
+    const p2 = await previewLash(v2.app, script, [], applyTwo);
+    await p2.commit();
+    expect(fields(v2.values.get("Words/a.md")!)).toMatchObject({ proto: "imi", gloss: "love" });
+    expect(fields(v2.values.get("Words/b.md")!)).toMatchObject({ proto: "biti", gloss: "water" });
+    expect(fields(v2.values.get("Extra/sky.md")!)).toEqual({ gloss: "sky", modern: "iti" });
+    expect(fields(v2.values.get("Saved/mama.md")!)).toEqual({ word: "mama" });
+    expect(p2.output).toEqual(["bibi"]);
+
+    // 3. Preflight detects edits to called .lash scripts before commit
+    const v3 = vault({
+      ...lexicon,
+      "helper.lash": "$1 > modern.lsc",
+    });
+    const p3 = await previewLash(v3.app, `Proto/a.md:proto > helper.lash >> Out.md`, [], apply);
+    v3.values.set("helper.lash", "$1");
+    await expect(p3.commit()).rejects.toThrow(/helper\.lash changed since preview/);
+
+    // 4. Backtick-quoted .lash paths, ><< with extra args, print pass-through without duplicates, and impure batched calls
+    const v4 = vault({
+      ...lexicon,
+      "Scripts/My Helper.lash": "$1 > modern.lsc > print",
+      "Scripts/Tag Note.lash": "$1 + { $1:tag << $2 }",
+      "Scripts/Temp Stage.lash": "{ :w << $1 } >> Temp/scratch.md\nTemp/scratch.md:w > modern.lsc",
+      "Scripts/Save Entry.lash": "{ :word << $1 } >> Saved/$1.md",
+    });
+    const p4 = await previewLash(
+      v4.app,
+      `
+"ama" > \`Scripts/My Helper.lash\`
+Proto/a.md:proto > \`Scripts/My Helper.lash\` >> Single.md
+Proto/*.md ><< \`Scripts/Tag Note.lash\`("v2")
+Proto/*.md:proto > \`Scripts/Temp Stage.lash\` >> Evolved/*.md
+Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
+`,
+      [],
+      apply
+    );
+    await p4.commit();
+    expect(p4.output).toEqual(["eme", "eme"]);
+    expect(v4.values.get("Single.md")).toBe("eme");
+    expect(fields(v4.values.get("Proto/a.md")!)).toMatchObject({ proto: "ama", tag: "v2" });
+    expect(fields(v4.values.get("Proto/b.md")!)).toMatchObject({ proto: "bata", tag: "v2" });
+    expect(v4.values.get("Evolved/a.md")).toBe("eme");
+    expect(v4.values.get("Evolved/b.md")).toBe("bete");
+    expect(fields(v4.values.get("Saved/love.md")!)).toEqual({ word: "love" });
+    expect(fields(v4.values.get("Saved/water.md")!)).toEqual({ word: "water" });
+  });
+
+  it("rejects circular .lash calls, missing return values, and multi-value function returns", async () => {
+    const v = vault({
+      ...lexicon,
+      "a.lash": "$1 > b.lash",
+      "b.lash": "$1 > a.lash",
+      "writer.lash": "Proto/*.md >> Words/*.md",
+      "multi.lash": "Proto/*.md:proto",
+      "broken.lash": "$1 > missing.lsc",
+    });
+
+    // Self-recursion detected via scriptPath
     await expect(
-      previewLash(v.app, "word:proto ><< modern.lsc\nword.md ><< { :gloss << \"x\" }", [], applyTwo)
-    ).rejects.toThrow(/Multiple writes/);
+      previewLash(v.app, `"ama" > self.lash`, [], apply, "self.lash")
+    ).rejects.toThrow(/Circular Lash script call: self\.lash -> self\.lash/);
+
+    // Mutual recursion
+    await expect(
+      previewLash(v.app, `"ama" > a.lash`, [], apply)
+    ).rejects.toThrow(/Circular Lash script call: a\.lash -> b\.lash -> a\.lash/);
+
+    // Calling a side-effect-only script in value position fails cleanly
+    await expect(
+      previewLash(v.app, `writer.lash() >> Out.md`, [], apply)
+    ).rejects.toThrow(/writer\.lash.*does not return a value/);
+
+    // Returning multiple values per call fails cleanly
+    await expect(
+      previewLash(v.app, `"ama" > multi.lash >> Out.md`, [], apply)
+    ).rejects.toThrow(/multi\.lash.*single return value/);
+
+    // Errors inside a callee include callee path and line number
+    await expect(
+      previewLash(v.app, `"ama" > broken.lash >> Out.md`, [], apply)
+    ).rejects.toThrow(/Line 1: broken\.lash: Line 1:.*missing\.lsc/);
   });
 
   it("rejects invalid ><< targets", async () => {

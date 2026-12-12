@@ -36,7 +36,7 @@ const TAG_CLASS: Record<LashTokenTag, string> = {
   path: "langscape-syntax-elementName",
 };
 
-const EMBEDDED_VAR = /\$[a-zA-Z_][a-zA-Z_0-9]*|\*/g;
+const EMBEDDED_VAR = /\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*/g;
 const STANDALONE_VAR = /^(?:\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*)$/;
 const KEYWORDS = new Set(["lexer", "print"]);
 const DELIMITERS = /[\s#{}(),:;<>+"`]/;
@@ -125,7 +125,7 @@ export function tokenizeLashLine(line: string): LashToken[] {
         afterColon = false;
       } else {
         const inner = line.slice(start + 1, closed ? i - 1 : i);
-        const tag: LashTokenTag = /\.lsc$/i.test(inner) ? "stage" : "path";
+        const tag: LashTokenTag = /\.(?:lsc|lash)$/i.test(inner) ? "stage" : "path";
         pushWithVars(start, i, tag);
       }
       continue;
@@ -146,7 +146,7 @@ export function tokenizeLashLine(line: string): LashToken[] {
     } else if (STANDALONE_VAR.test(word)) {
       push(start, i, "variable");
     } else {
-      const tag: LashTokenTag = /\.lsc$/i.test(word) ? "stage" : "path";
+      const tag: LashTokenTag = /\.(?:lsc|lash)$/i.test(word) ? "stage" : "path";
       pushWithVars(start, i, tag);
     }
   }

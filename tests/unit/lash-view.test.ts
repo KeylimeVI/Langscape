@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Menu, type WorkspaceLeaf } from "obsidian";
 import { TFile, TFolder } from "../mocks/obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,7 +112,7 @@ describe("Lash code editor and workbench", () => {
 
     ui.preview.click();
     await vi.waitFor(() => expect(ui.apply.disabled).toBe(false));
-    expect(run).toHaveBeenCalledWith(ui.app, NEW_LASH_TEMPLATE, ["first", "", " third "], expect.any(Function));
+    expect(run).toHaveBeenCalledWith(ui.app, NEW_LASH_TEMPLATE, ["first", "", " third "], expect.any(Function), "Example.lash");
     expect(ui.lexurgy.apply).toHaveBeenCalledWith("rule", ["old"]);
     expect(plan.commit).not.toHaveBeenCalled();
     expect([...ui.details.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual([
@@ -232,13 +234,47 @@ describe("Lash code editor and workbench", () => {
     expect(ui.undo.disabled).toBe(false);
   });
 
-  it("displays syntax errors in the error bar and badge when the script is invalid", async () => {
+  it("hides the error bar when valid or empty, displays syntax errors when invalid, and styles hidden error bars", async () => {
     const ui = await open();
+    expect(ui.errorBar.classList.contains("is-hidden")).toBe(true);
+    expect(ui.errorBar.hidden).toBe(true);
+
     ui.view.setViewData('Proto/a.md > { :bad << }', false);
     expect(ui.syntaxBadge.classList.contains("is-error")).toBe(true);
     expect(ui.syntaxBadge.textContent).toBe("Error · line 1");
     expect(ui.errorBar.classList.contains("is-hidden")).toBe(false);
+    expect(ui.errorBar.hidden).toBe(false);
     expect(ui.errorBar.textContent).toContain("Line 1");
+
+    ui.view.setViewData('"ok" > print', false);
+    expect(ui.errorBar.classList.contains("is-hidden")).toBe(true);
+    expect(ui.errorBar.hidden).toBe(true);
+
+    const css = readFileSync(resolve(process.cwd(), "styles.css"), "utf8");
+    expect(css).toMatch(/\.langscape-error-bar\.is-hidden[\s\S]*?display:\s*none/);
+    expect(css).toMatch(/\.langscape-lash-view\s+\.is-hidden\.is-hidden[\s\S]*?display:\s*none/);
+  });
+
+  it("includes other vault .lash scripts in autocomplete data while excluding the active script", async () => {
+    const ui = await open();
+    const root = new TFolder("");
+    const active = new TFile("Example.lash");
+    const helper = new TFile("Helper.lash");
+    const changes = new TFile("modern.lsc");
+    const note = new TFile("Words/love.md");
+    active.parent = root;
+    helper.parent = root;
+    changes.parent = root;
+    const words = new TFolder("Words");
+    words.parent = root;
+    note.parent = words;
+    words.children = [note];
+    root.children = [active, helper, changes, words];
+    Object.assign(ui.vault, { getRoot: () => root });
+    const data = await (ui.view as unknown as { getCompletionData(): Promise<{ lashFiles?: string[]; lscFiles: string[]; mdFiles: string[] }> }).getCompletionData();
+    expect(data.lashFiles).toEqual(["Helper.lash"]);
+    expect(data.lscFiles).toEqual(["modern.lsc"]);
+    expect(data.mdFiles).toEqual(["Words/love.md"]);
   });
 });
 

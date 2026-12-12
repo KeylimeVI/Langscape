@@ -153,6 +153,7 @@ export class LashView extends TextFileView {
     root.empty();
 
     const errorBar = root.createDiv({ cls: "langscape-error-bar is-hidden" });
+    errorBar.hidden = true;
     errorBar.addEventListener("click", () => {
       if (this.lastSyntax.line) this.editor?.scrollToLine(this.lastSyntax.line);
     });
@@ -325,6 +326,7 @@ export class LashView extends TextFileView {
     if (result.empty) {
       syntaxBadge.textContent = t("lash.syntaxEmpty");
       errorBar.addClass("is-hidden");
+      errorBar.hidden = true;
       errorBar.empty();
       return;
     }
@@ -332,6 +334,7 @@ export class LashView extends TextFileView {
       syntaxBadge.addClass("is-valid");
       syntaxBadge.textContent = t("lash.syntaxValid");
       errorBar.addClass("is-hidden");
+      errorBar.hidden = true;
       errorBar.empty();
       return;
     }
@@ -339,6 +342,7 @@ export class LashView extends TextFileView {
     const line = result.line ?? 1;
     syntaxBadge.textContent = t("lash.syntaxErrorLine", { line });
     errorBar.removeClass("is-hidden");
+    errorBar.hidden = false;
     errorBar.empty();
     errorBar.createSpan({ cls: "langscape-error-label", text: t("soundchange.lineLabel", { line }) });
     errorBar.createSpan({ text: result.message ?? "Syntax error." });
@@ -352,25 +356,44 @@ export class LashView extends TextFileView {
 
   private async getCompletionData(): Promise<LashCompletionData> {
     const args = this.readArgs();
+    const currentPath = this.file?.path;
+    const withCurrent = (cached: Omit<LashCompletionData, "args">): LashCompletionData => ({
+      ...cached,
+      lashFiles: (cached.lashFiles ?? []).filter((path) => path !== currentPath),
+      args,
+    });
     if (this.completionCache) {
-      return { ...this.completionCache, args };
+      return withCurrent(this.completionCache);
     }
     const { vault, metadataCache } = this.app;
     if (!vault || typeof vault.getRoot !== "function") {
-      return { mdFiles: [], lscFiles: [], folders: [], propertiesByFile: new Map(), allProperties: [], args };
+      return {
+        mdFiles: [],
+        lscFiles: [],
+        lashFiles: [],
+        folders: [],
+        propertiesByFile: new Map(),
+        allProperties: [],
+        args,
+      };
     }
     try {
       const [files, folders] = await Promise.all([
-        listVaultFiles(vault, (f) => /^(md|lsc)$/i.test(f.extension)),
+        listVaultFiles(vault, (f) => /^(md|lsc|lash)$/i.test(f.extension)),
         listVaultFolders(vault),
       ]);
       const mdFiles: string[] = [];
       const lscFiles: string[] = [];
+      const lashFiles: string[] = [];
       const propertiesByFile = new Map<string, string[]>();
       const allProps = new Set<string>();
       for (const file of files) {
         if (/^lsc$/i.test(file.extension)) {
           lscFiles.push(file.path);
+          continue;
+        }
+        if (/^lash$/i.test(file.extension)) {
+          lashFiles.push(file.path);
           continue;
         }
         mdFiles.push(file.path);
@@ -387,13 +410,22 @@ export class LashView extends TextFileView {
       this.completionCache = {
         mdFiles,
         lscFiles,
+        lashFiles,
         folders: folderPaths,
         propertiesByFile,
         allProperties: [...allProps].sort((a, b) => a.localeCompare(b)),
       };
-      return { ...this.completionCache, args };
+      return withCurrent(this.completionCache);
     } catch {
-      return { mdFiles: [], lscFiles: [], folders: [], propertiesByFile: new Map(), allProperties: [], args };
+      return {
+        mdFiles: [],
+        lscFiles: [],
+        lashFiles: [],
+        folders: [],
+        propertiesByFile: new Map(),
+        allProperties: [],
+        args,
+      };
     }
   }
 
@@ -476,7 +508,13 @@ export class LashView extends TextFileView {
     this.renderDetails(null);
     this.renderStatus();
     try {
-      const plan = await previewLash(this.app, source, values, (changes, words) => this.lexurgy.apply(changes, words));
+      const plan = await previewLash(
+        this.app,
+        source,
+        values,
+        (changes, words) => this.lexurgy.apply(changes, words),
+        this.file?.path
+      );
       if (revision !== this.revision) return;
       this.plan = plan;
       this.status = { state: "success", text: t(plan.writes.length ? "lash.review" : "lash.noChanges") };

@@ -606,7 +606,10 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
   white-space: pre-wrap;
 }
 
+.langscape-error-bar.is-hidden,
+.langscape-error-bar[hidden],
 .langscape-lsc-view .is-hidden.is-hidden,
+.langscape-lash-view .is-hidden.is-hidden,
 .langscape-test-panel .is-hidden.is-hidden {
   display: none;
 }

@@ -5,7 +5,7 @@
 ## Run a script
 
 1. On desktop, use **Langscape: Create Lash script** or right-click a folder and choose **Langscape → New Lash script**. Opening a `.lash` file never runs it.
-2. Write the script in the main code editor (with syntax highlighting, live syntax diagnostics, and IDE autocomplete for vault paths, `.lsc` files, variables, and note properties). Arguments are entered in the workbench panel, one per line starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
+2. Write the script in the main code editor (with syntax highlighting, live syntax diagnostics, and IDE autocomplete for vault paths, `.lsc` and `.lash` scripts, variables, and note properties — accept suggestions with `Enter` or `Tab`). Arguments are entered in the workbench panel, one per line starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
 3. Click **Preview** (or press `Ctrl/Cmd+Enter`) to see results and inspect the proposed creates and overwrites. For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
 4. Review the full contents before choosing **Apply changes**. An existing destination is **replaced**, not patched or appended to. After applying, click **Undo** in the workbench to revert the last applied batch (as long as the written files haven't been modified since). Edit the script or arguments and preview again to revise the plan.
 
@@ -137,11 +137,34 @@ $1 > lexer(Protowords:gloss, Protowords:word) > modern.lsc >> Sentences/sentence
 
 Here `Protowords:gloss` and `Protowords:word` designate two fields of the same lexicon: `gloss` supplies the keys and `word` the values. The constructed lexer replaces the glosses in the argument with proto forms, then `modern.lsc` applies sound changes. The writer saves the result. Both fields must name the same folder. Lash reads direct Markdown children and rejects missing fields and empty or duplicate keys. Matching is case-sensitive and prefers the longest literal key, including multiword keys. Letters, combining marks, numbers and underscores form words, so `love` does not match inside `lover`. Unmatched text is preserved, and replacements aren't matched again.
 
+## Sequential pipelines and calling `.lash` scripts
+
+A Lash script can contain any number of pipelines, separated by newlines or `;`. They execute one after another against an in-memory view of the vault: each pipeline sees files created or updated by earlier pipelines (nothing touches disk until you click **Apply changes**).
+
+```text
+Protowords/*.md + {
+    *:modern << (*:proto > early.lsc)
+} >> Words/*.md
+
+Words/*.md:modern ><< late.lsc
+```
+
+Only interfering writes are rejected: multiple rows within the same pipeline writing to the same destination, or conflicting paths that collide by case/Unicode normalization or as both a file and a folder.
+
+Other `.lash` scripts can be called as functions — either in stage position or with function-call syntax:
+
+- **Piped stage**: `input > helper.lash`, `helper.lash < input`, or `target ><< helper.lash` passes the piped value (text or a Markdown note) as `$1` into `helper.lash`.
+- **Piped with extra arguments**: `input > helper.lash(arg2, arg3)` passes the piped value as `$1` and the explicit arguments as `$2`, `$3`, …
+- **Direct call**: `helper.lash(arg1, arg2)` or `helper.lash()` passes the given arguments as `$1`, `$2`, …
+- **Standalone script call**: `Scripts/build-words.lash` or `Scripts/build-words.lash("Protowords", "Words")` runs the script's pipelines sequentially against the same virtual vault state.
+
+When called for a value, the final pipeline of the called `.lash` script supplies the return value (and must produce one value per call without a write destination). Arguments can be text or Markdown notes (`$1:proto` and `$1 > { ... }` work when a note is passed as `$1`), and text arguments can be interpolated into paths such as `$1/*.md` or `Words/$1.md`. Pure helper scripts (with no file writes) batch `.lsc` stages across all rows automatically. Circular calls between `.lash` scripts are rejected.
+
 ## Evaluation and safeguards
 
 - Use double-quoted strings with JSON escapes. Enclose paths and property names containing spaces or punctuation in backticks. `#` starts a comment outside quotes. Separate statements with newlines or `;`. A newline immediately after an operator continues the expression.
 - `+` binds more tightly than piping, which binds more tightly than writing. Parenthesize mixed pipe directions. `print` displays its input and passes it on. A pipeline without a writer also shows its final result.
-- `$1`, `$2`, … are text arguments. Named bindings start with `$` followed by an ASCII letter or underscore, then letters, digits or underscores. A bare bound file such as `$file` denotes its matched note; `word:modern` selects the property from `word.md`.
+- `$1`, `$2`, … are script arguments (text from the workbench, or text/notes when passed to a called `.lash` script). Named bindings start with `$` followed by an ASCII letter or underscore, then letters, digits or underscores. A bare bound file such as `$file` denotes its matched note; `word:modern` selects the property from `word.md`. Pipelines only iterate over previously bound named variables that they actually reference.
 - Constructors read the original base, not the results of earlier assignments. Property expressions require text; missing and non-text fields are errors. `+` replaces a conflicting field as a whole, including lists and nested maps. A nonempty right-hand body replaces the left body. Editing can reformat YAML; aliases are rejected when editing to avoid changing unrelated fields.
-- All pipelines read the vault as it was before the script's writes. Only vault-relative `.md` destinations are supported. Writing text sets the entire file contents. New folders are created on Apply. Duplicate destinations, including case-only and Unicode normalization collisions, fail the preview. Unchanged files are skipped.
-- A failed preview never writes. Apply rechecks the inputs and destinations first. A failure during the actual writes can leave earlier writes in place; Lash reports how many succeeded. After applying (or after a partial write), the workbench's **Undo** button reverts the written files as long as none of them were modified afterward.
+- Pipelines run sequentially against a virtual overlay of the vault snapshot; nothing is written to disk until Apply. Only vault-relative `.md` destinations are supported. Writing text sets the entire file contents. New folders are created on Apply. Duplicate destinations within a pipeline, as well as case-only, Unicode normalization, or file-vs-folder collisions, fail the preview. Unchanged files are skipped.
+- A failed preview never writes. Apply rechecks the inputs (including called `.lsc` and `.lash` files) and destinations first. A failure during the actual writes can leave earlier writes in place; Lash reports how many succeeded. After applying (or after a partial write), the workbench's **Undo** button reverts the written files as long as none of them were modified afterward.

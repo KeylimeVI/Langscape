@@ -9,6 +9,7 @@ import {
 export interface LashCompletionData {
   mdFiles: readonly string[];
   lscFiles: readonly string[];
+  lashFiles?: readonly string[];
   folders: readonly string[];
   propertiesByFile: ReadonlyMap<string, readonly string[]>;
   allProperties: readonly string[];
@@ -162,7 +163,7 @@ function extractDeclaredBindings(docText: string): Map<string, string[]> {
   for (const match of cleaned.matchAll(tokenPattern)) {
     const raw = match[0];
     const template = raw.startsWith("`") ? raw.slice(1, -1) : raw;
-    if (!/\.(md|lsc)$/i.test(template) && !template.includes("/")) continue;
+    if (!/\.(md|lsc|lash)$/i.test(template) && !template.includes("/")) continue;
     for (const varMatch of template.matchAll(VAR_IN_TEMPLATE)) {
       const name = varMatch[0];
       if (!bindings.has(name)) bindings.set(name, []);
@@ -381,9 +382,14 @@ export function createLashCompletionSource(
     const namedVars = [...declared.keys()].filter((name) => name.startsWith("$"));
     const pipelineHasStar = extractDeclaredBindings(currentPipelineSlice(docBeforeCursor)).has("*");
 
+    const lashFiles = data.lashFiles ?? [];
+
     if (inStagePos) {
       for (const lsc of data.lscFiles) {
         add(makePathCompletion(lsc, "function", "Lexurgy (.lsc)", 40, scan.inBacktick));
+      }
+      for (const lash of lashFiles) {
+        add(makePathCompletion(lash, "function", "Lash (.lash)", 38, scan.inBacktick));
       }
       if (!scan.inBacktick) {
         add({ label: "print", type: "keyword", detail: "display & pass through", boost: 30 });
@@ -465,6 +471,10 @@ export function createLashCompletionSource(
 
     for (const lsc of data.lscFiles) {
       add(makePathCompletion(lsc, "function", "Lexurgy (.lsc)", 18, scan.inBacktick));
+    }
+
+    for (const lash of lashFiles) {
+      add(makePathCompletion(lash, "function", "Lash (.lash)", 22, scan.inBacktick));
     }
 
     if (!scan.inBacktick) {

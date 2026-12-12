@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { CompletionContext } from "@codemirror/autocomplete";
+import { CompletionContext, startCompletion } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLashCompletionSource, type LashCompletionData } from "../../src/lash/autocomplete";
+import { LashEditor } from "../../src/lash/editor";
 import { createLashHighlightExtension, tokenizeLashLine } from "../../src/lash/language";
 
 const sampleVault: LashCompletionData = {
   mdFiles: ["Protowords/love.md", "Protowords/water.md", "My Notes/entry one.md", "Words/love.md"],
   lscFiles: ["modern.lsc", "Changes/late shift.lsc"],
-  folders: ["Changes", "My Notes", "Protowords", "Words"],
+  lashFiles: ["Scripts/modernize.lash", "Scripts/build all.lash"],
+  folders: ["Changes", "My Notes", "Protowords", "Scripts", "Words"],
   propertiesByFile: new Map([
     ["Protowords/love.md", ["gloss", "proto"]],
     ["Protowords/water.md", ["gloss", "proto"]],
@@ -49,13 +51,15 @@ describe("Lash syntax highlighting", () => {
     ]);
   });
 
-  it("tokenizes strings with escapes, backtick paths, and lexer calls", () => {
-    const line = `"hi \\"there\\"" > lexer(\`My Notes\`:gloss, \`My Notes\`:\`my prop\`) >> \`Out/*.md\``;
+  it("tokenizes strings with escapes, backtick paths, .lash functions, positional path args, and lexer calls", () => {
+    const line = `"hi \\"there\\"" > lexer(\`My Notes\`:gloss, \`My Notes\`:\`my prop\`) > Scripts/modernize.lash >> \`Out/$1/*.md\``;
     const tokens = tokenizeLashLine(line).map((tok) => [tok.tag, line.slice(tok.from, tok.to)]);
     expect(tokens).toContainEqual(["string", `"hi \\"there\\""`]);
     expect(tokens).toContainEqual(["keyword", "lexer"]);
     expect(tokens).toContainEqual(["property", "gloss"]);
     expect(tokens).toContainEqual(["property", "`my prop`"]);
+    expect(tokens).toContainEqual(["stage", "Scripts/modernize.lash"]);
+    expect(tokens).toContainEqual(["variable", "$1"]);
     expect(tokens).toContainEqual(["variable", "*"]);
   });
 
@@ -92,15 +96,25 @@ describe("Lash IDE autocomplete", () => {
     expect(res!.options.slice(0, 2).map((o) => o.label)).toEqual(["gloss", "proto"]);
   });
 
-  it("suggests Lexurgy .lsc stages, print, lexer, and constructor after '>' and '><<'", async () => {
+  it("suggests Lexurgy .lsc and Lash .lash stages, print, lexer, and constructor after '>' and '><<'", async () => {
     const res = await complete(`Protowords/*.md:proto ><< |`, true);
     expect(res).not.toBeNull();
     const byLabel = new Map(res!.options.map((o) => [o.label, o]));
     expect(byLabel.has("modern.lsc")).toBe(true);
     expect(byLabel.get("Changes/late shift.lsc")?.apply).toBe("`Changes/late shift.lsc`");
+    expect(byLabel.get("Scripts/modernize.lash")?.detail).toBe("Lash (.lash)");
+    expect(byLabel.get("Scripts/build all.lash")?.apply).toBe("`Scripts/build all.lash`");
     expect(byLabel.has("print")).toBe(true);
     expect(byLabel.has("lexer")).toBe(true);
     expect(byLabel.has("{ ... }")).toBe(true);
+  });
+
+  it("suggests .lash scripts in general statement and expression positions", async () => {
+    const res = await complete(`Scr|`);
+    expect(res).not.toBeNull();
+    const byLabel = new Map(res!.options.map((o) => [o.label, o]));
+    expect(byLabel.get("Scripts/modernize.lash")?.detail).toBe("Lash (.lash)");
+    expect(byLabel.get("Scripts/build all.lash")?.apply).toBe("`Scripts/build all.lash`");
   });
 
   it("suggests bound output patterns after '>>'", async () => {
@@ -132,5 +146,57 @@ describe("Lash IDE autocomplete", () => {
 
     expect(await complete(`# Protowords/|` , true)).toBeNull();
     expect(await complete(`"Protowords/|"`, true)).toBeNull();
+  });
+
+  it("accepts completions on both Tab and Enter while still indenting on Tab when closed", async () => {
+    if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () =>
+        ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} } as unknown as DOMRectList);
+      Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    }
+
+    const createEditor = (doc: string) => {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const editor = new LashEditor({
+        parent: host,
+        doc,
+        onChange: () => {},
+        getCompletionData: () => sampleVault,
+      });
+      editor.view.dispatch({ selection: { anchor: doc.length } });
+      return { host, editor };
+    };
+
+    // Tab accepts an open completion
+    const tabCase = createEditor("Protowords/love.md:pr");
+    startCompletion(tabCase.editor.view);
+    await vi.waitFor(() => expect(tabCase.host.querySelector(".cm-tooltip-autocomplete")).not.toBeNull());
+    // Allow CodeMirror's default 75ms interactionDelay to elapse
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    tabCase.editor.view.contentDOM.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })
+    );
+    expect(tabCase.editor.getDoc()).toBe("Protowords/love.md:proto");
+
+    // Tab still indents when no completion popup is open
+    tabCase.editor.view.contentDOM.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })
+    );
+    expect(tabCase.editor.getDoc()).toBe("  Protowords/love.md:proto");
+    tabCase.editor.destroy();
+    tabCase.host.remove();
+
+    // Enter continues to accept an open completion
+    const enterCase = createEditor("Protowords/love.md:gl");
+    startCompletion(enterCase.editor.view);
+    await vi.waitFor(() => expect(enterCase.host.querySelector(".cm-tooltip-autocomplete")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    enterCase.editor.view.contentDOM.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    );
+    expect(enterCase.editor.getDoc()).toBe("Protowords/love.md:gloss");
+    enterCase.editor.destroy();
+    enterCase.host.remove();
   });
 });

@@ -1,4 +1,5 @@
 import {
+  acceptCompletion,
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
@@ -19,7 +20,7 @@ import {
 } from "@codemirror/language";
 import { forceLinting, linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import {
   drawSelection,
   dropCursor,
@@ -157,6 +158,14 @@ export class LashEditor {
         rectangularSelection(),
         EditorState.tabSize.of(2),
         this.readOnlyCompartment.of(EditorState.readOnly.of(false)),
+        Prec.highest(
+          keymap.of([
+            {
+              key: "Tab",
+              run: acceptCompletion,
+            },
+          ])
+        ),
         autocompletion({
           override: [completionSource],
           activateOnTyping: true,

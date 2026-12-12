@@ -1,6 +1,12 @@
-import { binding, carryNamed, expand, pathFor, type Bindings } from "./bindings";
+import {
+  binding,
+  expandPipeline,
+  pathFor,
+  type BindingGroup,
+  type Row,
+} from "./bindings";
 import { Note } from "./markdown";
-import { parseLash, type Expression, type Field } from "./parser";
+import { parseLash, type Expression, type Field, type Pipeline } from "./parser";
 
 export interface LashHost {
   files: string[];
@@ -8,15 +14,33 @@ export interface LashHost {
   apply(source: string, words: string[]): Promise<{ words: string[] }>;
 }
 
+export interface EvaluateLashOptions {
+  scriptPath?: string;
+}
+
 type Value = string | Note;
+type ScriptMode = "root" | "statement" | "value";
+
+interface EvalContext {
+  rows: Row[];
+  argColumns: Value[][];
+  callStack: string[];
+}
+
+const MAX_CALL_DEPTH = 64;
+
 function text(value: Value): string {
-  if (typeof value !== "string") throw new Error("Expected text, not a note. Select a property with ':'.");
+  if (typeof value !== "string") {
+    throw new Error("Expected text, not a note. Select a property with ':'.");
+  }
   return value;
 }
+
 function note(value: Value): Note {
   if (!(value instanceof Note)) throw new Error("Expected a Markdown note, not text.");
   return value;
 }
+
 function render(value: Value): string {
   return typeof value === "string" ? value : value.render();
 }
@@ -33,10 +57,13 @@ function makeLexer(entries: Map<string, string>) {
   return (source: string) => {
     let result = "";
     let previous = "";
-    for (let i = 0; i < source.length;) {
-      const match = groups.get(source[i])?.find(key => source.startsWith(key, i) &&
-        !(endsWord.test(previous) && startsWord.test(key)) &&
-        !(endsWord.test(key) && startsWord.test(source.slice(i + key.length))));
+    for (let i = 0; i < source.length; ) {
+      const match = groups.get(source[i])?.find(
+        (key) =>
+          source.startsWith(key, i) &&
+          !(endsWord.test(previous) && startsWord.test(key)) &&
+          !(endsWord.test(key) && startsWord.test(source.slice(i + key.length)))
+      );
       previous = match ?? String.fromCodePoint(source.codePointAt(i)!);
       result += match ? entries.get(match)! : previous;
       i += previous.length;
@@ -45,131 +72,406 @@ function makeLexer(entries: Map<string, string>) {
   };
 }
 
-/** Evaluate one column at a time so a single .lsc stage can process a whole lexicon. */
-export async function evaluateLash(source: string, args: string[], host: LashHost) {
-  const script = parseLash(source);
-  const fileSet = new Set(host.files);
-  const notes = new Map<string, Note>();
-  const writes = new Map<string, string>();
-  const pendingProps = new Map<string, Map<string, string>>();
-  const output: string[] = [];
-  let rows: Bindings[] = [new Map()];
+function exprHasDynamicCall(expr: Expression, staticLashCalls: Set<string>): boolean {
+  switch (expr.kind) {
+    case "ref":
+      if (/\.lash$/i.test(expr.name)) {
+        if (/\$|\*/.test(expr.name)) return true;
+        staticLashCalls.add(expr.name);
+      }
+      return false;
+    case "call":
+      if (expr.args.some((arg) => exprHasDynamicCall(arg, staticLashCalls))) return true;
+      if (expr.callee === "print") return false;
+      if (/\$|\*/.test(expr.callee)) return true;
+      if (/\.lash$/i.test(expr.callee)) staticLashCalls.add(expr.callee);
+      return false;
+    case "merge":
+      return (
+        exprHasDynamicCall(expr.left, staticLashCalls) ||
+        exprHasDynamicCall(expr.right, staticLashCalls)
+      );
+    case "pipe": {
+      if (exprHasDynamicCall(expr.input, staticLashCalls)) return true;
+      if (expr.stage.kind === "ref" && expr.stage.name !== "print" && /\$|\*/.test(expr.stage.name)) {
+        return true;
+      }
+      return exprHasDynamicCall(expr.stage, staticLashCalls);
+    }
+    case "note":
+      return expr.assignments.some((a) => exprHasDynamicCall(a.value, staticLashCalls));
+    default:
+      return false;
+  }
+}
 
-  async function readNote(path: string) {
+/** Evaluate pipelines sequentially against a virtual vault, batching .lsc calls per stage. */
+export async function evaluateLash(
+  source: string,
+  args: string[],
+  host: LashHost,
+  options?: EvaluateLashOptions
+) {
+  const rootScript = parseLash(source);
+  const virtualFiles = [...host.files];
+  const virtualFileSet = new Set(host.files);
+  const writes = new Map<string, string>();
+  const writeKeys = new Map<string, string>();
+  const notes = new Map<string, Note>();
+  const parsedScripts = new Map<string, Pipeline[]>();
+  const output: string[] = [];
+
+  async function readVirtualText(path: string): Promise<string> {
+    if (writes.has(path)) return writes.get(path)!;
+    return await host.read(path);
+  }
+
+  async function readNote(path: string): Promise<Note> {
     if (!/\.md$/i.test(path)) throw new Error(`Expected a Markdown path, got '${path}'.`);
     let item = notes.get(path);
     if (!item) {
-      item = Note.read(path, await host.read(path));
+      item = Note.read(path, await readVirtualText(path));
       notes.set(path, item);
     }
     return item;
   }
 
-  function ownerPath(owner: string, row: Bindings): string {
-    if (owner === "*" || /^\$[a-zA-Z_][a-zA-Z_0-9]*$/.test(owner)) return binding(row, owner).path;
-    if (/^\$\d+$/.test(owner)) throw new Error(`Cannot access a property on script argument ${owner}.`);
-    return pathFor(/\.md$/i.test(owner) ? owner : `${owner}.md`, row);
-  }
-
-  async function ownerNote(owner: string, row: Bindings) {
-    return readNote(ownerPath(owner, row));
-  }
-
-  async function dictionary(keys: Field, values: Field) {
-    if (!keys.owner || keys.owner !== values.owner) throw new Error("Both lexer fields must use the same folder.");
-    const prefix = keys.owner === "/" ? "" : `${keys.owner}/`;
-    const entries = new Map<string, string>();
-    for (const path of host.files) {
-      if (!path.startsWith(prefix) || path.slice(prefix.length).includes("/") || !/\.md$/i.test(path)) continue;
-      const item = await readNote(path);
-      const key = item.get(keys.key);
-      if (!key.trim() || entries.has(key)) throw new Error(`${path}: empty or duplicate lexer key '${key}'.`);
-      entries.set(key, item.get(values.key));
+  function commitVirtualWrite(path: string, content: string): void {
+    if (!/\.md$/i.test(path)) throw new Error(`Lash can only write .md files: ${path}`);
+    const norm = path.normalize("NFC").toLowerCase();
+    const existing = writeKeys.get(norm);
+    if (existing && existing !== path) {
+      throw new Error(`Conflicting output paths: ${path}`);
     }
-    if (!entries.size) throw new Error(`No dictionary entries in ${keys.owner}.`);
+    writeKeys.set(norm, path);
+    writes.set(path, content);
+    notes.delete(path);
+    if (!virtualFileSet.has(path)) {
+      virtualFileSet.add(path);
+      virtualFiles.push(path);
+      virtualFiles.sort((a, b) => a.localeCompare(b));
+    }
+  }
+
+  async function loadLashScript(path: string): Promise<Pipeline[]> {
+    let parsed = parsedScripts.get(path);
+    if (!parsed) {
+      const scriptSource = await host.read(path);
+      try {
+        parsed = parseLash(scriptSource);
+      } catch (error) {
+        throw new Error(`${path}: ${error instanceof Error ? error.message : error}`);
+      }
+      parsedScripts.set(path, parsed);
+    }
+    return parsed;
+  }
+
+  async function isScriptPure(
+    script: Pipeline[],
+    checking: Set<string>
+  ): Promise<boolean> {
+    const staticLashCalls = new Set<string>();
+    for (const pipeline of script) {
+      if (pipeline.destination) return false;
+      if (exprHasDynamicCall(pipeline.value, staticLashCalls)) return false;
+    }
+    for (const calleePath of staticLashCalls) {
+      if (checking.has(calleePath)) return false;
+      checking.add(calleePath);
+      try {
+        const calleeAst = await loadLashScript(calleePath);
+        if (!(await isScriptPure(calleeAst, checking))) return false;
+      } catch {
+        return false;
+      } finally {
+        checking.delete(calleePath);
+      }
+    }
+    return true;
+  }
+
+  function makeArgLookup(argColumns: Value[][]) {
+    const getArg = (name: string, callId: number): Value => {
+      const idx = Number(name.slice(1)) - 1;
+      const col = argColumns[idx];
+      if (!col || col[callId] === undefined) {
+        throw new Error(`Missing script argument ${name}.`);
+      }
+      return col[callId];
+    };
+    const getArgString = (name: string, callId: number): string => {
+      const val = getArg(name, callId);
+      if (typeof val !== "string") {
+        throw new Error(`Cannot interpolate note argument ${name} into a path.`);
+      }
+      return val;
+    };
+    return { getArg, getArgString };
+  }
+
+  function ownerPath(
+    owner: string,
+    row: Row,
+    getArgString: (name: string, callId: number) => string
+  ): string {
+    if (owner === "*" || /^\$[a-zA-Z_][a-zA-Z_0-9]*$/.test(owner)) {
+      return binding(row.bindings, owner).path;
+    }
+    if (/^\$\d+$/.test(owner)) {
+      throw new Error(`Cannot write to script argument ${owner}.`);
+    }
+    const resolved = pathFor(owner, row.bindings, row.callId, getArgString);
+    return /\.md$/i.test(resolved) ? resolved : `${resolved}.md`;
+  }
+
+  async function ownerNote(owner: string, row: Row, ctx: EvalContext): Promise<Note> {
+    const { getArg, getArgString } = makeArgLookup(ctx.argColumns);
+    if (/^\$\d+$/.test(owner)) {
+      const arg = getArg(owner, row.callId);
+      if (!(arg instanceof Note)) {
+        throw new Error(`Cannot access a property on script argument ${owner}.`);
+      }
+      return arg;
+    }
+    return readNote(ownerPath(owner, row, getArgString));
+  }
+
+  async function buildFolderLexer(folder: string, keyField: string, valueField: string) {
+    const prefix = folder === "/" ? "" : `${folder}/`;
+    const entries = new Map<string, string>();
+    for (const path of virtualFiles) {
+      if (!path.startsWith(prefix) || path.slice(prefix.length).includes("/") || !/\.md$/i.test(path)) {
+        continue;
+      }
+      const item = await readNote(path);
+      const key = item.get(keyField);
+      if (!key.trim() || entries.has(key)) {
+        throw new Error(`${path}: empty or duplicate lexer key '${key}'.`);
+      }
+      entries.set(key, item.get(valueField));
+    }
+    if (!entries.size) throw new Error(`No dictionary entries in ${folder}.`);
     return makeLexer(entries);
   }
 
-  async function soundChange(stage: string, input: Value[]): Promise<string[]> {
+  async function runLexer(
+    keys: Field,
+    values: Field,
+    input: Value[],
+    ctx: EvalContext
+  ): Promise<string[]> {
+    const { getArgString } = makeArgLookup(ctx.argColumns);
     const groups = new Map<string, number[]>();
-    rows.forEach((row, index) => {
-      const path = pathFor(stage, row);
-      if (!groups.has(path)) groups.set(path, []);
-      groups.get(path)!.push(index);
+    ctx.rows.forEach((row, index) => {
+      const kFolder = keys.owner ? pathFor(keys.owner, row.bindings, row.callId, getArgString) : "";
+      const vFolder = values.owner ? pathFor(values.owner, row.bindings, row.callId, getArgString) : "";
+      if (!kFolder || kFolder !== vFolder) {
+        throw new Error("Both lexer fields must use the same folder.");
+      }
+      let bucket = groups.get(kFolder);
+      if (!bucket) {
+        bucket = [];
+        groups.set(kFolder, bucket);
+      }
+      bucket.push(index);
     });
-    const results: string[] = [];
-    for (const [path, indices] of groups) {
-      if (!/\.lsc$/i.test(path)) throw new Error(`Unknown stage '${path}'. Use a Lexurgy .lsc file.`);
-      try {
-        const { words } = await host.apply(await host.read(path), indices.map(i => text(input[i])));
-        if (words.length !== indices.length || words.some(word => typeof word !== "string")) {
-          throw new Error(`Expected ${indices.length} text results from Lexurgy.`);
+    const results: string[] = new Array(input.length);
+    for (const [folder, indices] of groups) {
+      const lex = await buildFolderLexer(folder, keys.key, values.key);
+      for (const idx of indices) results[idx] = lex(text(input[idx]));
+    }
+    return results;
+  }
+
+  async function runLashFile(
+    path: string,
+    argCols: Value[][],
+    invocationCount: number,
+    callStack: string[],
+    callMode: "statement" | "value"
+  ): Promise<Value[] | null> {
+    if (callStack.includes(path)) {
+      throw new Error(`Circular Lash script call: ${[...callStack, path].join(" -> ")}.`);
+    }
+    if (callStack.length >= MAX_CALL_DEPTH) {
+      throw new Error(`Maximum Lash call depth (${MAX_CALL_DEPTH}) exceeded.`);
+    }
+    const calleeAst = await loadLashScript(path);
+    const nextStack = [...callStack, path];
+    try {
+      if (invocationCount > 1 && !(await isScriptPure(calleeAst, new Set([path])))) {
+        const results: Value[] | null = callMode === "value" ? new Array(invocationCount) : null;
+        for (let i = 0; i < invocationCount; i++) {
+          const singleArgs = argCols.map((col) => [col[i]]);
+          const out = await runScript(calleeAst, singleArgs, 1, nextStack, callMode);
+          if (results && out) results[i] = out[0];
         }
-        indices.forEach((index, i) => { results[index] = words[i]; });
-      } catch (error) {
-        throw new Error(`${path}: ${error instanceof Error ? error.message : error}`);
+        return results;
+      }
+      return await runScript(calleeAst, argCols, invocationCount, nextStack, callMode);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        message.startsWith(`${path}: `) ||
+        message.startsWith("Circular Lash script call:") ||
+        message.startsWith("Maximum Lash call depth")
+      ) {
+        throw error;
+      }
+      throw new Error(`${path}: ${message}`);
+    }
+  }
+
+  async function invokeCallable(
+    calleeTemplate: string,
+    argCols: Value[][],
+    ctx: EvalContext,
+    callMode: "statement" | "value"
+  ): Promise<Value[] | null> {
+    if (calleeTemplate === "print") {
+      if (argCols.length !== 1) throw new Error("print expects a single argument.");
+      for (const val of argCols[0]) output.push(render(val));
+      return callMode === "value" ? argCols[0] : null;
+    }
+
+    const { getArgString } = makeArgLookup(ctx.argColumns);
+    const groups = new Map<string, number[]>();
+    ctx.rows.forEach((row, index) => {
+      const path = pathFor(calleeTemplate, row.bindings, row.callId, getArgString);
+      let bucket = groups.get(path);
+      if (!bucket) {
+        bucket = [];
+        groups.set(path, bucket);
+      }
+      bucket.push(index);
+    });
+
+    const results: Value[] | null = callMode === "value" ? new Array(ctx.rows.length) : null;
+    for (const [path, indices] of groups) {
+      if (/\.lash$/i.test(path)) {
+        const slicedArgs = argCols.map((col) => indices.map((i) => col[i]));
+        const out = await runLashFile(path, slicedArgs, indices.length, ctx.callStack, callMode);
+        if (results && out) {
+          indices.forEach((rowIdx, i) => {
+            results[rowIdx] = out[i];
+          });
+        }
+      } else if (/\.lsc$/i.test(path)) {
+        if (argCols.length !== 1) {
+          throw new Error(`${path}: a Lexurgy .lsc file takes exactly one text input.`);
+        }
+        try {
+          const { words } = await host.apply(
+            await host.read(path),
+            indices.map((i) => text(argCols[0][i]))
+          );
+          if (words.length !== indices.length || words.some((word) => typeof word !== "string")) {
+            throw new Error(`Expected ${indices.length} text results from Lexurgy.`);
+          }
+          if (results) {
+            indices.forEach((rowIdx, i) => {
+              results[rowIdx] = words[i];
+            });
+          } else {
+            for (const word of words) output.push(word);
+          }
+        } catch (error) {
+          throw new Error(`${path}: ${error instanceof Error ? error.message : error}`);
+        }
+      } else {
+        throw new Error(`Unknown stage '${path}'. Use a Lexurgy .lsc or Lash .lash file.`);
       }
     }
     return results;
   }
 
-  async function construct(expr: Extract<Expression, { kind: "note" }>, bases?: Note[]): Promise<Note[]> {
-    const columns = rows.map(() => new Map<string, string>());
+  async function construct(
+    expr: Extract<Expression, { kind: "note" }>,
+    ctx: EvalContext,
+    bases?: Note[]
+  ): Promise<Note[]> {
+    const columns = ctx.rows.map(() => new Map<string, string>());
     for (const { field, value } of expr.assignments) {
-      const values = await evaluate(value, bases);
-      for (const [index, row] of rows.entries()) {
-        if (field.owner) await ownerNote(field.owner, row);
+      const values = await evaluate(value, ctx, bases);
+      for (const [index, row] of ctx.rows.entries()) {
+        if (field.owner) await ownerNote(field.owner, row, ctx);
         columns[index].set(field.key, text(values[index]));
       }
     }
-    return columns.map((fields, i) => (bases?.[i] ?? Note.read("constructor", "")).withFields(fields));
+    return columns.map((fields, i) =>
+      (bases?.[i] ?? Note.read("constructor", "")).withFields(fields)
+    );
   }
 
-  async function evaluate(expr: Expression, bases?: Note[]): Promise<Value[]> {
+  async function evaluate(
+    expr: Expression,
+    ctx: EvalContext,
+    bases?: Note[]
+  ): Promise<Value[]> {
+    const { getArg, getArgString } = makeArgLookup(ctx.argColumns);
     try {
       switch (expr.kind) {
-        case "text": return rows.map(() => expr.value);
+        case "text":
+          return ctx.rows.map(() => expr.value);
         case "ref": {
           if (/^\$\d+$/.test(expr.name)) {
-            const arg = args[Number(expr.name.slice(1)) - 1];
-            if (arg === undefined) throw new Error(`Missing script argument ${expr.name}.`);
-            return rows.map(() => arg);
+            return ctx.rows.map((row) => getArg(expr.name, row.callId));
+          }
+          const resolved = ctx.rows.map((row) =>
+            pathFor(expr.name, row.bindings, row.callId, getArgString)
+          );
+          if (resolved.some((p) => /\.lash$/i.test(p))) {
+            return (await invokeCallable(expr.name, [], ctx, "value"))!;
           }
           const result: Note[] = [];
-          for (const row of rows) result.push(await readNote(pathFor(expr.name, row)));
+          for (const path of resolved) result.push(await readNote(path));
           return result;
+        }
+        case "call": {
+          const argCols: Value[][] = [];
+          for (const arg of expr.args) argCols.push(await evaluate(arg, ctx, bases));
+          return (await invokeCallable(expr.callee, argCols, ctx, "value"))!;
         }
         case "property": {
           const { owner, key } = expr.field;
           const values: string[] = [];
-          for (const [index, row] of rows.entries()) {
-            const base = owner ? await ownerNote(owner, row) : bases?.[index];
+          for (const [index, row] of ctx.rows.entries()) {
+            const base = owner ? await ownerNote(owner, row, ctx) : bases?.[index];
             if (!base) throw new Error(`:${key} needs a base note.`);
             values.push(base.get(key));
           }
           return values;
         }
-        case "note": return await construct(expr);
+        case "note":
+          return await construct(expr, ctx);
         case "merge": {
-          const left = (await evaluate(expr.left, bases)).map(note);
-          const right = (await evaluate(expr.right, bases)).map(note);
+          const left = (await evaluate(expr.left, ctx, bases)).map(note);
+          const right = (await evaluate(expr.right, ctx, bases)).map(note);
           return left.map((item, i) => item.merge(right[i]));
         }
-        case "lexer": throw new Error("Pipe text into lexer(...).");
+        case "lexer":
+          throw new Error("Pipe text into lexer(...).");
         case "pipe": {
-          const input = await evaluate(expr.input, bases);
+          const input = await evaluate(expr.input, ctx, bases);
           const stage = expr.stage;
-          if (stage.kind === "note") return await construct(stage, input.map(note));
+          if (stage.kind === "note") return await construct(stage, ctx, input.map(note));
           if (stage.kind === "lexer") {
-            const lex = await dictionary(stage.keys, stage.values);
-            return input.map(value => lex(text(value)));
+            return await runLexer(stage.keys, stage.values, input, ctx);
           }
-          if (stage.kind !== "ref") throw new Error("Expected a constructor, lexer, print, or .lsc stage.");
+          if (stage.kind === "call") {
+            const extraArgs: Value[][] = [];
+            for (const arg of stage.args) extraArgs.push(await evaluate(arg, ctx, bases));
+            return (await invokeCallable(stage.callee, [input, ...extraArgs], ctx, "value"))!;
+          }
+          if (stage.kind !== "ref") {
+            throw new Error("Expected a constructor, lexer, print, .lsc, or .lash stage.");
+          }
           if (stage.name === "print") {
             for (const value of input) output.push(render(value));
             return input;
           }
-          return await soundChange(stage.name, input);
+          return (await invokeCallable(stage.name, [input], ctx, "value"))!;
         }
       }
     } catch (error) {
@@ -178,46 +480,162 @@ export async function evaluateLash(source: string, args: string[], host: LashHos
     }
   }
 
-  for (const { value, destination } of script) {
-    rows = expand(value, rows, host.files);
-    const results = await evaluate(value);
-    if (destination) {
-      try {
-        if (destination.kind === "file") {
-          if (/^\$\d+$/.test(destination.path)) {
-            throw new Error(`Cannot write to script argument ${destination.path}.`);
-          }
-          for (const [index, row] of rows.entries()) {
-            const path = pathFor(destination.path, row);
-            if (writes.has(path) || pendingProps.has(path)) throw new Error(`Multiple writes to ${path}.`);
-            writes.set(path, render(results[index]));
-          }
-        } else {
-          for (const [index, row] of rows.entries()) {
-            const path = ownerPath(destination.field.owner, row);
-            const key = destination.field.key;
-            if (writes.has(path)) throw new Error(`Multiple writes to ${path}.`);
-            let fields = pendingProps.get(path);
-            if (!fields) {
-              fields = new Map();
-              pendingProps.set(path, fields);
-            }
-            if (fields.has(key)) throw new Error(`Multiple writes to ${path}:${key}.`);
-            fields.set(key, text(results[index]));
-          }
+  async function evaluateStatement(expr: Expression, ctx: EvalContext): Promise<void> {
+    const { getArgString } = makeArgLookup(ctx.argColumns);
+    try {
+      if (expr.kind === "ref" && !/^\$\d+$/.test(expr.name)) {
+        const resolved = ctx.rows.map((row) =>
+          pathFor(expr.name, row.bindings, row.callId, getArgString)
+        );
+        if (resolved.some((p) => /\.lash$/i.test(p))) {
+          await invokeCallable(expr.name, [], ctx, "statement");
+          return;
         }
+      }
+      if (expr.kind === "call") {
+        const argCols: Value[][] = [];
+        for (const arg of expr.args) argCols.push(await evaluate(arg, ctx));
+        await invokeCallable(expr.callee, argCols, ctx, "statement");
+        return;
+      }
+      if (expr.kind === "pipe") {
+        const stage = expr.stage;
+        if (stage.kind === "call") {
+          const input = await evaluate(expr.input, ctx);
+          const extraArgs: Value[][] = [];
+          for (const arg of stage.args) extraArgs.push(await evaluate(arg, ctx));
+          await invokeCallable(stage.callee, [input, ...extraArgs], ctx, "statement");
+          return;
+        }
+        if (stage.kind === "ref" && stage.name !== "print") {
+          const input = await evaluate(expr.input, ctx);
+          await invokeCallable(stage.name, [input], ctx, "statement");
+          return;
+        }
+      }
+      const results = await evaluate(expr, ctx);
+      if (!(expr.kind === "pipe" && expr.stage.kind === "ref" && expr.stage.name === "print")) {
+        for (const result of results) output.push(render(result));
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Line ")) throw error;
+      throw new Error(`Line ${expr.line}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  async function runScript(
+    script: Pipeline[],
+    argColumns: Value[][],
+    invocationCount: number,
+    callStack: string[],
+    mode: ScriptMode
+  ): Promise<Value[] | null> {
+    const { getArgString } = makeArgLookup(argColumns);
+    let groups: BindingGroup[] = [];
+
+    for (let stmtIndex = 0; stmtIndex < script.length; stmtIndex++) {
+      const pipeline = script[stmtIndex];
+      const isLast = stmtIndex === script.length - 1;
+      const wantReturn = mode === "value" && isLast;
+
+      let execRows: Row[];
+      try {
+        const expanded = expandPipeline(
+          pipeline,
+          groups,
+          invocationCount,
+          virtualFiles,
+          getArgString
+        );
+        execRows = expanded.execRows;
+        groups = expanded.nextGroups;
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("Line ")) throw error;
-        throw new Error(`Line ${destination.line}: ${error instanceof Error ? error.message : error}`);
+        throw new Error(
+          `Line ${pipeline.value.line}: ${error instanceof Error ? error.message : error}`
+        );
       }
-    } else if (!(value.kind === "pipe" && value.stage.kind === "ref" && value.stage.name === "print")) {
-      for (const result of results) output.push(render(result));
+
+      const ctx: EvalContext = { rows: execRows, argColumns, callStack };
+      const { value, destination } = pipeline;
+
+      if (destination) {
+        if (wantReturn) {
+          throw new Error(`Line ${destination.line}: Script does not return a value.`);
+        }
+        const results = await evaluate(value, ctx);
+        try {
+          if (destination.kind === "file") {
+            if (/^\$\d+$/.test(destination.path)) {
+              throw new Error(`Cannot write to script argument ${destination.path}.`);
+            }
+            const pipelineWrites = new Map<string, string>();
+            for (const [index, row] of execRows.entries()) {
+              const path = pathFor(destination.path, row.bindings, row.callId, getArgString);
+              if (pipelineWrites.has(path)) throw new Error(`Multiple writes to ${path}.`);
+              pipelineWrites.set(path, render(results[index]));
+            }
+            for (const [path, content] of pipelineWrites) {
+              commitVirtualWrite(path, content);
+            }
+          } else {
+            if (/^\$\d+$/.test(destination.field.owner)) {
+              throw new Error(`Cannot write to script argument ${destination.field.owner}.`);
+            }
+            const pipelineProps = new Map<string, Map<string, string>>();
+            for (const [index, row] of execRows.entries()) {
+              const path = ownerPath(destination.field.owner, row, getArgString);
+              const key = destination.field.key;
+              let fields = pipelineProps.get(path);
+              if (!fields) {
+                fields = new Map();
+                pipelineProps.set(path, fields);
+              }
+              if (fields.has(key)) throw new Error(`Multiple writes to ${path}:${key}.`);
+              fields.set(key, text(results[index]));
+            }
+            for (const [path, fields] of pipelineProps) {
+              const base = virtualFileSet.has(path) ? await readNote(path) : Note.read(path, "");
+              commitVirtualWrite(path, base.withFields(fields).render());
+            }
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message.startsWith("Line ")) throw error;
+          throw new Error(
+            `Line ${destination.line}: ${error instanceof Error ? error.message : error}`
+          );
+        }
+      } else if (wantReturn) {
+        const results = await evaluate(value, ctx);
+        const returned: Value[] = new Array(invocationCount);
+        const counts = new Array<number>(invocationCount).fill(0);
+        for (const [index, row] of execRows.entries()) {
+          counts[row.callId]++;
+          if (counts[row.callId] > 1) {
+            throw new Error(
+              `Line ${value.line}: Expected a single return value per call, got more than one.`
+            );
+          }
+          returned[row.callId] = results[index];
+        }
+        for (let i = 0; i < invocationCount; i++) {
+          if (counts[i] !== 1) {
+            throw new Error(
+              `Line ${value.line}: Expected a single return value per call, got ${counts[i]}.`
+            );
+          }
+        }
+        return returned;
+      } else {
+        await evaluateStatement(value, ctx);
+      }
     }
-    rows = carryNamed(rows);
+
+    return null;
   }
-  for (const [path, fields] of pendingProps) {
-    const base = fileSet.has(path) ? await readNote(path) : Note.read(path, "");
-    writes.set(path, base.withFields(fields).render());
-  }
+
+  const rootArgColumns: Value[][] = args.map((arg) => [arg]);
+  const initialCallStack = options?.scriptPath ? [options.scriptPath] : [];
+  await runScript(rootScript, rootArgColumns, 1, initialCallStack, "root");
   return { writes, output };
 }

@@ -31,11 +31,17 @@ function validatePath(path: string, configDir: string) {
 }
 
 /** Plan against a snapshot. Nothing in a script can commit its own writes. */
-export async function previewLash(app: App, source: string, args: string[], apply: LashHost["apply"]): Promise<LashPreview> {
+export async function previewLash(
+  app: App,
+  source: string,
+  args: string[],
+  apply: LashHost["apply"],
+  scriptPath?: string
+): Promise<LashPreview> {
   const { vault } = app;
   const disk = await getVaultDisk(vault);
   if (vault.adapter instanceof FileSystemAdapter && !disk) throw new Error("Cannot verify vault file paths.");
-  const files = await listVaultFiles(vault, f => /^(md|lsc)$/i.test(f.extension));
+  const files = await listVaultFiles(vault, f => /^(md|lsc|lash)$/i.test(f.extension));
   const index = new Map(files.map(file => [file.path, file]));
   const reads = new Map<string, string>();
   async function readCurrent(path: string, file: TFile) {
@@ -46,16 +52,22 @@ export async function previewLash(app: App, source: string, args: string[], appl
     if (file.path !== path || vault.getAbstractFileByPath(path) !== file) throw new Error(`File moved: ${path}`);
     return vault.read(file);
   }
-  const plan = await evaluateLash(source, args, {
-    files: [...index.keys()], apply,
-    async read(path) {
-      validatePath(path, vault.configDir);
-      const file = index.get(path);
-      if (!file) throw new Error(`No accessible vault file at '${path}'.`);
-      if (!reads.has(path)) reads.set(path, await readCurrent(path, file));
-      return reads.get(path)!;
+  const plan = await evaluateLash(
+    source,
+    args,
+    {
+      files: [...index.keys()],
+      apply,
+      async read(path) {
+        validatePath(path, vault.configDir);
+        const file = index.get(path);
+        if (!file) throw new Error(`No accessible vault file at '${path}'.`);
+        if (!reads.has(path)) reads.set(path, await readCurrent(path, file));
+        return reads.get(path)!;
+      },
     },
-  });
+    { scriptPath }
+  );
 
   const writes: LashPreview["writes"] = [];
   const key = (path: string) => path.normalize("NFC").toLowerCase();

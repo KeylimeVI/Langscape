@@ -3,6 +3,7 @@ export type Field = { owner: string; key: string };
 export type Expression = { line: number } & (
   | { kind: "text"; value: string }
   | { kind: "ref"; name: string }
+  | { kind: "call"; callee: string; args: Expression[] }
   | { kind: "property"; field: Field }
   | { kind: "note"; assignments: Assignment[] }
   | { kind: "lexer"; keys: Field; values: Field }
@@ -87,11 +88,29 @@ export function parseLash(source: string): Pipeline[] {
     if (text === ":" || tokens[cursor + 1]?.text === ":") return { kind: "property", field: field(), line };
     const ref = name();
     if (ref === "lexer" && accept("(")) {
+      skipLines();
       const keys = field();
+      skipLines();
       expect(",");
+      skipLines();
       const values = field();
+      skipLines();
       expect(")");
       return { kind: "lexer", keys, values, line };
+    }
+    if (accept("(")) {
+      const args: Expression[] = [];
+      skipLines();
+      if (!accept(")")) {
+        for (;;) {
+          args.push(expression());
+          skipLines();
+          if (accept(")")) break;
+          expect(",");
+          skipLines();
+        }
+      }
+      return { kind: "call", callee: ref, args, line };
     }
     return { kind: "ref", name: ref, line };
   }
