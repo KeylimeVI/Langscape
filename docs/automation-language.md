@@ -8,34 +8,44 @@ The language is a shell for composing Langscape tools. Read an input, pass a val
 
 | Form | Meaning |
 | --- | --- |
-| `input > stage` | Pass the value on the left into the stage on the right. |
-| `value >> path` | Write the value to a file. This is not Bash-style append. |
-| `.property << expression` | Set a property on the Markdown value being built inside a constructor. This does not write to disk. |
+| `input > stage` or `stage < input` | Pass the input into the stage. The arrow points to the stage. |
+| `value >> destination` or `destination << value` | Write the value to the destination. The arrow points to the destination. Neither form means append. |
 | `left + right` | Build a new Markdown value by merging two Markdown values. Keep what is unique to either side; the right side wins a conflict. Neither operand is modified. |
 
-A `.lisc` file in stage position is callable directly: `word > modern.lisc` sends the word through that sound-change program. No separate `lisc` command is needed. `modern.lisc` is a transformation after `>`, not a destination; writes use `>>`.
+The direction is a matter of presentation: `word > modern.lisc` and `modern.lisc < word` run the same sound-change program. A `.lisc` file is callable directly in stage position; no separate `lisc` command is needed. Likewise, `result >> Words/love.md` and `Words/love.md << result` write the same value to the same path.
+
+## Property access
+
+Use `object:property` when naming the object explicitly: `word:modern` selects the `modern` property of `word`. Use `:property` when the context supplies the object, as inside a Markdown constructor.
 
 ## Markdown constructors
 
-A `{ ... }` block constructs a Markdown value. It optionally takes an existing note as its base. With a base, `.proto` in an expression reads that note's `proto` property, and the `.property << ...` lines supply properties for the result. The constructed note keeps the base's body and any properties the block does not replace. Without a base, the block starts a new note.
+A `{ ... }` block constructs a Markdown value. It optionally takes an existing note as its base. With a base, `:proto` in an input expression reads that note's `proto` property. In destination position, `:modern << expression` writes to the `modern` property of the note being constructed; `expression >> :modern` means the same thing. A property write changes the result in memory, not a file on disk. The constructed note keeps the base's body and any properties the block does not replace. Without a base, the block starts a new note.
 
 ### Transform one note
 
 ```text
 Protowords/love.md > {
-    .modern << (.proto > modern.lisc)
-    .old << .proto
+    :modern << (:proto > modern.lisc)
+    :old << :proto
 } >> Words/love.md
 ```
 
-For the resulting note, `modern` is the sound-changed form of `proto`, and `old` is the original `proto` value. The source note is unchanged.
+For the resulting note, `modern` is the sound-changed form of `proto`, and `old` is the original `proto` value. The source note is unchanged. The same workflow can be written with the arrows pointing left:
+
+```text
+Words/love.md << ({
+    :modern << (modern.lisc < :proto)
+    :old << :proto
+} < Protowords/love.md)
+```
 
 ### Construct a note from scratch
 
 ```text
 {
-    .gloss << "love"
-    .old << $1
+    :gloss << "love"
+    :old << $1
 } >> Words/love.md
 ```
 
@@ -57,8 +67,8 @@ If the base supplies `gloss` and `register`, and the override supplies `register
 
 ```text
 Protowords/*.md > {
-    .modern << (.proto > modern.lisc)
-    .old << .proto
+    :modern << (:proto > modern.lisc)
+    :old << :proto
 } >> Words/*.md
 ```
 
@@ -68,8 +78,8 @@ For `Protowords/love.md`, `*` is `love`, so the destination is `Words/love.md`. 
 
 ```text
 Words/*.md > {
-    .modern << (.proto > modern.lisc)
-    .old << .proto
+    :modern << (:proto > modern.lisc)
+    :old << :proto
 } >> Words/*.md
 ```
 
@@ -83,10 +93,10 @@ Because the destination uses the same folder and the same wildcard binding, each
 
 ```text
 let sentence = $1
-$sentence > lexer(Protowords.gloss, Protowords.word) > modern.lisc >> Sentences/sentence.md
+$sentence > lexer(Protowords:gloss, Protowords:word) > modern.lisc >> Sentences/sentence.md
 ```
 
-Here `Protowords.gloss` and `Protowords.word` designate two fields of the same lexicon: `gloss` supplies the keys and `word` the values. The constructed lexer replaces the glosses in the argument with proto forms, then `modern.lisc` applies sound changes. The writer saves the result. The notation for projecting lexicon fields and saving text to Markdown is still provisional.
+Here `Protowords:gloss` and `Protowords:word` designate two fields of the same lexicon: `gloss` supplies the keys and `word` the values. The constructed lexer replaces the glosses in the argument with proto forms, then `modern.lisc` applies sound changes. The writer saves the result. The notation for projecting lexicon fields and saving text to Markdown is still provisional.
 
 ## Open decisions
 
@@ -94,4 +104,4 @@ Here `Protowords.gloss` and `Protowords.word` designate two fields of the same l
 - **Wildcard scope:** How do multiple independent wildcards, recursion, and zero matches work? Can a binding be used anywhere an ordinary value can?
 - **Writes:** Outside intentional source-to-source updates, what happens when the destination already exists? Should a failed iteration prevent all writes or only its own? How is a string written into a Markdown file?
 - **Lexing:** What defines a match: whole tokens, substrings, or multiword keys? How are overlapping keys, duplicate keys, unmatched text, and separators handled?
-- **Grammar:** Finalize path quoting, variable references, operator precedence, and whether `print` is a terminal command or a pass-through preview.
+- **Grammar:** Finalize path quoting, variable references, operator precedence and grouping for mixed-direction expressions, and whether `print` is a terminal command or a pass-through preview.
