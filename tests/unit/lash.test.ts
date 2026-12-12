@@ -129,4 +129,139 @@ describe("Lash", () => {
     expect(api.create).not.toHaveBeenCalled();
     expect(api.process).not.toHaveBeenCalled();
   });
+
+  it("supports X ><< F on files, properties, action chains, and inside constructors", async () => {
+    const secondRules = "Shift2:\ne => i\n";
+    const applyTwo = async (src: string, words: string[]) => ({
+      words: src === secondRules ? words.map(w => w.replaceAll("e", "i")) : words.map(w => w.replaceAll("a", "e")),
+    });
+
+    // File in-place with constructor + nested property ><<
+    const v1 = vault({ ...lexicon, "late.lsc": secondRules });
+    const p1 = await previewLash(
+      v1.app,
+      `Proto/*.md ><< {\n  :proto ><< modern.lsc > late.lsc\n  :old << :proto\n}`,
+      [],
+      applyTwo
+    );
+    await p1.commit();
+    expect(fields(v1.values.get("Proto/a.md")!)).toEqual({
+      proto: "imi",
+      gloss: "love",
+      old: "ama",
+      keep: [1, 2],
+    });
+    expect(fields(v1.values.get("Proto/b.md")!)).toMatchObject({ proto: "biti", old: "bata", gloss: "water" });
+    expect(v1.values.get("Proto/a.md")).toMatch(/# Love\n$/);
+
+    // Direct property ><< with chained stages (equivalent to X > F >> X)
+    const v2 = vault({ ...lexicon, "late.lsc": secondRules });
+    const v2Eq = vault({ ...lexicon, "late.lsc": secondRules });
+    const p2 = await previewLash(v2.app, "Proto/*.md:proto ><< modern.lsc > late.lsc", [], applyTwo);
+    const p2Eq = await previewLash(v2Eq.app, "Proto/*.md:proto > modern.lsc > late.lsc >> Proto/*.md:proto", [], applyTwo);
+    expect(p2.writes).toEqual(p2Eq.writes);
+    await p2.commit();
+    expect(fields(v2.values.get("Proto/a.md")!)).toEqual({
+      proto: "imi",
+      gloss: "love",
+      old: "archaic",
+      keep: [1, 2],
+    });
+    expect(fields(v2.values.get("Proto/b.md")!)).toEqual({ proto: "biti", gloss: "water" });
+
+    // Parenthesized action chain & implicit .md owner (word:proto) & named variable across statements
+    const v3 = vault({
+      ...lexicon,
+      "late.lsc": secondRules,
+      "word.md": "---\nproto: ama\n---\nbody\n",
+    });
+    const p3 = await previewLash(
+      v3.app,
+      `word:proto ><< (modern.lsc > late.lsc)\nProto/$f.md:proto ><< modern.lsc\n$f:gloss ><< modern.lsc`,
+      [],
+      applyTwo
+    );
+    await p3.commit();
+    expect(fields(v3.values.get("word.md")!)).toEqual({ proto: "imi" });
+    expect(fields(v3.values.get("Proto/a.md")!)).toMatchObject({ proto: "eme", gloss: "love" });
+    expect(fields(v3.values.get("Proto/b.md")!)).toMatchObject({ proto: "bete", gloss: "weter" });
+  });
+
+  it("updates multiple distinct properties of the same file in sequence and rejects duplicate property writes", async () => {
+    const v = vault({
+      "word.md": "---\nproto: ama\nold: bata\ngloss: love\n---\n# Body\n",
+      "modern.lsc": rules,
+      "late.lsc": "Shift2:\ne => i\n",
+    });
+    const applyTwo = async (src: string, words: string[]) => ({
+      words: src.includes("e => i") ? words.map(w => w.replaceAll("e", "i")) : words.map(w => w.replaceAll("a", "e")),
+    });
+    const plan = await previewLash(
+      v.app,
+      "word:proto ><< (modern.lsc > late.lsc)\nword:old ><< modern.lsc",
+      [],
+      applyTwo
+    );
+    await plan.commit();
+    expect(fields(v.values.get("word.md")!)).toEqual({ proto: "imi", old: "bete", gloss: "love" });
+    expect(v.values.get("word.md")).toMatch(/# Body\n$/);
+
+    await expect(
+      previewLash(v.app, "word:proto ><< modern.lsc\nword:proto ><< late.lsc", [], applyTwo)
+    ).rejects.toThrow(/Multiple writes/);
+    await expect(
+      previewLash(v.app, "word:proto ><< modern.lsc\nword.md ><< { :gloss << \"x\" }", [], applyTwo)
+    ).rejects.toThrow(/Multiple writes/);
+  });
+
+  it("rejects invalid ><< targets", async () => {
+    const { app } = vault(lexicon);
+    await expect(previewLash(app, '"ama" ><< modern.lsc', [], apply)).rejects.toThrow(/Expected a file or property/);
+    await expect(previewLash(app, '$1 ><< modern.lsc', ["ama"], apply)).rejects.toThrow(/Cannot write to script argument/);
+    await expect(previewLash(app, ':proto ><< modern.lsc', [], apply)).rejects.toThrow(/Expected a file before ':'/);
+    await expect(previewLash(app, 'Proto/a.md ><< modern.lsc', [], apply)).rejects.toThrow(/Expected text/);
+  });
+
+  it("safely undoes created files, overwritten files, and empty created folders, and refuses stale undo", async () => {
+    const { app, values } = vault({
+      ...lexicon,
+      "Words/a.md": "original a\n",
+    });
+    const plan = await previewLash(app, program, [], apply);
+    expect(plan.canUndo).toBe(false);
+    await expect(plan.undo()).rejects.toThrow(/Nothing to undo/);
+
+    await plan.commit();
+    expect(plan.canUndo).toBe(true);
+    expect(values.has("Words/b.md")).toBe(true);
+    expect(fields(values.get("Words/a.md")!).modern).toBe("eme");
+
+    // Undo restores overwritten file and removes newly created file
+    const undone = await plan.undo();
+    expect(undone).toHaveLength(2);
+    expect(plan.canUndo).toBe(false);
+    expect(values.get("Words/a.md")).toBe("original a\n");
+    expect(values.has("Words/b.md")).toBe(false);
+    await expect(plan.undo()).rejects.toThrow(/already undone/);
+
+    // Newly created folder is cleaned up when empty on undo
+    const v2 = vault(lexicon);
+    const plan2 = await previewLash(v2.app, program, [], apply);
+    await plan2.commit();
+    expect(v2.app.vault.getAbstractFileByPath("Words")).not.toBeNull();
+    await plan2.undo();
+    expect(v2.values.has("Words/a.md")).toBe(false);
+    expect(v2.values.has("Words/b.md")).toBe(false);
+    expect(v2.app.vault.getAbstractFileByPath("Words")).toBeNull();
+
+    // Refuses to undo if any written file was modified after apply
+    const v3 = vault({ ...lexicon, "Words/a.md": "original a\n" });
+    const plan3 = await previewLash(v3.app, program, [], apply);
+    await plan3.commit();
+    v3.values.set("Words/b.md", "user edited after apply");
+    await expect(plan3.undo()).rejects.toThrow(/changed since applying/);
+    expect(v3.values.get("Words/b.md")).toBe("user edited after apply");
+    expect(fields(v3.values.get("Words/a.md")!).modern).toBe("eme");
+    expect(plan3.canUndo).toBe(true);
+  });
 });

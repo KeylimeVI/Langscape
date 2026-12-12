@@ -4,10 +4,19 @@ import { checkOutputFolder, writableNoteAt } from "../recipes/runner";
 import { ensureVaultFolder, getVaultDisk, listVaultFiles } from "../utils/vault";
 import { evaluateLash, type LashHost } from "./engine";
 
+export interface LashWrite {
+  path: string;
+  before: string | null;
+  after: string;
+}
+
 export interface LashPreview {
-  writes: { path: string; before: string | null; after: string }[];
+  writes: LashWrite[];
   output: string[];
+  readonly canUndo: boolean;
+  readonly appliedWrites: readonly LashWrite[];
   commit(): Promise<void>;
+  undo(): Promise<LashWrite[]>;
 }
 
 function parent(path: string): string {
@@ -74,8 +83,33 @@ export async function previewLash(app: App, source: string, args: string[], appl
   }
 
   let started = false;
+  let undone = false;
+  const applied: LashWrite[] = [];
+  const createdFolders: string[] = [];
+  const recordedFolders = new Set<string>();
+
+  async function recordMissingFolders(folder: string): Promise<void> {
+    if (!folder || folder === "." || folder === "/") return;
+    const normalized = normalizePath(folder);
+    let current = "";
+    for (const part of normalized.split("/")) {
+      current = current ? `${current}/${part}` : part;
+      if (recordedFolders.has(current)) continue;
+      if (!vault.getAbstractFileByPath(current) && !(await vault.adapter.exists(current))) {
+        recordedFolders.add(current);
+        createdFolders.push(current);
+      }
+    }
+  }
+
   return {
     output: plan.output, writes,
+    get canUndo() {
+      return applied.length > 0 && !undone;
+    },
+    get appliedWrites() {
+      return applied;
+    },
     async commit() {
       if (started) throw new Error("Preview already applied. Preview again.");
       started = true;
@@ -88,22 +122,73 @@ export async function previewLash(app: App, source: string, args: string[], appl
         const file = await destination(path);
         if ((file ? await vault.read(file) : null) !== before) changed(path);
       }
-      let written = 0;
       try {
-        for (const { path, before, after } of writes) {
+        for (const write of writes) {
+          const { path, before, after } = write;
           const file = await destination(path);
           if (file) {
             await vault.process(file, current => current === before && file.path === path ? after : changed(path));
           } else {
             if (before !== null) changed(path);
+            await recordMissingFolders(parent(path));
             await ensureVaultFolder(app, parent(path));
             if (await destination(path)) changed(path);
             await vault.create(path, after);
           }
-          written++;
+          applied.push(write);
         }
       } catch (error) {
-        throw new Error(`${written} of ${writes.length} files written. ${error instanceof Error ? error.message : error}`);
+        throw new Error(`${applied.length} of ${writes.length} files written. ${error instanceof Error ? error.message : error}`);
+      }
+    },
+    async undo() {
+      if (!applied.length) throw new Error("Nothing to undo.");
+      if (undone) throw new Error("Changes already undone.");
+      const toUndo = [...applied].reverse();
+      function changedSinceApply(path: string): never {
+        throw new Error(`${path} changed since applying. Cannot undo safely.`);
+      }
+      // Preflight every applied file before reverting anything.
+      for (const { path, after } of toUndo) {
+        const file = await destination(path);
+        if (!file || await vault.read(file) !== after) changedSinceApply(path);
+      }
+      undone = true;
+      let reverted = 0;
+      try {
+        for (const { path, before, after } of toUndo) {
+          const file = await destination(path);
+          if (!file) changedSinceApply(path);
+          if (before !== null) {
+            await vault.process(file, current => current === after && file.path === path ? before : changedSinceApply(path));
+          } else {
+            if (await vault.read(file) !== after || file.path !== path) changedSinceApply(path);
+            if (typeof app.fileManager?.trashFile === "function") {
+              await app.fileManager.trashFile(file);
+            } else {
+              await vault.delete(file);
+            }
+          }
+          reverted++;
+        }
+        // Clean up newly created folders that are now empty, deepest first.
+        for (const folderPath of [...createdFolders].reverse()) {
+          try {
+            if (disk) {
+              const stats = await disk.stat(folderPath);
+              if (!stats?.isDirectory()) continue;
+            }
+            const folder = vault.getAbstractFileByPath(folderPath);
+            if (folder && "children" in folder && (folder as { children: unknown[] }).children.length === 0) {
+              await vault.delete(folder);
+            }
+          } catch {
+            // Leaving an empty folder behind is harmless if cleanup fails.
+          }
+        }
+        return toUndo;
+      } catch (error) {
+        throw new Error(`${reverted} of ${toUndo.length} files undone. ${error instanceof Error ? error.message : error}`);
       }
     },
   };

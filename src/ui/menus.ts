@@ -129,6 +129,7 @@ export interface NoteMenuActions {
   fonts: readonly FontRecord[];
   inTableCell?: boolean;
   onInsertSyntaxTree: () => void;
+  onAddProperty?: () => void;
   onInsertFont: (font: FontRecord) => void;
 }
 
@@ -146,7 +147,7 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       : [NOTE_INSERT_SECTION];
   insertSectionsAfter(menu, NOTE_INSERT_PREFIX, sectionsToRegister);
 
-  if (inTableCell && actions.fonts.length > 0) {
+  if (inTableCell && (actions.fonts.length > 0 || Boolean(actions.onAddProperty))) {
     enableInsertSubmenuForTableCell(menu);
   }
 
@@ -158,6 +159,17 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       .onClick(() => actions.onInsertSyntaxTree());
     if (inTableCell) item.setDisabled(true);
   });
+
+  if (actions.onAddProperty) {
+    const onAddProperty = actions.onAddProperty;
+    menu.addItem((item) => {
+      item
+        .setTitle(t("menus.addProperty"))
+        .setIcon("lucide-list-plus")
+        .setSection(NOTE_INSERT_SECTION)
+        .onClick(() => onAddProperty());
+    });
+  }
 
   for (const font of actions.fonts) {
     menu.addItem((item) => {

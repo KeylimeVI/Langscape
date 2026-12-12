@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { Menu, type Editor } from "obsidian";
+import { TFile } from "../mocks/obsidian";
 import LangscapePlugin from "../../src/main";
 import type { FontRecord } from "../../src/fonts/css";
+import { AddPropertyModal } from "../../src/ui/property-modal";
 import {
   LANGSCAPE_MENU_TITLE,
   NOTE_INSERT_FONTS_SECTION,
@@ -54,11 +57,13 @@ describe("Langscape context submenus", () => {
       "danger",
     ];
     const onInsertSyntaxTree = vi.fn();
+    const onAddProperty = vi.fn();
     const onInsertFont = vi.fn();
 
     addLangscapeNoteMenu(menu, {
       fonts: [gothicFont, plainFont, matchingNicknameFont],
       onInsertSyntaxTree,
+      onAddProperty,
       onInsertFont,
     });
 
@@ -76,6 +81,7 @@ describe("Langscape context submenus", () => {
     const items = (menu as any).items;
     expect(items.map((entry: any) => ({ title: entry.title, section: entry.section }))).toEqual([
       { title: "Syntax tree", section: NOTE_INSERT_SECTION },
+      { title: "Add property", section: NOTE_INSERT_SECTION },
       { title: "Noto Sans Gothic (gothic)", section: NOTE_INSERT_FONTS_SECTION },
       { title: "Tengwar Annatar", section: NOTE_INSERT_FONTS_SECTION },
       { title: "Runes", section: NOTE_INSERT_FONTS_SECTION },
@@ -85,9 +91,12 @@ describe("Langscape context submenus", () => {
     expect(onInsertSyntaxTree).toHaveBeenCalledTimes(1);
 
     items[1].handler();
-    expect(onInsertFont).toHaveBeenCalledWith(gothicFont);
+    expect(onAddProperty).toHaveBeenCalledTimes(1);
 
     items[2].handler();
+    expect(onInsertFont).toHaveBeenCalledWith(gothicFont);
+
+    items[3].handler();
     expect(onInsertFont).toHaveBeenCalledWith(plainFont);
   });
 
@@ -300,5 +309,60 @@ describe("Langscape context submenus", () => {
       ch: 5 + "{Tengwar-Annatar: 𐌰𐍆𐌰}".length,
     });
     expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Add property enabled inside a table cell while disabling block inserts", () => {
+    const menu = new Menu();
+    (menu as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    (menu as any).submenuConfigs = {
+      [NOTE_INSERT_PREFIX]: { title: "Insert", disabled: true, icon: "lucide-list-plus" },
+    };
+    const onAddProperty = vi.fn();
+    addLangscapeNoteMenu(menu, {
+      fonts: [],
+      inTableCell: true,
+      onInsertSyntaxTree: vi.fn(),
+      onAddProperty,
+      onInsertFont: vi.fn(),
+    });
+
+    expect((menu as any).submenuConfigs[NOTE_INSERT_PREFIX].disabled).toBe(false);
+    const items = (menu as any).items;
+    expect(items.map((entry: any) => ({ title: entry.title, disabled: Boolean(entry.disabled) }))).toEqual([
+      { title: "Syntax tree", disabled: true },
+      { title: "Add property", disabled: false },
+    ]);
+    items[1].handler();
+    expect(onAddProperty).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes Obsidian's native Add file property command or metadataEditor before modal fallback", async () => {
+    const file = new TFile("Notes/word.md");
+    const executeCommandById = vi.fn().mockReturnValue(true);
+    const addProperty = vi.fn();
+    const view = { file, metadataEditor: { addProperty } };
+    const plugin1 = new LangscapePlugin(
+      { workspace: { getActiveViewOfType: () => view }, commands: { executeCommandById } } as any,
+      { id: "langscape" } as any
+    );
+    plugin1.addNoteProperty();
+    expect(executeCommandById).toHaveBeenCalledWith("markdown:add-metadata-property");
+    expect(addProperty).not.toHaveBeenCalled();
+
+    executeCommandById.mockReturnValue(false);
+    plugin1.addNoteProperty();
+    expect(addProperty).toHaveBeenCalledTimes(1);
+
+    // Fallback modal opens and writes through fileManager.processFrontMatter
+    const frontmatter: Record<string, unknown> = {};
+    const processFrontMatter = vi.fn(async (_f: TFile, fn: (fm: Record<string, unknown>) => void) => {
+      fn(frontmatter);
+    });
+    const modal = new AddPropertyModal({ fileManager: { processFrontMatter } } as any, file as any);
+    modal.open();
+    (modal as any).nameInput.value = "proto";
+    (modal as any).valueInput.value = "ama";
+    expect(await modal.save()).toBe(true);
+    expect(frontmatter).toEqual({ proto: "ama" });
   });
 });

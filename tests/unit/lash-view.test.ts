@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 import { Menu, type WorkspaceLeaf } from "obsidian";
 import { TFile, TFolder } from "../mocks/obsidian";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerDesktopFeatures } from "../../src/desktop";
 import { LASH_VIEW_TYPE, LashView, NEW_LASH_TEMPLATE } from "../../src/lash/view";
-import { previewLash, type LashPreview } from "../../src/lash/vault";
+import { previewLash, type LashPreview, type LashWrite } from "../../src/lash/vault";
 import type { LexurgyService } from "../../src/lexurgy/service";
 import type LangscapePlugin from "../../src/main";
 
 vi.mock("../../src/lash/vault", () => ({ previewLash: vi.fn() }));
 const run = vi.mocked(previewLash);
+const openViews: LashView[] = [];
+
+if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} } as unknown as DOMRectList);
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+}
 
 beforeEach(() => { run.mockReset(); });
+afterEach(async () => {
+  for (const view of openViews.splice(0)) await view.onClose();
+});
 
 async function open() {
   const events = new Map<string, (file: TFile) => void | Promise<void>>();
@@ -30,41 +39,69 @@ async function open() {
   Object.assign(view, { app, file });
   view.setViewData(NEW_LASH_TEMPLATE, true);
   await view.onOpen();
+  openViews.push(view);
   const get = <T extends HTMLElement>(part: string) => view.contentEl.querySelector<T>(`.langscape-lash-${part}`)!;
   return {
     app, view, file, vault, lexurgy,
     emit: (event: string, file: TFile) => events.get(event)?.(file),
-    source: get<HTMLTextAreaElement>("source"),
+    editor: get("editor"),
+    errorBar: view.contentEl.querySelector<HTMLElement>(".langscape-error-bar")!,
+    syntaxBadge: view.contentEl.querySelector<HTMLElement>(".langscape-validation-status")!,
     args: get<HTMLTextAreaElement>("args"),
     preview: get<HTMLButtonElement>("preview"),
     apply: get<HTMLButtonElement>("apply"),
+    undo: get<HTMLButtonElement>("undo"),
     status: get("status"),
     details: get("details"),
   };
 }
 
-function edit(field: HTMLTextAreaElement, text: string): void {
+function editEditor(view: LashView, text: string): void {
+  const internal = view as unknown as { editor: { view: { state: { doc: { length: number } }; dispatch: (spec: unknown) => void } } };
+  internal.editor.view.dispatch({
+    changes: { from: 0, to: internal.editor.view.state.doc.length, insert: text },
+  });
+}
+
+function editField(field: HTMLTextAreaElement, text: string): void {
   field.value = text;
   field.dispatchEvent(new Event("input"));
 }
 
-function makePlan() {
+function makePlan(): LashPreview & { commit: ReturnType<typeof vi.fn>; undo: ReturnType<typeof vi.fn>; _setCanUndo(value: boolean): void } {
+  const writes: LashWrite[] = [
+    { path: "New/file.md", before: null, after: "Created text" },
+    { path: "Existing.md", before: "Old text", after: "Replacement text" },
+  ];
+  let canUndo = false;
+  const commit = vi.fn().mockImplementation(async () => {
+    canUndo = true;
+  });
+  const undo = vi.fn().mockImplementation(async () => {
+    canUndo = false;
+    return [...writes].reverse();
+  });
   return {
-    writes: [
-      { path: "New/file.md", before: null, after: "Created text" },
-      { path: "Existing.md", before: "Old text", after: "Replacement text" },
-    ],
+    writes,
     output: ["first output", "<b>text, not HTML</b>"],
-    commit: vi.fn().mockResolvedValue(undefined),
-  } satisfies LashPreview;
+    get canUndo() { return canUndo; },
+    get appliedWrites() { return canUndo ? writes : []; },
+    commit,
+    undo,
+    _setCanUndo(value: boolean) { canUndo = value; },
+  };
 }
 
-describe("Lash editor", () => {
-  it("previews all writes and output without committing, then applies once when asked", async () => {
+describe("Lash code editor and workbench", () => {
+  it("renders a CodeMirror code editor with workbench controls and previews, applies, and undoes cleanly", async () => {
     const ui = await open();
+    expect(ui.editor.querySelector(".cm-editor")).not.toBeNull();
+    expect(ui.syntaxBadge.textContent).toBe("Valid");
     expect(run).not.toHaveBeenCalled();
     expect(ui.apply.disabled).toBe(true);
-    edit(ui.args, "first\n\n third \n");
+    expect(ui.undo.disabled).toBe(true);
+
+    editField(ui.args, "first\n\n third \n");
     const plan = makePlan();
     run.mockImplementationOnce(async (_app, _source, _args, apply) => {
       expect(await apply("rule", ["old"])).toEqual({ words: ["new"] });
@@ -89,15 +126,26 @@ describe("Lash editor", () => {
     await vi.waitFor(() => expect(ui.status.textContent).toBe("Changes applied."));
     expect(plan.commit).toHaveBeenCalledTimes(1);
     expect(ui.apply.disabled).toBe(true);
+    expect(ui.undo.disabled).toBe(false);
     expect(ui.details.textContent).toContain("Applied changes");
+
+    // Undo reverts the applied run and shows Restored/Removed summary
+    ui.undo.click();
+    await vi.waitFor(() => expect(ui.status.textContent).toBe("Changes undone."));
+    expect(plan.undo).toHaveBeenCalledTimes(1);
+    expect(ui.undo.disabled).toBe(true);
+    expect(ui.details.textContent).toContain("Undone changes");
+    expect([...ui.details.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual([
+      "Restored Existing.md", "Removed New/file.md",
+    ]);
   });
 
   it("discards plans on source, argument, or vault changes, including changes during preview", async () => {
     const ui = await open();
     const plan = makePlan();
     for (const change of [
-      () => edit(ui.source, '"new script" > print'),
-      () => edit(ui.args, "new argument"),
+      () => editEditor(ui.view, '"new script" > print'),
+      () => editField(ui.args, "new argument"),
       () => ui.emit("create", new TFile("New input.md")),
       () => ui.emit("rename", new TFile("Renamed.md")),
       () => ui.emit("delete", new TFile("Deleted.md")),
@@ -117,7 +165,7 @@ describe("Lash editor", () => {
     let resolve!: (value: LashPreview) => void;
     run.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     ui.preview.click();
-    edit(ui.args, "changed during run");
+    editField(ui.args, "changed during run");
     resolve(plan);
     await vi.waitFor(() => expect(ui.preview.disabled).toBe(false));
     expect(ui.apply.disabled).toBe(true);
@@ -143,27 +191,54 @@ describe("Lash editor", () => {
     expect(ui.vault.offref).toHaveBeenCalledTimes(4);
   });
 
-  it("reports preview and commit failures and keeps a read-only preview non-applicable", async () => {
+  it("reports preview, apply, and undo failures and allows undoing a partial apply", async () => {
     const ui = await open();
     run.mockRejectedValueOnce(new Error("unexpected token"));
     ui.preview.click();
     await vi.waitFor(() => expect(ui.status.textContent).toBe("Preview failed: unexpected token"));
     expect(ui.apply.disabled).toBe(true);
 
-    run.mockResolvedValueOnce({ writes: [], output: ["Lash is ready."], commit: vi.fn() });
+    run.mockResolvedValueOnce({
+      writes: [],
+      output: ["Lash is ready."],
+      canUndo: false,
+      appliedWrites: [],
+      commit: vi.fn(),
+      undo: vi.fn(),
+    });
     ui.preview.click();
     await vi.waitFor(() => expect(ui.details.textContent).toContain("Lash is ready."));
     expect(ui.apply.disabled).toBe(true);
 
-    const plan = makePlan();
-    plan.commit.mockRejectedValueOnce(new Error("destination changed"));
-    run.mockResolvedValueOnce(plan);
+    const partial = makePlan();
+    partial.commit.mockImplementationOnce(async () => {
+      partial._setCanUndo(true);
+      throw new Error("1 of 2 files written. destination changed");
+    });
+    run.mockResolvedValueOnce(partial);
     ui.preview.click();
     await vi.waitFor(() => expect(ui.apply.disabled).toBe(false));
     ui.apply.click();
     await vi.waitFor(() => expect(ui.status.textContent).toContain("destination changed"));
     expect(ui.apply.disabled).toBe(true);
     expect(ui.details.hidden).toBe(true);
+    // Partial apply leaves Undo enabled so the user can revert what was written
+    expect(ui.undo.disabled).toBe(false);
+
+    partial.undo.mockRejectedValueOnce(new Error("file edited externally"));
+    ui.undo.click();
+    await vi.waitFor(() => expect(ui.status.textContent).toContain("file edited externally"));
+    // Since preflight failed without undoing, Undo stays available once user resolves it
+    expect(ui.undo.disabled).toBe(false);
+  });
+
+  it("displays syntax errors in the error bar and badge when the script is invalid", async () => {
+    const ui = await open();
+    ui.view.setViewData('Proto/a.md > { :bad << }', false);
+    expect(ui.syntaxBadge.classList.contains("is-error")).toBe(true);
+    expect(ui.syntaxBadge.textContent).toBe("Error · line 1");
+    expect(ui.errorBar.classList.contains("is-hidden")).toBe(false);
+    expect(ui.errorBar.textContent).toContain("Line 1");
   });
 });
 

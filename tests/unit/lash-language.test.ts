@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { CompletionContext } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { describe, expect, it } from "vitest";
+import { createLashCompletionSource, type LashCompletionData } from "../../src/lash/autocomplete";
+import { createLashHighlightExtension, tokenizeLashLine } from "../../src/lash/language";
+
+const sampleVault: LashCompletionData = {
+  mdFiles: ["Protowords/love.md", "Protowords/water.md", "My Notes/entry one.md", "Words/love.md"],
+  lscFiles: ["modern.lsc", "Changes/late shift.lsc"],
+  folders: ["Changes", "My Notes", "Protowords", "Words"],
+  propertiesByFile: new Map([
+    ["Protowords/love.md", ["gloss", "proto"]],
+    ["Protowords/water.md", ["gloss", "proto"]],
+    ["My Notes/entry one.md", ["my prop"]],
+    ["Words/love.md", ["modern", "old"]],
+  ]),
+  allProperties: ["gloss", "modern", "my prop", "old", "proto"],
+  args: ["love water"],
+};
+
+async function complete(doc: string, explicit = false) {
+  const pos = doc.indexOf("|");
+  const text = doc.slice(0, pos) + doc.slice(pos + 1);
+  const state = EditorState.create({ doc: text });
+  const source = createLashCompletionSource(() => sampleVault);
+  return await source(new CompletionContext(state, pos, explicit));
+}
+
+describe("Lash syntax highlighting", () => {
+  it("tokenizes operators including ><<, paths with embedded variables, properties, keywords, strings, and comments", () => {
+    const line = `Protowords/$file.md ><< { :proto ><< modern.lsc > print } # note`;
+    const tokens = tokenizeLashLine(line).map((tok) => [tok.tag, line.slice(tok.from, tok.to)]);
+    expect(tokens).toEqual([
+      ["path", "Protowords/"],
+      ["variable", "$file"],
+      ["path", ".md"],
+      ["operator", "><<"],
+      ["punctuation", "{"],
+      ["punctuation", ":"],
+      ["property", "proto"],
+      ["operator", "><<"],
+      ["stage", "modern.lsc"],
+      ["operator", ">"],
+      ["keyword", "print"],
+      ["punctuation", "}"],
+      ["comment", "# note"],
+    ]);
+  });
+
+  it("tokenizes strings with escapes, backtick paths, and lexer calls", () => {
+    const line = `"hi \\"there\\"" > lexer(\`My Notes\`:gloss, \`My Notes\`:\`my prop\`) >> \`Out/*.md\``;
+    const tokens = tokenizeLashLine(line).map((tok) => [tok.tag, line.slice(tok.from, tok.to)]);
+    expect(tokens).toContainEqual(["string", `"hi \\"there\\""`]);
+    expect(tokens).toContainEqual(["keyword", "lexer"]);
+    expect(tokens).toContainEqual(["property", "gloss"]);
+    expect(tokens).toContainEqual(["property", "`my prop`"]);
+    expect(tokens).toContainEqual(["variable", "*"]);
+  });
+
+  it("applies highlight decoration classes in a CodeMirror EditorView", () => {
+    const host = document.createElement("div");
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: `Words/*.md:proto ><< modern.lsc # evolve`,
+        extensions: [createLashHighlightExtension()],
+      }),
+    });
+    expect(host.querySelector(".langscape-syntax-operator")?.textContent).toBe("><<");
+    expect(host.querySelector(".langscape-syntax-ruleName")?.textContent).toBe("modern.lsc");
+    expect(host.querySelector(".langscape-syntax-featureName")?.textContent).toBe("proto");
+    expect(host.querySelector(".langscape-syntax-capture")?.textContent).toBe("*");
+    expect(host.querySelector(".langscape-syntax-comment")?.textContent).toBe("# evolve");
+    view.destroy();
+  });
+});
+
+describe("Lash IDE autocomplete", () => {
+  it("suggests properties from bound notes right after ':'", async () => {
+    const res = await complete(`Protowords/$file.md + {\n  $file:|`);
+    expect(res).not.toBeNull();
+    const labels = res!.options.map((o) => o.label);
+    expect(labels.slice(0, 2)).toEqual(["gloss", "proto"]);
+    expect(res!.options[0].detail).toBe("property");
+  });
+
+  it("suggests implicit base properties inside a piped constructor", async () => {
+    const res = await complete(`Protowords/*.md ><< {\n  :|`);
+    expect(res).not.toBeNull();
+    expect(res!.options.slice(0, 2).map((o) => o.label)).toEqual(["gloss", "proto"]);
+  });
+
+  it("suggests Lexurgy .lsc stages, print, lexer, and constructor after '>' and '><<'", async () => {
+    const res = await complete(`Protowords/*.md:proto ><< |`, true);
+    expect(res).not.toBeNull();
+    const byLabel = new Map(res!.options.map((o) => [o.label, o]));
+    expect(byLabel.has("modern.lsc")).toBe(true);
+    expect(byLabel.get("Changes/late shift.lsc")?.apply).toBe("`Changes/late shift.lsc`");
+    expect(byLabel.has("print")).toBe(true);
+    expect(byLabel.has("lexer")).toBe(true);
+    expect(byLabel.has("{ ... }")).toBe(true);
+  });
+
+  it("suggests bound output patterns after '>>'", async () => {
+    const res = await complete(`Protowords/$file.md >> |`, true);
+    expect(res).not.toBeNull();
+    const labels = res!.options.map((o) => o.label);
+    expect(labels).toContain("Words/$file.md");
+  });
+
+  it("suggests declared $variables and script arguments when typing '$'", async () => {
+    const res = await complete(`Protowords/$word.md > print\n$|`);
+    expect(res).not.toBeNull();
+    const byLabel = new Map(res!.options.map((o) => [o.label, o]));
+    expect(byLabel.get("$word")?.detail).toBe("binding");
+    expect(byLabel.get("$1")?.detail).toContain("love water");
+  });
+
+  it("suggests dictionary folders inside lexer(...)", async () => {
+    const res = await complete(`$1 > lexer(|`);
+    expect(res).not.toBeNull();
+    expect(res!.options.map((o) => o.label)).toContain("Protowords:");
+    expect(res!.options.find((o) => o.label === "My Notes:")?.apply).toBe("`My Notes`:");
+  });
+
+  it("quotes properties and paths with spaces cleanly and skips comments and strings", async () => {
+    const propRes = await complete("`My Notes/entry one.md`:|");
+    expect(propRes!.options[0].label).toBe("my prop");
+    expect(propRes!.options[0].apply).toBe("`my prop`");
+
+    expect(await complete(`# Protowords/|` , true)).toBeNull();
+    expect(await complete(`"Protowords/|"`, true)).toBeNull();
+  });
+});

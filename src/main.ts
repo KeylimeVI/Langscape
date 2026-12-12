@@ -39,6 +39,7 @@ import {
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import { addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
+import { AddPropertyModal } from "./ui/property-modal";
 import { t } from "./i18n";
 
 export default class LangscapePlugin extends Plugin {
@@ -109,6 +110,7 @@ export default class LangscapePlugin extends Plugin {
           fonts: this.fontManager.list(),
           inTableCell: isEditorInTableCell(editor),
           onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
+          onAddProperty: () => this.addNoteProperty(),
           onInsertFont: (font) => this.insertFontSpanForRecord(editor, font),
         });
       })
@@ -279,6 +281,30 @@ export default class LangscapePlugin extends Plugin {
     const currentLine = target.getLine(cursor.line);
     target.replaceSelection(currentLine.trim() ? `\n${template}` : template);
     target.focus();
+  }
+
+  addNoteProperty(): void {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view?.file) {
+      new Notice(t("propertyModal.noActiveNote"));
+      return;
+    }
+    const commands = (
+      this.app as unknown as {
+        commands?: { executeCommandById?: (id: string) => boolean };
+      }
+    ).commands;
+    if (commands?.executeCommandById?.("markdown:add-metadata-property")) {
+      return;
+    }
+    const metadataEditor = (
+      view as unknown as { metadataEditor?: { addProperty?: () => void } }
+    ).metadataEditor;
+    if (typeof metadataEditor?.addProperty === "function") {
+      metadataEditor.addProperty();
+      return;
+    }
+    new AddPropertyModal(this.app, view.file).open();
   }
 
   async createStarterVault(): Promise<void> {

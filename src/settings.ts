@@ -16,6 +16,7 @@ export interface LangscapeSettings {
   // Sound-change test bench
   traceByDefault: boolean;
   lexurgyPanelWidth: number;
+  lashPanelWidth: number;
   testWords: Record<string, string>;
 }
 
@@ -30,6 +31,7 @@ export const DEFAULT_SETTINGS: LangscapeSettings = {
 
   traceByDefault: false,
   lexurgyPanelWidth: 390,
+  lashPanelWidth: 390,
   testWords: {},
 };
 
@@ -62,6 +64,10 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
       typeof loaded?.lexurgyPanelWidth === "number" && Number.isFinite(loaded.lexurgyPanelWidth)
         ? Math.max(280, loaded.lexurgyPanelWidth)
         : DEFAULT_SETTINGS.lexurgyPanelWidth,
+    lashPanelWidth:
+      typeof loaded?.lashPanelWidth === "number" && Number.isFinite(loaded.lashPanelWidth)
+        ? Math.max(280, loaded.lashPanelWidth)
+        : DEFAULT_SETTINGS.lashPanelWidth,
     fontNicknames: { ...DEFAULT_SETTINGS.fontNicknames, ...stringMap(loaded?.fontNicknames) },
     fontAliases: { ...DEFAULT_SETTINGS.fontAliases, ...stringMap(loaded?.fontAliases) },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },

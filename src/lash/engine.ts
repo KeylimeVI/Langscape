@@ -48,8 +48,10 @@ function makeLexer(entries: Map<string, string>) {
 /** Evaluate one column at a time so a single .lsc stage can process a whole lexicon. */
 export async function evaluateLash(source: string, args: string[], host: LashHost) {
   const script = parseLash(source);
+  const fileSet = new Set(host.files);
   const notes = new Map<string, Note>();
   const writes = new Map<string, string>();
+  const pendingProps = new Map<string, Map<string, string>>();
   const output: string[] = [];
   let rows: Bindings[] = [new Map()];
 
@@ -63,9 +65,14 @@ export async function evaluateLash(source: string, args: string[], host: LashHos
     return item;
   }
 
+  function ownerPath(owner: string, row: Bindings): string {
+    if (owner === "*" || /^\$[a-zA-Z_][a-zA-Z_0-9]*$/.test(owner)) return binding(row, owner).path;
+    if (/^\$\d+$/.test(owner)) throw new Error(`Cannot access a property on script argument ${owner}.`);
+    return pathFor(/\.md$/i.test(owner) ? owner : `${owner}.md`, row);
+  }
+
   async function ownerNote(owner: string, row: Bindings) {
-    if (owner === "*" || /^\$\w+$/.test(owner)) return readNote(binding(row, owner).path);
-    return readNote(pathFor(/\.md$/i.test(owner) ? owner : `${owner}.md`, row));
+    return readNote(ownerPath(owner, row));
   }
 
   async function dictionary(keys: Field, values: Field) {
@@ -175,15 +182,42 @@ export async function evaluateLash(source: string, args: string[], host: LashHos
     rows = expand(value, rows, host.files);
     const results = await evaluate(value);
     if (destination) {
-      for (const [index, row] of rows.entries()) {
-        const path = pathFor(destination, row);
-        if (writes.has(path)) throw new Error(`Multiple writes to ${path}.`);
-        writes.set(path, render(results[index]));
+      try {
+        if (destination.kind === "file") {
+          if (/^\$\d+$/.test(destination.path)) {
+            throw new Error(`Cannot write to script argument ${destination.path}.`);
+          }
+          for (const [index, row] of rows.entries()) {
+            const path = pathFor(destination.path, row);
+            if (writes.has(path) || pendingProps.has(path)) throw new Error(`Multiple writes to ${path}.`);
+            writes.set(path, render(results[index]));
+          }
+        } else {
+          for (const [index, row] of rows.entries()) {
+            const path = ownerPath(destination.field.owner, row);
+            const key = destination.field.key;
+            if (writes.has(path)) throw new Error(`Multiple writes to ${path}.`);
+            let fields = pendingProps.get(path);
+            if (!fields) {
+              fields = new Map();
+              pendingProps.set(path, fields);
+            }
+            if (fields.has(key)) throw new Error(`Multiple writes to ${path}:${key}.`);
+            fields.set(key, text(results[index]));
+          }
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Line ")) throw error;
+        throw new Error(`Line ${destination.line}: ${error instanceof Error ? error.message : error}`);
       }
     } else if (!(value.kind === "pipe" && value.stage.kind === "ref" && value.stage.name === "print")) {
       for (const result of results) output.push(render(result));
     }
     rows = carryNamed(rows);
+  }
+  for (const [path, fields] of pendingProps) {
+    const base = fileSet.has(path) ? await readNote(path) : Note.read(path, "");
+    writes.set(path, base.withFields(fields).render());
   }
   return { writes, output };
 }

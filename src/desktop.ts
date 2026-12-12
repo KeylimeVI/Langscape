@@ -17,7 +17,7 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
   plugin.registerExtensions(["lsc"], SOUNDCHANGE_VIEW_TYPE);
   plugin.registerView(RECIPE_VIEW_TYPE, (leaf) => new RecipeView(leaf, lexurgy));
   plugin.registerExtensions(["recipe"], RECIPE_VIEW_TYPE);
-  plugin.registerView(LASH_VIEW_TYPE, (leaf) => new LashView(leaf, lexurgy));
+  plugin.registerView(LASH_VIEW_TYPE, (leaf) => new LashView(leaf, lexurgy, plugin));
   plugin.registerExtensions(["lash"], LASH_VIEW_TYPE);
 
   const { vault, workspace } = plugin.app;

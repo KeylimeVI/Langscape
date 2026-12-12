@@ -37,6 +37,7 @@
   "author": "Langscape contributors",
   "license": "MIT",
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.8.1",
     "@codemirror/language": "^6.11.0",
     "@codemirror/lint": "^6.8.5",

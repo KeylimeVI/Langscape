@@ -10,11 +10,14 @@ export type Expression = { line: number } & (
   | { kind: "pipe"; input: Expression; stage: Expression }
 );
 export type Assignment = { field: Field; value: Expression };
-export type Pipeline = { value: Expression; destination?: string };
+export type Destination =
+  | { kind: "file"; path: string; line: number }
+  | { kind: "property"; field: Field; line: number };
+export type Pipeline = { value: Expression; destination?: Destination };
 
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
-  const pattern = /[ \t]+|#[^\n]*|\n|<<|>>|[{}(),:;<>+]|"(?:\\[^\n]|[^"\\\n])*"|`[^`\n]+`|[^\s#{}(),:;<>+"`]+/gy;
+  const pattern = /[ \t]+|#[^\n]*|\n|><<|<<|>>|[{}(),:;<>+]|"(?:\\[^\n]|[^"\\\n])*"|`[^`\n]+`|[^\s#{}(),:;<>+"`]+/gy;
   let line = 1;
   source = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   while (pattern.lastIndex < source.length) {
@@ -38,7 +41,7 @@ export function parseLash(source: string): Pipeline[] {
     return true;
   }
   const fail = (message: string): never => {
-    throw new Error(`Line ${tokens[cursor].line}: ${message} Found ${JSON.stringify(peek()) || "end of script"}.`);
+    throw new Error(`Line ${tokens[cursor].line}: ${message} Found ${peek() ? JSON.stringify(peek()) : "end of script"}.`);
   };
   function expect(text: string) {
     if (!accept(text)) fail(`Expected '${text}'.`);
@@ -118,8 +121,26 @@ export function parseLash(source: string): Pipeline[] {
     if (peek() === "<" || peek() === ">") fail("Parenthesize mixed pipe directions.");
     return expr;
   }
+  function pipeThrough(input: Expression, action: Expression): Expression {
+    if (action.kind === "pipe") {
+      return {
+        kind: "pipe",
+        input: pipeThrough(input, action.input),
+        stage: action.stage,
+        line: action.line,
+      };
+    }
+    return { kind: "pipe", input, stage: action, line: action.line };
+  }
   function statement(): { value: Expression; target?: Expression } {
     const left = expression();
+    if (accept("><<")) {
+      if (left.kind !== "ref" && left.kind !== "property") {
+        throw new Error(`Line ${left.line}: Expected a file or property before '><<'.`);
+      }
+      skipLines();
+      return { value: pipeThrough(left, expression()), target: left };
+    }
     if (accept("<<")) { skipLines(); return { value: expression(), target: left }; }
     if (accept(">>")) { skipLines(); return { value: left, target: atom() }; }
     return { value: left };
@@ -132,8 +153,20 @@ export function parseLash(source: string): Pipeline[] {
   skipLines();
   while (peek()) {
     const { value, target } = statement();
-    if (target && target.kind !== "ref") return fail("Expected a Markdown destination path.");
-    script.push({ value, destination: target?.name });
+    let destination: Destination | undefined;
+    if (target) {
+      if (target.kind === "ref") {
+        destination = { kind: "file", path: target.name, line: target.line };
+      } else if (target.kind === "property") {
+        if (!target.field.owner) {
+          throw new Error(`Line ${target.line}: Expected a file before ':' in destination property.`);
+        }
+        destination = { kind: "property", field: target.field, line: target.line };
+      } else {
+        throw new Error(`Line ${target.line}: Expected a Markdown destination path or property.`);
+      }
+    }
+    script.push({ value, destination });
     separator("");
   }
   if (!script.length) fail("Enter a Lash pipeline.");

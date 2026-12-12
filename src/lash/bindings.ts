@@ -3,6 +3,7 @@ import type { Expression } from "./parser";
 type Match = { path: string; capture: string };
 export type Bindings = Map<string, Match>;
 const variable = /\$[a-zA-Z_][a-zA-Z_0-9]*|\*/g;
+const hasVariable = /\$[a-zA-Z_][a-zA-Z_0-9]*|\*/;
 
 export function binding(row: Bindings, name: string): Match {
   const found = row.get(name);
@@ -19,7 +20,13 @@ export function pathFor(template: string, row: Bindings): string {
 function* inputs(expr: Expression): Generator<string> {
   switch (expr.kind) {
     case "ref": if (/\.(md|lsc)$/i.test(expr.name)) yield expr.name; break;
-    case "property": if (/\.md$/i.test(expr.field.owner)) yield expr.field.owner; break;
+    case "property": {
+      const owner = expr.field.owner;
+      if (!owner || owner === "*" || /^\$\w+$/.test(owner)) break;
+      if (/\.md$/i.test(owner)) yield owner;
+      else if (hasVariable.test(owner)) yield `${owner}.md`;
+      break;
+    }
     case "merge": yield* inputs(expr.left); yield* inputs(expr.right); break;
     case "pipe": yield* inputs(expr.input); yield* inputs(expr.stage); break;
     case "note": for (const assignment of expr.assignments) yield* inputs(assignment.value); break;

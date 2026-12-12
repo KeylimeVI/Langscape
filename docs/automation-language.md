@@ -5,19 +5,28 @@
 ## Run a script
 
 1. On desktop, use **Langscape: Create Lash script** or right-click a folder and choose **Langscape → New Lash script**. Opening a `.lash` file never runs it.
-2. Start with `"Hello" > print` or enter a script below. Arguments are one per line, starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
-3. Click **Preview** to see results and inspect the proposed creates and overwrites. For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
-4. Review the full contents before choosing **Apply changes**. An existing destination is **replaced**, not patched or appended to. Edit the script or arguments and preview again to revise the plan.
+2. Write the script in the main code editor (with syntax highlighting, live syntax diagnostics, and IDE autocomplete for vault paths, `.lsc` files, variables, and note properties). Arguments are entered in the workbench panel, one per line starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
+3. Click **Preview** (or press `Ctrl/Cmd+Enter`) to see results and inspect the proposed creates and overwrites. For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
+4. Review the full contents before choosing **Apply changes**. An existing destination is **replaced**, not patched or appended to. After applying, click **Undo** in the workbench to revert the last applied batch (as long as the written files haven't been modified since). Edit the script or arguments and preview again to revise the plan.
 
 ## Operators
 
 | Form | Meaning |
 | --- | --- |
 | `input > stage` or `stage < input` | Pass the input into the stage. The arrow points to the stage. |
-| `value >> destination` or `destination << value` | Write the value to the destination. The arrow points to the destination. Neither form means append. |
+| `value >> destination` or `destination << value` | Write the value to the destination file or property. The arrow points to the destination. Neither form means append. |
+| `target ><< actions` | Transform a file or property in place. Equivalent to `target > actions >> target`. |
 | `left + right` | Build a new Markdown value by merging two Markdown values. Keep what is unique to either side; the right side wins a conflict. Neither operand is modified. |
 
 The direction is a matter of presentation: `word > modern.lsc` and `modern.lsc < word` run the same sound-change program. A `.lsc` file is callable directly in stage position. Lash batches text inputs for a stage and keeps the results paired with their source notes. Likewise, `result >> Words/love.md` and `Words/love.md << result` write the same value to the same path.
+
+`target ><< actions` feeds a file or property through one or more stages and writes the result back to `target`:
+
+```text
+Words/*.md:proto ><< early.lsc > late.lsc
+```
+
+It works on whole notes, on individual properties at top level, and inside Markdown constructors (`:modern ><< modern.lsc`).
 
 ## Property access
 
@@ -102,13 +111,19 @@ Protowords/*.md + {
 ### Update the source notes
 
 ```text
-Words/*.md + {
-    *:modern << (*:proto > modern.lsc)
-    *:old << *:proto
-} >> Words/*.md
+Words/*.md ><< {
+    :modern << (:proto > modern.lsc)
+    :old << :proto
+}
 ```
 
-The same pattern on both sides means each result goes back to its own source path. No `in-place` keyword or second read is needed.
+Or transform a single property across a folder in place:
+
+```text
+Words/*.md:modern ><< modern.lsc
+```
+
+Writing the same pattern on both sides (`Words/*.md + { ... } >> Words/*.md`) also updates notes in place. No `in-place` keyword or second read is needed.
 
 ## Dictionary-backed lexer
 
@@ -129,4 +144,4 @@ Here `Protowords:gloss` and `Protowords:word` designate two fields of the same l
 - `$1`, `$2`, … are text arguments. Named bindings start with `$` followed by an ASCII letter or underscore, then letters, digits or underscores. A bare bound file such as `$file` denotes its matched note; `word:modern` selects the property from `word.md`.
 - Constructors read the original base, not the results of earlier assignments. Property expressions require text; missing and non-text fields are errors. `+` replaces a conflicting field as a whole, including lists and nested maps. A nonempty right-hand body replaces the left body. Editing can reformat YAML; aliases are rejected when editing to avoid changing unrelated fields.
 - All pipelines read the vault as it was before the script's writes. Only vault-relative `.md` destinations are supported. Writing text sets the entire file contents. New folders are created on Apply. Duplicate destinations, including case-only and Unicode normalization collisions, fail the preview. Unchanged files are skipped.
-- A failed preview never writes. Apply rechecks the inputs and destinations first. A failure during the actual writes can leave earlier writes in place; Lash reports how many succeeded. There is no automatic rollback.
+- A failed preview never writes. Apply rechecks the inputs and destinations first. A failure during the actual writes can leave earlier writes in place; Lash reports how many succeeded. After applying (or after a partial write), the workbench's **Undo** button reverts the written files as long as none of them were modified afterward.

@@ -1,31 +1,49 @@
 import { setIcon, TextFileView, type EventRef, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
 import { t } from "../i18n";
 import type { LexurgyService } from "../lexurgy/service";
-import { previewLash, type LashPreview } from "./vault";
+import type LangscapePlugin from "../main";
+import { DEFAULT_SETTINGS } from "../settings";
+import { listVaultFiles, listVaultFolders } from "../utils/vault";
+import type { LashCompletionData } from "./autocomplete";
+import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
+import { previewLash, type LashPreview, type LashWrite } from "./vault";
 
 export const LASH_VIEW_TYPE = "langscape-lash";
 export const NEW_LASH_TEMPLATE = '"Lash is ready." > print\n';
 
-interface LashCard {
-  source: HTMLTextAreaElement;
+type DetailsMode = "pending" | "applied" | "undone";
+
+interface LashWorkbenchDom {
+  errorBar: HTMLElement;
+  editorHost: HTMLElement;
+  syntaxBadge: HTMLElement;
   args: HTMLTextAreaElement;
   preview: HTMLButtonElement;
   apply: HTMLButtonElement;
+  undo: HTMLButtonElement;
   status: HTMLElement;
   details: HTMLElement;
 }
 
 export class LashView extends TextFileView {
   private source = "";
-  private card: LashCard | null = null;
+  private dom: LashWorkbenchDom | null = null;
+  private editor: LashEditor | null = null;
   private readonly vaultEvents: EventRef[] = [];
   private scriptCheck: object | null = null;
   private revision = 0;
-  private busy: "preview" | "apply" | null = null;
+  private busy: "preview" | "apply" | "undo" | null = null;
   private plan: LashPreview | null = null;
+  private readonly undoStack: LashPreview[] = [];
   private status: { state: string; text: string } | null = null;
+  private lastSyntax: LashSyntaxCheck = { valid: true, empty: true };
+  private completionCache: Omit<LashCompletionData, "args"> | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private readonly lexurgy: LexurgyService) {
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly lexurgy: LexurgyService,
+    private readonly plugin?: LangscapePlugin
+  ) {
     super(leaf);
     this.navigation = true;
   }
@@ -33,17 +51,22 @@ export class LashView extends TextFileView {
   getViewType(): string { return LASH_VIEW_TYPE; }
   getDisplayText(): string { return this.file?.basename ?? t("lash.title"); }
   getIcon(): string { return "terminal"; }
-  getViewData(): string { return this.source; }
+  getViewData(): string { return this.editor?.getDoc() ?? this.source; }
 
   setViewData(data: string, clear: boolean): void {
     if (!clear && this.source === data) return;
     this.source = data;
-    if (this.card) {
-      this.card.source.value = data;
-      if (clear) this.card.args.value = "";
+    if (this.editor) {
+      this.editor.setDoc(data);
     }
-    if (clear) this.scriptCheck = null;
+    if (clear) {
+      if (this.dom) this.dom.args.value = "";
+      this.scriptCheck = null;
+      this.undoStack.length = 0;
+    }
     this.invalidate();
+    this.handleSyntax(checkLashSyntax(data));
+    this.editor?.requestValidation();
   }
 
   clear(): void { this.setViewData("", true); }
@@ -53,17 +76,33 @@ export class LashView extends TextFileView {
     this.render();
     const { vault } = this.app;
     this.vaultEvents.push(
-      vault.on("create", () => this.onVaultChange()),
-      vault.on("delete", () => this.onVaultChange()),
-      vault.on("rename", () => this.onVaultChange()),
-      vault.on("modify", (file) => { void this.onVaultModify(file); })
+      vault.on("create", () => {
+        this.completionCache = null;
+        this.onVaultChange();
+      }),
+      vault.on("delete", () => {
+        this.completionCache = null;
+        this.onVaultChange();
+      }),
+      vault.on("rename", () => {
+        this.completionCache = null;
+        this.onVaultChange();
+      }),
+      vault.on("modify", (file) => {
+        this.completionCache = null;
+        void this.onVaultModify(file);
+      })
     );
   }
 
   async onClose(): Promise<void> {
     for (const event of this.vaultEvents.splice(0)) this.app.vault.offref(event);
-    this.card = null;
+    this.editor?.destroy();
+    this.editor = null;
+    this.dom = null;
     this.scriptCheck = null;
+    this.completionCache = null;
+    this.undoStack.length = 0;
     this.invalidate();
     this.status = null;
     this.contentEl.empty();
@@ -71,7 +110,7 @@ export class LashView extends TextFileView {
 
   private onVaultChange(): void {
     // The runtime does not expose dependencies; any vault change might affect a preview.
-    // During Apply the runtime checks its write plan; our own writes emit these events too.
+    // During Apply or Undo the runtime checks its own plan; our own writes emit these events too.
     if (this.plan || this.busy === "preview") this.invalidate();
   }
 
@@ -110,70 +149,305 @@ export class LashView extends TextFileView {
   }
 
   private render(): void {
-    this.contentEl.empty();
-    const card = this.contentEl.createDiv({ cls: "langscape-lash-card" });
-    const header = card.createEl("header", { cls: "langscape-lash-header" });
-    setIcon(header.createSpan({ cls: "langscape-lash-icon", attr: { "aria-hidden": "true" } }), this.getIcon());
-    const heading = header.createDiv();
-    heading.createEl("h2", { text: t("lash.title") });
-    heading.createEl("p", { text: t("lash.subtitle") });
+    const root = this.contentEl;
+    root.empty();
 
-    const fields = card.createDiv({ cls: "langscape-lash-section langscape-lash-fields" });
-    const sourceField = fields.createEl("label");
-    sourceField.createSpan({ text: t("lash.source") });
-    const source = sourceField.createEl("textarea", { cls: "langscape-lash-source", attr: { rows: "10", spellcheck: "false" } });
-    source.value = this.source;
-    const argsField = fields.createEl("label");
+    const errorBar = root.createDiv({ cls: "langscape-error-bar is-hidden" });
+    errorBar.addEventListener("click", () => {
+      if (this.lastSyntax.line) this.editor?.scrollToLine(this.lastSyntax.line);
+    });
+
+    const main = root.createDiv({ cls: "langscape-lash-main" });
+    const editorPane = main.createDiv({ cls: "langscape-lash-editor-pane" });
+    const editorHost = editorPane.createDiv({ cls: "langscape-lash-editor" });
+
+    const resizer = main.createDiv({
+      cls: "langscape-lash-resizer",
+      attr: {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-label": t("lash.resizerAria"),
+        tabindex: "0",
+        title: t("lash.resizerTitle"),
+      },
+    });
+
+    const side = main.createDiv({ cls: "langscape-lash-side" });
+    this.setupSideResize(main, resizer, side);
+
+    const workbench = side.createDiv({ cls: "langscape-lash-workbench" });
+    const header = workbench.createEl("header", { cls: "langscape-lash-workbench-header" });
+    const titleGroup = header.createDiv({ cls: "langscape-lash-workbench-title" });
+    setIcon(
+      titleGroup.createSpan({ cls: "langscape-lash-workbench-icon", attr: { "aria-hidden": "true" } }),
+      this.getIcon()
+    );
+    titleGroup.createSpan({ text: t("lash.workbench") });
+    const syntaxBadge = header.createSpan({
+      cls: "langscape-validation-status",
+      text: t("lash.syntaxValid"),
+    });
+
+    const actions = workbench.createDiv({ cls: "langscape-lash-actions" });
+    const preview = actions.createEl("button", {
+      text: t("lash.preview"),
+      cls: "mod-cta langscape-lash-preview",
+      attr: { type: "button", title: `${t("lash.preview")} (Ctrl/Cmd+Enter)` },
+    });
+    const apply = actions.createEl("button", {
+      text: t("lash.apply"),
+      cls: "langscape-lash-apply",
+      attr: { type: "button" },
+    });
+    const undo = actions.createEl("button", {
+      text: t("lash.undo"),
+      cls: "langscape-lash-undo",
+      attr: { type: "button" },
+    });
+
+    const status = workbench.createDiv({
+      cls: "langscape-lash-status",
+      attr: { role: "status", "aria-live": "polite" },
+    });
+
+    const argsSection = workbench.createDiv({ cls: "langscape-lash-section langscape-lash-args-section" });
+    const argsField = argsSection.createEl("label");
     argsField.createSpan({ text: t("lash.args") });
     const args = argsField.createEl("textarea", {
       cls: "langscape-lash-args",
       attr: { rows: "3", spellcheck: "false", title: t("lash.argsHint") },
     });
-    fields.createEl("p", { cls: "langscape-lash-hint", text: t("lash.argsHint") });
+    argsSection.createEl("p", { cls: "langscape-lash-hint", text: t("lash.argsHint") });
 
-    const actions = card.createDiv({ cls: "langscape-lash-actions" });
-    const preview = actions.createEl("button", { text: t("lash.preview"), cls: "mod-cta langscape-lash-preview", attr: { type: "button" } });
-    const apply = actions.createEl("button", { text: t("lash.apply"), cls: "langscape-lash-apply", attr: { type: "button" } });
-    const status = actions.createDiv({ cls: "langscape-lash-status", attr: { role: "status", "aria-live": "polite" } });
-    const details = card.createDiv({ cls: "langscape-lash-section langscape-lash-details" });
-    this.card = { source, args, preview, apply, status, details };
-    source.addEventListener("input", () => {
-      if (this.card?.source !== source || source.value === this.source) return;
-      this.source = source.value;
-      this.invalidate();
-      this.requestSave();
+    const details = workbench.createDiv({ cls: "langscape-lash-section langscape-lash-details" });
+
+    this.dom = { errorBar, editorHost, syntaxBadge, args, preview, apply, undo, status, details };
+
+    this.editor?.destroy();
+    this.editor = new LashEditor({
+      parent: editorHost,
+      doc: this.source,
+      onChange: (doc) => {
+        if (doc === this.source) return;
+        this.source = doc;
+        this.invalidate();
+        this.requestSave();
+      },
+      onValidation: (result) => this.handleSyntax(result),
+      onSave: () => {
+        void this.save();
+        this.editor?.requestValidation();
+      },
+      onPreview: () => {
+        void this.preview();
+      },
+      getCompletionData: () => this.getCompletionData(),
     });
-    args.addEventListener("input", () => { if (this.card?.args === args) this.invalidate(); });
-    preview.addEventListener("click", () => { if (this.card?.preview === preview) void this.preview(); });
-    apply.addEventListener("click", () => { if (this.card?.apply === apply) void this.apply(); });
+
+    args.addEventListener("input", () => { if (this.dom?.args === args) this.invalidate(); });
+    preview.addEventListener("click", () => { if (this.dom?.preview === preview) void this.preview(); });
+    apply.addEventListener("click", () => { if (this.dom?.apply === apply) void this.apply(); });
+    undo.addEventListener("click", () => { if (this.dom?.undo === undo) void this.undo(); });
+
+    this.handleSyntax(checkLashSyntax(this.source));
     this.renderDetails(null);
     this.renderStatus();
   }
 
-  private renderStatus(): void {
-    if (!this.card) return;
-    const { source, args, preview, apply, status } = this.card;
-    preview.disabled = !!this.busy || !!this.scriptCheck || !this.source.trim();
-    apply.disabled = !!this.busy || !!this.scriptCheck || !this.plan?.writes.length;
-    source.readOnly = args.readOnly = this.busy === "apply";
-    const message = this.status ?? { state: "idle", text: t("lash.ready") };
-    status.dataset.state = this.busy ? "running" : message.state;
-    status.textContent = this.busy === "preview" ? t("lash.previewing") : this.busy === "apply" ? t("lash.applying") : message.text;
+  private setupSideResize(main: HTMLElement, handle: HTMLElement, side: HTMLElement): void {
+    const win = main.ownerDocument.defaultView ?? window;
+    const body = main.ownerDocument.body;
+    const minSide = 280;
+    const minEditor = 320;
+    const defaultSide = DEFAULT_SETTINGS.lashPanelWidth;
+
+    const getWidth = (): number => this.plugin?.settings.lashPanelWidth ?? defaultSide;
+    const applyWidth = (width: number, save = false): void => {
+      const bounded = Math.round(
+        Math.max(minSide, Math.min(width, Math.max(minSide, main.clientWidth - minEditor)))
+      );
+      side.setCssProps({ "--langscape-lash-side-width": `${bounded}px` });
+      handle.setAttribute("aria-valuenow", String(bounded));
+      if (save && this.plugin && this.plugin.settings.lashPanelWidth !== bounded) {
+        this.plugin.settings.lashPanelWidth = bounded;
+        void this.plugin.saveSettings();
+      }
+    };
+
+    if (typeof win.requestAnimationFrame === "function") {
+      win.requestAnimationFrame(() => applyWidth(getWidth()));
+    } else {
+      applyWidth(getWidth());
+    }
+
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || main.clientWidth <= 760) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = side.getBoundingClientRect().width;
+      const rtl = win.getComputedStyle(main).direction === "rtl";
+      const move = (moveEvent: PointerEvent): void => {
+        const delta = rtl ? moveEvent.clientX - startX : startX - moveEvent.clientX;
+        applyWidth(startWidth + delta);
+      };
+      const finish = (): void => {
+        win.removeEventListener("pointermove", move);
+        win.removeEventListener("pointerup", finish);
+        win.removeEventListener("pointercancel", finish);
+        body.removeClass("langscape-resizing");
+        applyWidth(side.getBoundingClientRect().width, true);
+      };
+      win.addEventListener("pointermove", move);
+      win.addEventListener("pointerup", finish);
+      win.addEventListener("pointercancel", finish);
+      body.addClass("langscape-resizing");
+    });
+
+    handle.addEventListener("dblclick", () => {
+      applyWidth(defaultSide, true);
+    });
+
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const current = side.getBoundingClientRect().width;
+      const rtl = win.getComputedStyle(main).direction === "rtl";
+      const grow = rtl ? event.key === "ArrowRight" : event.key === "ArrowLeft";
+      applyWidth(current + (grow ? 24 : -24), true);
+    });
   }
 
-  private renderDetails(plan: LashPreview | null, applied = false): void {
-    if (!this.card) return;
-    const { details } = this.card;
+  private handleSyntax(result: LashSyntaxCheck): void {
+    this.lastSyntax = result;
+    if (!this.dom) return;
+    const { syntaxBadge, errorBar } = this.dom;
+    syntaxBadge.removeClass("is-valid", "is-error");
+    if (result.empty) {
+      syntaxBadge.textContent = t("lash.syntaxEmpty");
+      errorBar.addClass("is-hidden");
+      errorBar.empty();
+      return;
+    }
+    if (result.valid) {
+      syntaxBadge.addClass("is-valid");
+      syntaxBadge.textContent = t("lash.syntaxValid");
+      errorBar.addClass("is-hidden");
+      errorBar.empty();
+      return;
+    }
+    syntaxBadge.addClass("is-error");
+    const line = result.line ?? 1;
+    syntaxBadge.textContent = t("lash.syntaxErrorLine", { line });
+    errorBar.removeClass("is-hidden");
+    errorBar.empty();
+    errorBar.createSpan({ cls: "langscape-error-label", text: t("soundchange.lineLabel", { line }) });
+    errorBar.createSpan({ text: result.message ?? "Syntax error." });
+    errorBar.setAttr("title", t("soundchange.clickToJumpError"));
+  }
+
+  private readArgs(): string[] {
+    if (!this.dom?.args.value) return [];
+    return this.dom.args.value.replace(/\r?\n$/, "").split(/\r?\n/);
+  }
+
+  private async getCompletionData(): Promise<LashCompletionData> {
+    const args = this.readArgs();
+    if (this.completionCache) {
+      return { ...this.completionCache, args };
+    }
+    const { vault, metadataCache } = this.app;
+    if (!vault || typeof vault.getRoot !== "function") {
+      return { mdFiles: [], lscFiles: [], folders: [], propertiesByFile: new Map(), allProperties: [], args };
+    }
+    try {
+      const [files, folders] = await Promise.all([
+        listVaultFiles(vault, (f) => /^(md|lsc)$/i.test(f.extension)),
+        listVaultFolders(vault),
+      ]);
+      const mdFiles: string[] = [];
+      const lscFiles: string[] = [];
+      const propertiesByFile = new Map<string, string[]>();
+      const allProps = new Set<string>();
+      for (const file of files) {
+        if (/^lsc$/i.test(file.extension)) {
+          lscFiles.push(file.path);
+          continue;
+        }
+        mdFiles.push(file.path);
+        const frontmatter = metadataCache?.getFileCache?.(file)?.frontmatter;
+        if (frontmatter && typeof frontmatter === "object") {
+          const keys = Object.keys(frontmatter).filter((key) => key !== "position").sort((a, b) => a.localeCompare(b));
+          if (keys.length) {
+            propertiesByFile.set(file.path, keys);
+            for (const key of keys) allProps.add(key);
+          }
+        }
+      }
+      const folderPaths = folders.map((f) => f.path).filter((path) => path && path !== "/");
+      this.completionCache = {
+        mdFiles,
+        lscFiles,
+        folders: folderPaths,
+        propertiesByFile,
+        allProperties: [...allProps].sort((a, b) => a.localeCompare(b)),
+      };
+      return { ...this.completionCache, args };
+    } catch {
+      return { mdFiles: [], lscFiles: [], folders: [], propertiesByFile: new Map(), allProperties: [], args };
+    }
+  }
+
+  private renderStatus(): void {
+    if (!this.dom) return;
+    const { args, preview, apply, undo, status } = this.dom;
+    const locked = this.busy === "apply" || this.busy === "undo";
+    preview.disabled = !!this.busy || !!this.scriptCheck || !this.source.trim();
+    apply.disabled = !!this.busy || !!this.scriptCheck || !this.plan?.writes.length;
+    undo.disabled = !!this.busy || !!this.scriptCheck || !this.undoStack.length;
+    args.readOnly = locked;
+    this.editor?.setReadOnly(locked);
+    const message = this.status ?? { state: "idle", text: t("lash.ready") };
+    status.dataset.state = this.busy ? "running" : message.state;
+    status.textContent =
+      this.busy === "preview"
+        ? t("lash.previewing")
+        : this.busy === "apply"
+          ? t("lash.applying")
+          : this.busy === "undo"
+            ? t("lash.undoing")
+            : message.text;
+  }
+
+  private renderDetails(
+    data: { writes: readonly LashWrite[]; output: readonly string[] } | null,
+    mode: DetailsMode = "pending"
+  ): void {
+    if (!this.dom) return;
+    const { details } = this.dom;
     details.empty();
-    details.hidden = !plan || !(plan.writes.length || plan.output.length);
-    if (!plan) return;
-    if (plan.writes.length) {
-      details.createEl("h3", { text: t(applied ? "lash.appliedChanges" : "lash.pendingChanges") });
+    details.hidden = !data || !(data.writes.length || data.output.length);
+    if (!data) return;
+    if (data.writes.length) {
+      const headingKey =
+        mode === "applied"
+          ? "lash.appliedChanges"
+          : mode === "undone"
+            ? "lash.undoneChanges"
+            : "lash.pendingChanges";
+      details.createEl("h3", { text: t(headingKey) });
       const writes = details.createEl("ul", { cls: "langscape-lash-writes" });
-      for (const write of plan.writes) {
+      for (const write of data.writes) {
         const entry = writes.createEl("li").createEl("details");
         const summary = entry.createEl("summary");
-        summary.createEl("strong", { text: t(write.before === null ? "lash.create" : "lash.overwrite") });
+        const badgeKey =
+          mode === "undone"
+            ? write.before === null
+              ? "lash.removed"
+              : "lash.restored"
+            : write.before === null
+              ? "lash.create"
+              : "lash.overwrite";
+        summary.createEl("strong", { text: t(badgeKey) });
         summary.append(" ");
         summary.createEl("code", { cls: "langscape-lash-path", text: write.path });
         if (write.before !== null) {
@@ -184,19 +458,18 @@ export class LashView extends TextFileView {
         entry.createEl("pre", { text: write.after });
       }
     }
-    if (plan.output.length) {
+    if (data.output.length) {
       details.createEl("h3", { text: t("lash.results") });
       const output = details.createEl("ol", { cls: "langscape-lash-output" });
-      for (const result of plan.output) output.createEl("li").createEl("pre", { text: result });
+      for (const result of data.output) output.createEl("li").createEl("pre", { text: result });
     }
   }
 
   private async preview(): Promise<void> {
-    if (!this.card || this.busy || this.scriptCheck || !this.source.trim()) return;
+    if (!this.dom || this.busy || this.scriptCheck || !this.source.trim()) return;
     const revision = this.revision;
     const source = this.source;
-    const args = this.card.args.value.replace(/\r?\n$/, "");
-    const values = this.card.args.value ? args.split(/\r?\n/) : [];
+    const values = this.readArgs();
     this.busy = "preview";
     this.plan = null;
     this.status = null;
@@ -207,9 +480,11 @@ export class LashView extends TextFileView {
       if (revision !== this.revision) return;
       this.plan = plan;
       this.status = { state: "success", text: t(plan.writes.length ? "lash.review" : "lash.noChanges") };
-      this.renderDetails(plan);
+      this.renderDetails(plan, "pending");
     } catch (error) {
-      if (revision === this.revision) this.status = { state: "error", text: t("lash.previewError", { error: describeError(error) }) };
+      if (revision === this.revision) {
+        this.status = { state: "error", text: t("lash.previewError", { error: describeError(error) }) };
+      }
     } finally {
       this.busy = null;
       this.renderStatus();
@@ -218,19 +493,46 @@ export class LashView extends TextFileView {
 
   private async apply(): Promise<void> {
     const plan = this.plan;
-    if (!this.card || !plan?.writes.length || this.busy || this.scriptCheck) return;
+    if (!this.dom || !plan?.writes.length || this.busy || this.scriptCheck) return;
     const revision = this.revision;
     this.plan = null;
     this.busy = "apply";
     this.renderStatus();
     try {
       await plan.commit();
+      if (plan.canUndo) this.undoStack.push(plan);
       if (revision !== this.revision) return;
       this.status = { state: "success", text: t("lash.applied") };
-      this.renderDetails(plan, true);
+      this.renderDetails(plan, "applied");
     } catch (error) {
+      if (plan.canUndo) this.undoStack.push(plan);
       if (revision !== this.revision) return;
       this.status = { state: "error", text: t("lash.applyError", { error: describeError(error) }) };
+      this.renderDetails(null);
+    } finally {
+      this.busy = null;
+      this.renderStatus();
+    }
+  }
+
+  private async undo(): Promise<void> {
+    const run = this.undoStack[this.undoStack.length - 1];
+    if (!this.dom || !run || this.busy || this.scriptCheck) return;
+    this.plan = null;
+    this.revision++;
+    const revision = this.revision;
+    this.busy = "undo";
+    this.renderStatus();
+    try {
+      const undone = await run.undo();
+      this.undoStack.pop();
+      if (revision !== this.revision) return;
+      this.status = { state: "success", text: t("lash.undone") };
+      this.renderDetails({ writes: undone, output: [] }, "undone");
+    } catch (error) {
+      if (!run.canUndo) this.undoStack.pop();
+      if (revision !== this.revision) return;
+      this.status = { state: "error", text: t("lash.undoError", { error: describeError(error) }) };
       this.renderDetails(null);
     } finally {
       this.busy = null;

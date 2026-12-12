@@ -68,6 +68,20 @@ describe.skipIf(!hasArchive || !java)("recipe engine with official Lexurgy", () 
     await plan.commit();
     expect(values.get("Output/a.md")).toContain("modern: ebe");
     expect(values.get("Output/b.md")).toContain("modern: be");
+    await plan.undo();
+    expect(values.has("Output/a.md")).toBe(false);
+    expect(values.has("Output/b.md")).toBe(false);
+
+    // Also exercise the in-place ><< operator on a property through real Lexurgy
+    const inPlace = await previewLash(app, "Input/*.md:word ><< shift.lsc", [], (source, words) =>
+      engine.run(source, words)
+    );
+    await inPlace.commit();
+    expect(values.get("Input/a.md")).toContain("word: ebe");
+    expect(values.get("Input/b.md")).toContain("word: be");
+    await inPlace.undo();
+    expect(values.get("Input/a.md")).toContain("word: aba");
+    expect(values.get("Input/b.md")).toContain("word: ba");
   });
 
   it("disables a complete nested Then/Else rule and feeds the batch to the next file", async () => {

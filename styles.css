@@ -1062,7 +1062,12 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
 .langscape-lsc-view .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
 .langscape-lsc-view .cm-content::selection,
 .langscape-lsc-view .cm-line::selection,
-.langscape-lsc-view ::selection {
+.langscape-lsc-view ::selection,
+.langscape-lash-view .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.langscape-lash-view .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.langscape-lash-view .cm-content::selection,
+.langscape-lash-view .cm-line::selection,
+.langscape-lash-view ::selection {
   background-color: color-mix(in srgb, var(--text-normal) 16%, var(--background-primary));
 }
 
@@ -1142,10 +1147,15 @@ body.theme-light {
   color: var(--langscape-syntax-number);
 }
 
+.langscape-syntax-string {
+  color: var(--langscape-syntax-value);
+}
+
 /* Lint popovers need explicit Obsidian colours; the CodeMirror defaults are
    near-white on near-white in dark themes. */
 body .cm-tooltip.cm-tooltip-lint.cm-tooltip-lint,
-body .langscape-lsc-view .cm-tooltip.cm-tooltip-lint {
+body .langscape-lsc-view .cm-tooltip.cm-tooltip-lint,
+body .langscape-lash-view .cm-tooltip.cm-tooltip-lint {
   background: var(--background-primary);
   color: var(--text-normal);
   border: 1px solid var(--background-modifier-border);
@@ -1154,24 +1164,72 @@ body .langscape-lsc-view .cm-tooltip.cm-tooltip-lint {
 }
 
 body .cm-tooltip-lint.cm-tooltip-lint .cm-diagnostic,
-body .langscape-lsc-view .cm-tooltip-lint .cm-diagnostic {
+body .langscape-lsc-view .cm-tooltip-lint .cm-diagnostic,
+body .langscape-lash-view .cm-tooltip-lint .cm-diagnostic {
   color: var(--text-normal);
   padding: 6px 8px;
 }
 
 body .cm-tooltip-lint.cm-tooltip-lint .cm-diagnosticText,
-body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText {
+body .langscape-lsc-view .cm-tooltip-lint .cm-diagnosticText,
+body .langscape-lash-view .cm-tooltip-lint .cm-diagnosticText {
   color: var(--text-normal);
 }
 
 .cm-tooltip-lint .cm-diagnosticSource,
-.langscape-lsc-view .cm-tooltip-lint .cm-diagnosticSource {
+.langscape-lsc-view .cm-tooltip-lint .cm-diagnosticSource,
+.langscape-lash-view .cm-tooltip-lint .cm-diagnosticSource {
   color: var(--text-muted);
 }
 
 .cm-tooltip-lint .cm-diagnostic-error,
-.langscape-lsc-view .cm-tooltip-lint .cm-diagnostic-error {
+.langscape-lsc-view .cm-tooltip-lint .cm-diagnostic-error,
+.langscape-lash-view .cm-tooltip-lint .cm-diagnostic-error {
   border-left: 4px solid var(--text-error);
+}
+
+/* CodeMirror autocomplete dropdown in Lash editor */
+body .langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+  overflow: hidden;
+}
+
+.langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  max-height: 16em;
+  padding: 4px;
+}
+
+.langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+}
+
+.langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: auto;
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  font-style: normal;
+  opacity: 0.78;
+}
+
+.langscape-lash-view .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText {
+  text-decoration: none;
+  font-weight: 700;
 }
 
 /* Obsidian shows the raw extension in the file explorer; Langscape's .lsc
@@ -1776,14 +1834,12 @@ body .langscape-merged-table th.langscape-table-anchor,
    Recipe card
    ========================================================================== */
 
-.langscape-recipe-view,
-.langscape-lash-view {
+.langscape-recipe-view {
   overflow: auto;
   padding: clamp(12px, 4%, 36px);
 }
 
-.langscape-recipe-card,
-.langscape-lash-card {
+.langscape-recipe-card {
   max-width: 760px;
   margin-inline: auto;
   overflow: hidden;
@@ -1796,15 +1852,11 @@ body .langscape-merged-table th.langscape-table-anchor,
 .langscape-recipe-header,
 .langscape-recipe-section,
 .langscape-recipe-footer,
-.langscape-recipe-recovery,
-.langscape-lash-header,
-.langscape-lash-section,
-.langscape-lash-actions {
+.langscape-recipe-recovery {
   padding: clamp(14px, 4%, 26px);
 }
 
-.langscape-recipe-header,
-.langscape-lash-header {
+.langscape-recipe-header {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1813,29 +1865,24 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-recipe-header h2,
 .langscape-recipe-section h3,
-.langscape-recipe-recovery h3,
-.langscape-lash-header h2,
-.langscape-lash-section h3 {
+.langscape-recipe-recovery h3 {
   margin: 0;
   color: var(--text-normal);
   line-height: 1.25;
 }
 
-.langscape-recipe-header h2,
-.langscape-lash-header h2 {
+.langscape-recipe-header h2 {
   font-size: var(--font-ui-large);
 }
 
 .langscape-recipe-header p,
-.langscape-recipe-recovery p,
-.langscape-lash-header p {
+.langscape-recipe-recovery p {
   margin: 5px 0 0;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
 .langscape-recipe-icon,
-.langscape-lash-icon,
 .langscape-recipe-section-number,
 .langscape-recipe-step-number {
   display: inline-grid;
@@ -1843,8 +1890,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   place-items: center;
 }
 
-.langscape-recipe-icon,
-.langscape-lash-icon {
+.langscape-recipe-icon {
   width: 42px;
   height: 42px;
   color: var(--text-accent);
@@ -2116,24 +2162,169 @@ body .langscape-merged-table th.langscape-table-anchor,
   margin-bottom: 8px;
 }
 
-/* Lash editor */
-.langscape-lash-section,
-.langscape-lash-actions {
-  border-top: 1px solid var(--background-modifier-border);
+/* ==========================================================================
+   Lash code editor & workbench
+   ========================================================================== */
+
+.langscape-lash-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  container-type: inline-size;
 }
 
-.langscape-lash-fields {
-  display: grid;
+.langscape-lash-main {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.langscape-lash-editor-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.langscape-lash-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.langscape-lash-editor .cm-editor {
+  height: 100%;
+}
+
+.langscape-lash-view .cm-editor.has-selection .cm-activeLine,
+.langscape-lash-view .cm-editor.has-selection .cm-activeLineGutter {
+  background-color: transparent;
+}
+
+.langscape-lash-resizer {
+  flex: 0 0 6px;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+}
+
+.langscape-lash-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--background-modifier-border);
+}
+
+.langscape-lash-resizer:hover::after,
+.langscape-lash-resizer:focus-visible::after {
+  width: 2px;
+  background: var(--interactive-accent);
+}
+
+.langscape-lash-resizer:focus-visible {
+  outline: none;
+}
+
+.langscape-lash-side {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 var(--langscape-lash-side-width, 390px);
+  width: var(--langscape-lash-side-width, 390px);
+  min-width: 280px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--background-primary);
+}
+
+.langscape-lash-workbench {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.langscape-lash-workbench-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.langscape-lash-workbench-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--text-normal);
+}
+
+.langscape-lash-workbench-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-accent);
+}
+
+.langscape-lash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
-.langscape-lash-fields label {
+.langscape-lash-status {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.langscape-lash-status[data-state="error"] {
+  color: var(--text-error);
+  background: rgba(var(--color-red-rgb), 0.09);
+}
+
+.langscape-lash-status[data-state="running"] {
+  color: var(--text-accent);
+}
+
+.langscape-lash-status[data-state="stale"] {
+  color: var(--text-warning, var(--text-accent));
+}
+
+.langscape-lash-section {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 10px;
+}
+
+.langscape-lash-args-section {
+  display: grid;
+  gap: 6px;
+}
+
+.langscape-lash-args-section label {
   display: grid;
   gap: 4px;
   font-weight: var(--font-semibold);
+  font-size: var(--font-ui-small);
 }
 
-.langscape-lash-fields textarea {
+.langscape-lash-args {
   width: 100%;
   min-width: 0;
   resize: vertical;
@@ -2142,42 +2333,31 @@ body .langscape-merged-table th.langscape-table-anchor,
   text-align: start;
 }
 
-.langscape-lash-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px 14px;
-  background: var(--background-secondary);
-}
-
-.langscape-lash-hint,
-.langscape-lash-status {
+.langscape-lash-hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: var(--font-ui-small);
+  font-size: var(--font-ui-smaller);
   overflow-wrap: anywhere;
 }
 
-.langscape-lash-status {
-  flex: 1 1 170px;
-  white-space: pre-wrap;
-}
-
-.langscape-lash-status[data-state="error"] {
-  color: var(--text-error);
-}
-
-.langscape-lash-status[data-state="running"] {
-  color: var(--text-accent);
-}
-
 .langscape-lash-details h3 {
+  margin: 0 0 8px;
   font-size: var(--font-ui-medium);
+  color: var(--text-normal);
 }
 
 .langscape-lash-details h4 {
   margin-block: 8px 4px;
   font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-lash-writes,
+.langscape-lash-output {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
 }
 
 .langscape-lash-details summary {
@@ -2193,15 +2373,58 @@ body .langscape-merged-table th.langscape-table-anchor,
   background: var(--background-secondary);
   border-radius: var(--radius-s);
   font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@container (max-width: 760px) {
+  .langscape-lash-main {
+    flex-direction: column;
+  }
+
+  .langscape-lash-main > .langscape-lash-side {
+    flex: 1 1 48%;
+    width: 100%;
+    min-width: 0;
+    max-height: 55%;
+    border-top: 1px solid var(--background-modifier-border);
+  }
+
+  .langscape-lash-resizer {
+    display: none;
+  }
+
+  .langscape-lash-editor-pane {
+    flex: 1 1 52%;
+    min-height: 220px;
+  }
+}
+
+@media (max-width: 900px) {
+  .langscape-lash-main {
+    flex-direction: column;
+  }
+
+  .langscape-lash-main > .langscape-lash-side {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-height: 52%;
+    border-top: 1px solid var(--background-modifier-border);
+  }
+
+  .langscape-lash-resizer {
+    display: none;
+  }
 }
 
 /* Keep code editors, file paths, syntax snippets, and syntax-tree geometry LTR
    when Obsidian uses an RTL interface language (such as Arabic, Hebrew, or Persian). */
 .langscape-lsc-editor,
+.langscape-lash-editor,
+.langscape-lash-args,
 .langscape-recipe-source,
-.langscape-lash-fields textarea,
 .langscape-lash-path,
 .langscape-lash-details pre,
 .langscape-tree-block,

@@ -38,6 +38,14 @@ export function vault(files: Record<string, string>, hidden: string[] = []) {
       return result;
     }),
     modify: vi.fn(async (file: TFile, content: string) => { values.set(file.path, content); }),
+    delete: vi.fn(async (entry: TFile | TFolder) => {
+      entries.delete(entry.path);
+      values.delete(entry.path);
+      folders.delete(entry.path);
+      if (entry.parent) {
+        entry.parent.children = entry.parent.children.filter((child) => child !== entry);
+      }
+    }),
     createFolder: vi.fn(async (name: string) => addFolder(name)),
     adapter: {
       exists: async (name: string) => entries.has(name) || hidden.includes(name),
