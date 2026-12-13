@@ -13,6 +13,7 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Built-in word generator
 - [ ] Tutorial/showcase video
 - [ ] Static site service
+- [ ] Phoneme statistics viewer
 
 ## In Progress
 
