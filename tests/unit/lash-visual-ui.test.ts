@@ -207,8 +207,12 @@ describe("Lash visual automation builder UI", () => {
 
   it("builds a recursive left-to-right C-block (Protowords -> Edit each note { proto -> modern.lsc -> new } -> Save in place)", async () => {
     const ui = await openVisual("", "visual");
-    // Blank state shows 5 focused starter choices and 3 templates
-    expect(ui.visualHost.querySelectorAll("[data-source-kind]")).toHaveLength(5);
+    // Blank state shows 4 blue input choices (Folder, Note, Property, Argument), 1 purple standalone Script (.lash) action, and 3 templates
+    const inputKinds = [...ui.visualHost.querySelectorAll<HTMLElement>("[data-source-kind]")].map(
+      (el) => el.dataset.sourceKind
+    );
+    expect(inputKinds).toEqual(["folder-notes", "file", "property", "arg"]);
+    expect(ui.visualHost.querySelector('[data-start-action="lash"]')).not.toBeNull();
     expect(ui.visualHost.querySelectorAll(".langscape-v-template-card")).toHaveLength(3);
 
     // 1. Outer input: Folder -> Protowords
@@ -270,10 +274,62 @@ describe("Lash visual automation builder UI", () => {
     expect(bodyText).not.toContain("*.md");
     expect(bodyText).not.toContain("From property");
 
-    // 5. Add a second sequential step -> shows `then` divider and step labels
+    // 5. Add a second sequential step -> shows `then` divider, step labels, and separate Show code dropdown per block!
     ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-add-pipeline-btn")!.click();
     expect(ui.visualHost.querySelector(".langscape-v-seq-divider")).not.toBeNull();
     expect(ui.visualHost.querySelectorAll(".langscape-v-pipeline-badge")).toHaveLength(2);
+    // Pick a standalone purple Script (.lash) action for block 2 (auto-picks single helper.lash!)
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-start-action="lash"]')!.click();
+    const cards = [...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")];
+    expect(cards).toHaveLength(2);
+    // Block 2 renders helper.lash as a purple action chip with NO inline + argument button
+    expect(cards[1].querySelector(".langscape-f-chip-action")?.textContent).toContain("helper.lash");
+    expect(cards[1].querySelector(".langscape-f-chip-input")).toBeNull();
+    expect(cards[1].querySelector(".langscape-f-add-arg-btn")).toBeNull();
+    // Each block has its own separate collapsed Show code dropdown with only that block's code
+    const dropdown0 = cards[0].querySelector<HTMLDetailsElement>(".langscape-v-code-dropdown")!;
+    const dropdown1 = cards[1].querySelector<HTMLDetailsElement>(".langscape-v-code-dropdown")!;
+    expect(dropdown0).not.toBeNull();
+    expect(dropdown1).not.toBeNull();
+    expect(dropdown0.open).toBe(false);
+    expect(dropdown1.open).toBe(false);
+    expect(dropdown0.querySelector(".langscape-v-code-preview")?.textContent).toBe(
+      "Protowords/*.md ><< {\n  :proto > modern.lsc >> :new\n}"
+    );
+    expect(dropdown1.querySelector(".langscape-v-code-preview")?.textContent).toBe("helper.lash");
+  });
+
+  it("offers an Actions + button after saves are added, supports Argument inputs, and keeps Add input free of Text/Script", async () => {
+    const ui = await openVisual("Protowords/*.md:proto > modern.lsc > print >> Protowords/*.md:modern\n", "visual");
+    // Select the block
+    ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
+
+    // Verify Add input (`+`) only shows Folder, Note, Property, Argument (no Text or Script)
+    ui.visualHost.querySelector<HTMLButtonElement>("[data-add-source]")!.click();
+    const addInputKinds = [...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-f-add-panel [data-source-kind]")].map(
+      (el) => el.dataset.sourceKind
+    );
+    expect(addInputKinds).toEqual(["folder-notes", "file", "property", "arg"]);
+    // Add an Argument ($1) input
+    ui.visualHost.querySelector<HTMLButtonElement>('.langscape-f-add-panel [data-source-kind="arg"]')!.click();
+    expect(ui.view.getViewData()).toContain("Protowords/*.md:proto, $1 > modern.lsc");
+
+    // Verify Actions `+` button (`[data-add-step]`) lets user append another function (e.g. Dictionary or .lash) without deleting saves
+    const addStepBtn = ui.visualHost.querySelector<HTMLButtonElement>("[data-add-step]")!;
+    expect(addStepBtn).not.toBeNull();
+    addStepBtn.click();
+    ui.visualHost.querySelector<HTMLButtonElement>('.langscape-f-add-panel [data-next-action="lash"]')!.click();
+    const lashPill = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-f-chip-action .langscape-v-pill-stage.is-empty"
+    );
+    if (lashPill) {
+      await pickPopoverOption(lashPill, "helper.lash");
+    }
+    expect(ui.view.getViewData()).toBe(
+      "Protowords/*.md:proto, $1 > modern.lsc > helper.lash > print >> Protowords/*.md:modern\n"
+    );
+    // .lash action chip has no inline + argument button
+    expect(ui.visualHost.querySelector(".langscape-f-add-arg-btn")).toBeNull();
   });
 
   it("requires selecting a block before editing and hides all add/remove controls while unselected", async () => {

@@ -2857,6 +2857,11 @@ body .langscape-merged-table th.langscape-table-anchor,
   gap: 6px;
 }
 
+.langscape-v-pipeline-footer[data-state="valid"] {
+  padding: 0;
+  display: block;
+}
+
 .langscape-v-pipeline-footer[hidden] {
   display: none;
 }
@@ -2877,13 +2882,9 @@ body .langscape-merged-table th.langscape-table-anchor,
 }
 
 .langscape-v-code-dropdown {
-  max-width: 820px;
   width: 100%;
-  margin-inline: auto;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background: var(--background-secondary);
-  overflow: hidden;
+  border: 0;
+  background: transparent;
 }
 
 .langscape-v-code-dropdown[hidden] {
@@ -2894,7 +2895,7 @@ body .langscape-merged-table th.langscape-table-anchor,
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 5px 12px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
@@ -3289,7 +3290,8 @@ body .langscape-merged-table th.langscape-table-anchor,
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  margin-inline-start: 4px;
+  margin-inline-start: auto;
+  margin-inline-end: 4px;
   width: 20px;
   height: 20px;
   padding: 0;
@@ -3300,6 +3302,10 @@ body .langscape-merged-table th.langscape-table-anchor,
   color: var(--text-muted);
   opacity: 0.7;
   cursor: pointer;
+}
+
+.nav-file-title .langscape-lash-explorer-run + .nav-file-tag {
+  margin-inline-start: 0;
 }
 
 .nav-file-title .langscape-lash-explorer-run:hover:not(:disabled),

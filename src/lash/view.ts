@@ -433,7 +433,9 @@ export class LashView extends TextFileView {
 
   private handleVisualChange(compiled: VisualCompileResult, script: VisualScript): void {
     const isBlankEmpty =
-      script.pipelines.length === 1 && script.pipelines[0].sources.length === 0;
+      script.pipelines.length === 1 &&
+      script.pipelines[0].sources.length === 0 &&
+      script.pipelines[0].steps.length === 0;
     if (isBlankEmpty) {
       this.visualIncomplete = null;
       if (this.source !== "") {

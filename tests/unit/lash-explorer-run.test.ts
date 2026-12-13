@@ -87,7 +87,7 @@ function makePlugin(files: Record<string, string>, overrides?: Partial<Langscape
   };
 }
 
-function addExplorerRow(container: HTMLElement, path: string): HTMLElement {
+function addExplorerRow(container: HTMLElement, path: string, withTag = /\.lash$/i.test(path)): HTMLElement {
   const row = document.createElement("div");
   row.className = "nav-file";
   const title = document.createElement("div");
@@ -97,6 +97,12 @@ function addExplorerRow(container: HTMLElement, path: string): HTMLElement {
   content.className = "nav-file-title-content";
   content.textContent = path.split("/").pop() ?? path;
   title.appendChild(content);
+  if (withTag) {
+    const tag = document.createElement("div");
+    tag.className = "nav-file-tag";
+    tag.textContent = "lash";
+    title.appendChild(tag);
+  }
   row.appendChild(title);
   container.appendChild(row);
   return title;
@@ -127,13 +133,23 @@ describe("Lash file-explorer run button and first-run overwrite confirmation", (
     const dispose = registerLashExplorerRunner(ctx.plugin, ctx.lexurgy);
 
     const runBtn = lashRow.querySelector<HTMLButtonElement>(".langscape-lash-explorer-run");
+    const lashTag = lashRow.querySelector<HTMLElement>(".nav-file-tag");
     expect(runBtn).not.toBeNull();
+    // Run button sits immediately to the left of the LASH extension tag
+    expect(runBtn!.nextElementSibling).toBe(lashTag);
     expect(mdRow.querySelector(".langscape-lash-explorer-run")).toBeNull();
 
-    // Dynamic addition via MutationObserver gets a Run button too
-    const lateRow = addExplorerRow(ctx.explorerEl, "Scripts/late.lash");
+    // Dynamic addition via MutationObserver gets a Run button positioned to the left of LASH too
+    const lateRow = addExplorerRow(ctx.explorerEl, "Scripts/late.lash", false);
     await vi.waitFor(() => {
       expect(lateRow.querySelector(".langscape-lash-explorer-run")).not.toBeNull();
+    });
+    const lateTag = document.createElement("div");
+    lateTag.className = "nav-file-tag";
+    lateTag.textContent = "lash";
+    lateRow.appendChild(lateTag);
+    await vi.waitFor(() => {
+      expect(lateRow.querySelector(".langscape-lash-explorer-run")?.nextElementSibling).toBe(lateTag);
     });
 
     // Renaming a .lash item away from .lash removes its Run button

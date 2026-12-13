@@ -6,10 +6,12 @@ import {
   createEmptyPropertyFlow,
   getDeclaredBindingsBefore,
   getInnerSaveDestinationOptions,
+  getInnerTransformStepOptions,
   getNextPropertyStepOptions,
   getNextStepOptions,
   getPipelineFlowType,
   getSaveDestinationOptions,
+  getTransformStepOptions,
   getVirtualPropertiesBefore,
   lashToVisual,
   nextVisualId,
@@ -214,10 +216,33 @@ describe("Lash visual model: type-aware progressive next steps", () => {
       "dest-same",
     ]);
 
-    // Picking a destination closes the inner next-step choices while still allowing additional property saves
+    // Picking a destination closes the inner next-step choices while still allowing additional property saves and stages
     flow.destinations = [{ kind: "same" }];
     expect(getNextPropertyStepOptions(flow)).toEqual([]);
     expect(getInnerSaveDestinationOptions(flow).map((o) => o.id)).toEqual(["dest-property"]);
+    expect(getInnerTransformStepOptions(flow).map((o) => o.id)).toEqual(["lsc", "lexer", "lash"]);
+  });
+
+  it("represents standalone zero-input .lash scripts as action steps and exposes transform options after destinations", () => {
+    const visual = lashToVisual("Scripts/evolve.lash\n\nScripts/evolve.lash > print");
+    expect(visual.pipelines).toHaveLength(2);
+    expect(visual.pipelines[0].sources).toEqual([]);
+    expect(visual.pipelines[0].steps).toEqual([
+      expect.objectContaining({ kind: "lash", script: "Scripts/evolve.lash", args: [] }),
+    ]);
+    expect(visual.pipelines[0].destinations).toEqual([]);
+    expect(getPipelineFlowType(visual.pipelines[0])).toBe("any");
+    expect(getTransformStepOptions(visual.pipelines[0]).map((o) => o.id)).toEqual([
+      "update-properties",
+      "lsc",
+      "lexer",
+      "lash",
+    ]);
+
+    expect(visual.pipelines[1].sources).toEqual([]);
+    expect(visual.pipelines[1].steps).toHaveLength(1);
+    expect(visual.pipelines[1].destinations).toEqual([{ kind: "print" }]);
+    expect(visualToLash(visual).source).toBe("Scripts/evolve.lash\n\nScripts/evolve.lash > print\n");
   });
 
   it("tracks named bindings and virtual properties across sequential pipelines", () => {

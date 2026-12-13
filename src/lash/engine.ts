@@ -25,6 +25,7 @@ interface EvalContext {
   rows: Row[];
   argColumns: Value[][];
   callStack: string[];
+  onPrint?: (rows: Row[], values: Value[], line: number) => void;
 }
 
 const MAX_CALL_DEPTH = 64;
@@ -480,6 +481,7 @@ export async function evaluateLash(
           }
           if (stage.name === "print") {
             for (const value of input) output.push(render(value));
+            ctx.onPrint?.(ctx.rows, input, expr.line);
             return input;
           }
           return (await invokeCallable(stage.name, [input], ctx, "value"))!;
@@ -527,6 +529,7 @@ export async function evaluateLash(
       const results = await evaluate(expr, ctx);
       if (!(expr.kind === "pipe" && expr.stage.kind === "ref" && expr.stage.name === "print")) {
         for (const result of results) output.push(render(result));
+        ctx.onPrint?.(ctx.rows, results, expr.line);
       }
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("Line ")) throw error;
@@ -543,6 +546,33 @@ export async function evaluateLash(
   ): Promise<Value[] | null> {
     const { getArgString } = makeArgLookup(argColumns);
     let groups: BindingGroup[] = [];
+    let lastPrinted: { rows: Row[]; values: Value[]; line: number } | null = null;
+    const onPrint =
+      mode === "value"
+        ? (rows: Row[], values: Value[], line: number) => {
+            lastPrinted = { rows, values, line };
+          }
+        : undefined;
+
+    function collectSingleReturn(execRows: Row[], results: Value[], line: number): Value[] {
+      const returned: Value[] = new Array(invocationCount);
+      const counts = new Array<number>(invocationCount).fill(0);
+      for (const [index, row] of execRows.entries()) {
+        counts[row.callId]++;
+        if (counts[row.callId] > 1) {
+          throw new Error(
+            `Line ${line}: Expected a single return value per call, got more than one.`
+          );
+        }
+        returned[row.callId] = results[index];
+      }
+      for (let i = 0; i < invocationCount; i++) {
+        if (counts[i] !== 1) {
+          throw new Error(`Line ${line}: Expected a single return value per call, got ${counts[i]}.`);
+        }
+      }
+      return returned;
+    }
 
     async function runBranch(
       value: Expression,
@@ -569,12 +599,9 @@ export async function evaluateLash(
         );
       }
 
-      const ctx: EvalContext = { rows: execRows, argColumns, callStack };
+      const ctx: EvalContext = { rows: execRows, argColumns, callStack, onPrint };
 
       if (destinations.length) {
-        if (wantReturn) {
-          throw new Error(`Line ${destinations[0].line}: Script does not return a value.`);
-        }
         const results = await evaluate(value, ctx);
         const pipelineFileWrites = new Map<string, string>();
         const pipelineProps = new Map<string, Map<string, string>>();
@@ -629,25 +656,7 @@ export async function evaluateLash(
 
       if (wantReturn) {
         const results = await evaluate(value, ctx);
-        const returned: Value[] = new Array(invocationCount);
-        const counts = new Array<number>(invocationCount).fill(0);
-        for (const [index, row] of execRows.entries()) {
-          counts[row.callId]++;
-          if (counts[row.callId] > 1) {
-            throw new Error(
-              `Line ${value.line}: Expected a single return value per call, got more than one.`
-            );
-          }
-          returned[row.callId] = results[index];
-        }
-        for (let i = 0; i < invocationCount; i++) {
-          if (counts[i] !== 1) {
-            throw new Error(
-              `Line ${value.line}: Expected a single return value per call, got ${counts[i]}.`
-            );
-          }
-        }
-        return { nextGroups, returned };
+        return { nextGroups, returned: collectSingleReturn(execRows, results, value.line) };
       }
 
       await evaluateStatement(value, ctx);
@@ -660,11 +669,6 @@ export async function evaluateLash(
       const wantReturn = mode === "value" && isLast;
 
       if (pipeline.branches && pipeline.branches.length > 1) {
-        if (wantReturn) {
-          throw new Error(
-            `Line ${pipeline.value.line}: Expected a single return value per call, got more than one.`
-          );
-        }
         const baseGroups = groups;
         for (const branch of pipeline.branches) {
           await runBranch(branch.value, branch.destinations, baseGroups, false);
@@ -676,6 +680,16 @@ export async function evaluateLash(
         groups = outcome.nextGroups;
         if (outcome.returned) return outcome.returned;
       }
+    }
+
+    if (mode === "value") {
+      if (lastPrinted !== null) {
+        const captured = lastPrinted as { rows: Row[]; values: Value[]; line: number };
+        return collectSingleReturn(captured.rows, captured.values, captured.line);
+      }
+      const last = script[script.length - 1];
+      const line = last?.destination?.line ?? last?.value.line ?? 1;
+      throw new Error(`Line ${line}: Script does not return a value.`);
     }
 
     return null;

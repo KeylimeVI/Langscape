@@ -233,9 +233,14 @@ export function getPipelineFlowType(
   pipeline: VisualPipeline,
   stepCount = pipeline.steps.length
 ): FlowType {
-  if (!pipeline.sources.length) return "none";
-  const sourceTypes = new Set(pipeline.sources.map(getSourceFlowType));
-  let current: FlowType = sourceTypes.size === 1 ? [...sourceTypes][0] : "any";
+  if (!pipeline.sources.length && !pipeline.steps.length) return "none";
+  let current: FlowType;
+  if (!pipeline.sources.length) {
+    current = "any";
+  } else {
+    const sourceTypes = new Set(pipeline.sources.map(getSourceFlowType));
+    current = sourceTypes.size === 1 ? [...sourceTypes][0] : "any";
+  }
   const limit = Math.min(stepCount, pipeline.steps.length);
   for (let i = 0; i < limit; i++) {
     const step = pipeline.steps[i];
@@ -377,12 +382,68 @@ export function getVirtualPropertiesBefore(script: VisualScript, pipelineIndex: 
   return [...props].sort((a, b) => a.localeCompare(b));
 }
 
+/** Transform / action options valid after the pipeline's current steps (used initially and for `+` on actions). */
+export function getTransformStepOptions(pipeline: VisualPipeline): NextStepOption[] {
+  if (!pipeline.sources.length && !pipeline.steps.length) return [];
+  const flow = getPipelineFlowType(pipeline);
+  const options: NextStepOption[] = [];
+
+  if (flow === "note" || flow === "any") {
+    options.push({
+      id: "update-properties",
+      category: "transform",
+      icon: "sliders-horizontal",
+      labelKey: "lash.visual.step.updateProperties",
+    });
+    if (
+      pipeline.sources.length > 0 &&
+      pipeline.steps.length === 0 &&
+      pipeline.sources.every(
+        (s) => s.kind === "folder-notes" || s.kind === "file" || s.kind === "binding"
+      )
+    ) {
+      options.push({
+        id: "select-property",
+        category: "transform",
+        icon: "tag",
+        labelKey: "lash.visual.step.selectProperty",
+      });
+    }
+  }
+
+  if (flow === "text" || flow === "any") {
+    options.push(
+      {
+        id: "lsc",
+        category: "transform",
+        icon: "file-code",
+        labelKey: "lash.visual.step.lsc",
+      },
+      {
+        id: "lexer",
+        category: "transform",
+        icon: "book-open",
+        labelKey: "lash.visual.step.lexer",
+      }
+    );
+  }
+
+  options.push({
+    id: "lash",
+    category: "transform",
+    icon: "terminal",
+    labelKey: "lash.visual.step.lash",
+  });
+
+  return options;
+}
+
 /** Save destination options valid for the current pipeline state (used both initially and for `+` multi-save). */
 export function getSaveDestinationOptions(
   pipeline: VisualPipeline,
   priorBindings: readonly string[]
 ): NextStepOption[] {
-  if (!pipeline.sources.length) return [];
+  if (!pipeline.sources.length && !pipeline.steps.length) return [];
   const flow = getPipelineFlowType(pipeline);
   const bindings = getAvailableBindingsForPipeline(pipeline, priorBindings);
   const isBatch = isFolderBatchPipeline(pipeline);
@@ -441,58 +502,23 @@ export function getNextStepOptions(
   pipeline: VisualPipeline,
   priorBindings: readonly string[]
 ): NextStepOption[] {
-  if (!pipeline.sources.length || pipeline.destinations.length > 0) return [];
-  const flow = getPipelineFlowType(pipeline);
-  const options: NextStepOption[] = [];
-
-  if (flow === "note" || flow === "any") {
-    options.push({
-      id: "update-properties",
-      category: "transform",
-      icon: "sliders-horizontal",
-      labelKey: "lash.visual.step.updateProperties",
-    });
-    if (
-      pipeline.steps.length === 0 &&
-      pipeline.sources.every(
-        (s) => s.kind === "folder-notes" || s.kind === "file" || s.kind === "binding"
-      )
-    ) {
-      options.push({
-        id: "select-property",
-        category: "transform",
-        icon: "tag",
-        labelKey: "lash.visual.step.selectProperty",
-      });
-    }
+  if ((!pipeline.sources.length && !pipeline.steps.length) || pipeline.destinations.length > 0) {
+    return [];
   }
+  return [
+    ...getTransformStepOptions(pipeline),
+    ...getSaveDestinationOptions(pipeline, priorBindings),
+  ];
+}
 
-  if (flow === "text" || flow === "any") {
-    options.push(
-      {
-        id: "lsc",
-        category: "transform",
-        icon: "file-code",
-        labelKey: "lash.visual.step.lsc",
-      },
-      {
-        id: "lexer",
-        category: "transform",
-        icon: "book-open",
-        labelKey: "lash.visual.step.lexer",
-      }
-    );
-  }
-
-  options.push({
-    id: "lash",
-    category: "transform",
-    icon: "terminal",
-    labelKey: "lash.visual.step.lash",
-  });
-
-  options.push(...getSaveDestinationOptions(pipeline, priorBindings));
-  return options;
+/** Transform / function options valid inside an inner property flow (used initially and for `+` on inner actions). */
+export function getInnerTransformStepOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
+  if (!flow.source) return [];
+  return [
+    { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
+    { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
+    { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
+  ];
 }
 
 /** Save destination options valid inside an inner property flow (supports saving to multiple properties). */
@@ -525,9 +551,7 @@ export function getInnerSaveDestinationOptions(flow: VisualPropertyFlow): NextPr
 export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
   if (!flow.source || flow.destinations.length > 0) return [];
   return [
-    { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
-    { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
-    { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
+    ...getInnerTransformStepOptions(flow),
     ...getInnerSaveDestinationOptions(flow),
   ];
 }
@@ -951,10 +975,27 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
     }
   }
 
-  const source = parseVisualSource(cur);
-  const sources = [source];
-  const ownerHint = sourceOwnerHint(source);
-  const steps = parseStepChain(chain, ownerHint);
+  // Treat standalone .lash scripts as zero-input purple Action steps, not blue inputs!
+  let sources: VisualSource[];
+  let initialSteps: VisualStep[] = [];
+  if (cur.kind === "ref" && /\.lash$/i.test(cur.name)) {
+    sources = [];
+    initialSteps = [{ id: nextVisualId("s"), kind: "lash", script: cur.name, args: [] }];
+  } else if (cur.kind === "call" && /\.lash$/i.test(cur.callee)) {
+    sources = [];
+    initialSteps = [
+      {
+        id: nextVisualId("s"),
+        kind: "lash",
+        script: cur.callee,
+        args: cur.args.map((arg) => parseMiniExpr(arg)),
+      },
+    ];
+  } else {
+    sources = [parseVisualSource(cur)];
+  }
+  const ownerHint = sources.length === 1 ? sourceOwnerHint(sources[0]) : undefined;
+  const steps = [...initialSteps, ...parseStepChain(chain, ownerHint)];
   let hasTrailingPrint = false;
   while (steps.length > 0 && steps[steps.length - 1].kind === "print") {
     steps.pop();
@@ -1271,29 +1312,59 @@ function applyStepsToExpression(
 }
 
 function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: string | null } {
-  if (!pipeline.sources.length) {
+  if (!pipeline.sources.length && !pipeline.steps.length) {
     return { code: "", incomplete: "Choose a starting input." };
   }
 
   const sourceCodes: string[] = [];
   const inPlaceTargets: Array<string | null> = [];
-  for (const source of pipeline.sources) {
-    const compiled = compileSingleSource(source);
-    if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
-    sourceCodes.push(compiled.code);
-    inPlaceTargets.push(compiled.inPlaceTarget);
-  }
-
   let startStep = 0;
-  if (pipeline.steps[0]?.kind === "select-property") {
-    const prop = pipeline.steps[0].property.trim();
-    if (!prop) return { code: "", incomplete: "Choose a property to read." };
-    const propToken = formatLashToken(prop);
-    for (let i = 0; i < sourceCodes.length; i++) {
-      sourceCodes[i] = `${sourceCodes[i]}:${propToken}`;
-      if (inPlaceTargets[i]) inPlaceTargets[i] = `${inPlaceTargets[i]}:${propToken}`;
+
+  if (pipeline.sources.length === 0) {
+    const first = pipeline.steps[0];
+    if (first.kind === "lash") {
+      const script = first.script.trim();
+      if (!script) return { code: "", incomplete: "Choose a Lash (.lash) script." };
+      if (!first.args.length) {
+        sourceCodes.push(formatLashToken(script));
+      } else {
+        const argCodes: string[] = [];
+        for (const arg of first.args) {
+          const compiled = compileMiniExpr(arg);
+          if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+          argCodes.push(compiled.code);
+        }
+        sourceCodes.push(`${formatLashToken(script)}(${argCodes.join(", ")})`);
+      }
+      inPlaceTargets.push(null);
+      startStep = 1;
+    } else if (first.kind === "raw-stage") {
+      const raw = first.code.trim();
+      if (!raw) return { code: "", incomplete: "Enter a stage expression." };
+      sourceCodes.push(raw);
+      inPlaceTargets.push(null);
+      startStep = 1;
+    } else {
+      return { code: "", incomplete: "Choose a starting input." };
     }
-    startStep = 1;
+  } else {
+    for (const source of pipeline.sources) {
+      const compiled = compileSingleSource(source);
+      if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+      sourceCodes.push(compiled.code);
+      inPlaceTargets.push(compiled.inPlaceTarget);
+    }
+
+    if (pipeline.steps[0]?.kind === "select-property") {
+      const prop = pipeline.steps[0].property.trim();
+      if (!prop) return { code: "", incomplete: "Choose a property to read." };
+      const propToken = formatLashToken(prop);
+      for (let i = 0; i < sourceCodes.length; i++) {
+        sourceCodes[i] = `${sourceCodes[i]}:${propToken}`;
+        if (inPlaceTargets[i]) inPlaceTargets[i] = `${inPlaceTargets[i]}:${propToken}`;
+      }
+      startStep = 1;
+    }
   }
 
   const remainingSteps = pipeline.steps.slice(startStep);

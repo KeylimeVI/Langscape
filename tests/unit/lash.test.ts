@@ -572,4 +572,47 @@ Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
     const textPlan = await previewLash(app, `"ama", "taka" > modern.lsc > print`, [], apply);
     expect(textPlan.output).toEqual(["eme", "teke"]);
   });
+
+  it("treats print as script output when a called .lash script both mutates state and prints", async () => {
+    const v = vault({
+      ...lexicon,
+      "Scripts/evolve-and-log.lash": "$1 > modern.lsc > print >> Logs/last.md",
+      "Scripts/print-then-tag.lash": `$1 > modern.lsc > print\nProto/b.md ><< { :tag << "visited" }`,
+      "Scripts/zero-arg-getter.lash": "Proto/a.md:proto > modern.lsc > print",
+      "Scripts/zero-arg-action.lash": `Proto/*.md ><< { :done << "yes" }`,
+    });
+
+    // 1. Callee both writes a file AND prints -> caller receives the printed value as output!
+    const p1 = await previewLash(
+      v.app,
+      `Proto/a.md:proto > Scripts/evolve-and-log.lash >> Out/a.md`,
+      [],
+      apply
+    );
+    await p1.commit();
+    expect(v.values.get("Logs/last.md")).toBe("eme");
+    expect(v.values.get("Out/a.md")).toBe("eme");
+
+    // 2. Multi-block callee prints in block 1 and mutates vault state in block 2 -> still returns printed output!
+    const p2 = await previewLash(
+      v.app,
+      `Proto/a.md:proto > Scripts/print-then-tag.lash >> Out/tagged.md`,
+      [],
+      apply
+    );
+    await p2.commit();
+    expect(v.values.get("Out/tagged.md")).toBe("eme");
+    expect(fields(v.values.get("Proto/b.md")!).tag).toBe("visited");
+
+    // 3. Zero-argument script with print returns its output; zero-argument side-effect script runs standalone
+    const p3 = await previewLash(
+      v.app,
+      `Scripts/zero-arg-action.lash\nScripts/zero-arg-getter.lash >> Out/zero.md`,
+      [],
+      apply
+    );
+    await p3.commit();
+    expect(fields(v.values.get("Proto/a.md")!).done).toBe("yes");
+    expect(v.values.get("Out/zero.md")).toBe("eme");
+  });
 });

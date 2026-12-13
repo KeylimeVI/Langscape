@@ -9,9 +9,11 @@ import {
   getAvailableBindingsForPipeline,
   getDeclaredBindingsBefore,
   getInnerSaveDestinationOptions,
+  getInnerTransformStepOptions,
   getNextPropertyStepOptions,
   getNextStepOptions,
   getSaveDestinationOptions,
+  getTransformStepOptions,
   getVirtualPropertiesBefore,
   nextVisualId,
   VISUAL_TEMPLATES,
@@ -91,8 +93,22 @@ function deepClonePipeline(pipeline: VisualPipeline): VisualPipeline {
   return copy;
 }
 
+function isPipelineEmpty(pipeline: VisualPipeline): boolean {
+  return pipeline.sources.length === 0 && pipeline.steps.length === 0;
+}
+
 function isFreshBlankScript(script: VisualScript): boolean {
-  return script.pipelines.length === 1 && script.pipelines[0].sources.length === 0;
+  return script.pipelines.length === 1 && isPipelineEmpty(script.pipelines[0]);
+}
+
+function nextArgumentIndex(sources: readonly VisualSource[]): number {
+  const used = new Set<number>();
+  for (const src of sources) {
+    if (src.kind === "arg") used.add(src.index);
+  }
+  let idx = 1;
+  while (used.has(idx)) idx++;
+  return idx;
 }
 
 export class LashVisualBuilder {
@@ -102,14 +118,14 @@ export class LashVisualBuilder {
   private readOnly = false;
   private vaultData: LashCompletionData | null = null;
   private footerElements = new Map<string, HTMLElement>();
-  private codeDropdownEl: HTMLDetailsElement | null = null;
-  private codePreviewEl: HTMLElement | null = null;
-  private codeOpen = false;
+  private openCodeIds = new Set<string>();
 
   // Block selection & sub-pickers
   private selectedPipelineId: string | null = null;
   private addingSourceFor: string | null = null;
+  private addingStepFor: string | null = null;
   private addingDestFor: string | null = null;
+  private addingInnerStageFor: string | null = null;
   private addingInnerDestFor: string | null = null;
 
   // Undo / redo history
@@ -166,15 +182,13 @@ export class LashVisualBuilder {
     if (resetHistory || !this.lastSnapshot) {
       this.undoStack.length = 0;
       this.redoStack.length = 0;
-      this.codeOpen = false;
+      this.openCodeIds.clear();
     } else if (snap !== this.lastSnapshot) {
       this.pushUndoSnapshot(this.lastSnapshot);
     }
     this.script = normalized;
     this.lastSnapshot = snap;
-    this.addingSourceFor = null;
-    this.addingDestFor = null;
-    this.addingInnerDestFor = null;
+    this.clearSubPickers();
     this.selectedPipelineId = isFreshBlankScript(this.script)
       ? this.script.pipelines[0].id
       : null;
@@ -196,9 +210,7 @@ export class LashVisualBuilder {
   selectPipeline(id: string | null): void {
     if (this.selectedPipelineId === id) return;
     this.selectedPipelineId = id;
-    this.addingSourceFor = null;
-    this.addingDestFor = null;
-    this.addingInnerDestFor = null;
+    this.clearSubPickers();
     this.render();
   }
 
@@ -207,9 +219,7 @@ export class LashVisualBuilder {
     const created = createEmptyPipeline();
     this.script.pipelines.push(created);
     this.selectedPipelineId = created.id;
-    this.addingSourceFor = null;
-    this.addingDestFor = null;
-    this.addingInnerDestFor = null;
+    this.clearSubPickers();
     this.commitStructuralChange();
   }
 
@@ -258,12 +268,18 @@ export class LashVisualBuilder {
     this.inlineGroupActive = false;
   }
 
+  private clearSubPickers(): void {
+    this.addingSourceFor = null;
+    this.addingStepFor = null;
+    this.addingDestFor = null;
+    this.addingInnerStageFor = null;
+    this.addingInnerDestFor = null;
+  }
+
   private applyHistorySnapshot(snapshot: string): void {
     this.script = JSON.parse(snapshot) as VisualScript;
     this.lastSnapshot = snapshot;
-    this.addingSourceFor = null;
-    this.addingDestFor = null;
-    this.addingInnerDestFor = null;
+    this.clearSubPickers();
     if (
       this.selectedPipelineId &&
       !this.script.pipelines.some((p) => p.id === this.selectedPipelineId)
@@ -306,36 +322,56 @@ export class LashVisualBuilder {
     const compiled = visualToLash(this.script);
     this.script.pipelines.forEach((pipeline, index) => {
       const el = this.footerElements.get(pipeline.id);
-      if (el) this.updatePipelineFooter(el, compiled.pipelineSources[index]);
+      if (el) this.updatePipelineFooter(pipeline.id, el, compiled.pipelineSources[index]);
     });
-    this.updateCodeDropdown(compiled);
     this.options.onChange(compiled, this.script);
   }
 
   private updatePipelineFooter(
+    pipelineId: string,
     footer: HTMLElement,
     compiled: { code: string; incomplete: string | null } | undefined
   ): void {
-    footer.empty();
-    if (!compiled?.incomplete) {
+    if (!compiled || (!compiled.incomplete && !compiled.code.trim())) {
+      footer.empty();
       footer.hidden = true;
+      delete footer.dataset.state;
       return;
     }
     footer.hidden = false;
-    footer.dataset.state = "incomplete";
-    footer.createSpan({ cls: "langscape-v-footer-hint", text: compiled.incomplete });
-  }
-
-  private updateCodeDropdown(compiled: VisualCompileResult): void {
-    if (!this.codeDropdownEl || !this.codePreviewEl) return;
-    const trimmed = compiled.source.trim();
-    if (!trimmed) {
-      this.codeDropdownEl.hidden = true;
-      this.codePreviewEl.empty();
+    if (compiled.incomplete) {
+      footer.empty();
+      footer.dataset.state = "incomplete";
+      footer.createSpan({ cls: "langscape-v-footer-hint", text: compiled.incomplete });
       return;
     }
-    this.codeDropdownEl.hidden = false;
-    renderHighlightedLash(this.codePreviewEl, trimmed);
+    const trimmed = compiled.code.trim();
+    const existingCode =
+      footer.dataset.state === "valid"
+        ? footer.querySelector<HTMLElement>(".langscape-v-code-preview")
+        : null;
+    if (existingCode) {
+      renderHighlightedLash(existingCode, trimmed);
+      return;
+    }
+    footer.empty();
+    footer.dataset.state = "valid";
+    const details = footer.createEl("details", { cls: "langscape-v-code-dropdown" });
+    details.open = this.openCodeIds.has(pipelineId);
+    details.addEventListener("click", (event) => event.stopPropagation());
+    details.addEventListener("toggle", () => {
+      if (details.open) this.openCodeIds.add(pipelineId);
+      else this.openCodeIds.delete(pipelineId);
+    });
+    const summary = details.createEl("summary", { cls: "langscape-v-code-summary" });
+    setIcon(
+      summary.createSpan({ cls: "langscape-v-code-icon", attr: { "aria-hidden": "true" } }),
+      "code-2"
+    );
+    summary.createSpan({ text: t("lash.visual.showCode") });
+    const codeBox = details.createEl("pre", { cls: "langscape-v-code-box" });
+    const codeEl = codeBox.createEl("code", { cls: "langscape-v-code-preview" });
+    renderHighlightedLash(codeEl, trimmed);
   }
 
   private render(): void {
@@ -345,8 +381,6 @@ export class LashVisualBuilder {
 
     this.root.empty();
     this.footerElements.clear();
-    this.codeDropdownEl = null;
-    this.codePreviewEl = null;
 
     if (this.parseError) {
       this.renderParseError();
@@ -384,22 +418,6 @@ export class LashVisualBuilder {
         this.addPipeline();
       });
     }
-
-    // Collapsible generated code dropdown (hidden by default)
-    const codeDropdown = this.root.createEl("details", { cls: "langscape-v-code-dropdown" });
-    codeDropdown.open = this.codeOpen;
-    codeDropdown.addEventListener("click", (event) => event.stopPropagation());
-    codeDropdown.addEventListener("toggle", () => {
-      this.codeOpen = codeDropdown.open;
-    });
-    const summary = codeDropdown.createEl("summary", { cls: "langscape-v-code-summary" });
-    setIcon(summary.createSpan({ cls: "langscape-v-code-icon", attr: { "aria-hidden": "true" } }), "code-2");
-    summary.createSpan({ text: t("lash.visual.showCode") });
-    const codeBox = codeDropdown.createEl("pre", { cls: "langscape-v-code-box" });
-    const codeEl = codeBox.createEl("code", { cls: "langscape-v-code-preview" });
-    this.codeDropdownEl = codeDropdown;
-    this.codePreviewEl = codeEl;
-    this.updateCodeDropdown(compiled);
 
     if (hadFocusInside && !this.root.contains(doc.activeElement)) {
       this.root.focus({ preventScroll: true });
@@ -490,8 +508,9 @@ export class LashVisualBuilder {
     });
 
     const priorBindings = getDeclaredBindingsBefore(this.script, index);
+    const hasContent = !isPipelineEmpty(pipeline);
 
-    const showControls = isSelected && (multi || pipeline.sources.length > 0);
+    const showControls = isSelected && (multi || hasContent);
     if (multi || showControls) {
       const header = card.createDiv({ cls: "langscape-v-pipeline-header" });
       if (multi) {
@@ -520,7 +539,7 @@ export class LashVisualBuilder {
             }
           );
         }
-        if (pipeline.sources.length > 0) {
+        if (hasContent) {
           this.makeIconBtn(controls, "copy", t("lash.visual.duplicate"), false, () => {
             const clone = deepClonePipeline(pipeline);
             this.script.pipelines.splice(index + 1, 0, clone);
@@ -544,7 +563,7 @@ export class LashVisualBuilder {
 
     const body = card.createDiv({ cls: "langscape-v-pipeline-body" });
 
-    if (pipeline.sources.length === 0) {
+    if (!hasContent) {
       if (isSelected) {
         this.renderSourcePicker(body, pipeline, false);
       } else {
@@ -556,8 +575,8 @@ export class LashVisualBuilder {
 
     const footer = card.createDiv({ cls: "langscape-v-pipeline-footer" });
     this.footerElements.set(pipeline.id, footer);
-    if (pipeline.sources.length > 0) {
-      this.updatePipelineFooter(footer, compiled);
+    if (hasContent) {
+      this.updatePipelineFooter(pipeline.id, footer, compiled);
     } else {
       footer.hidden = true;
     }
@@ -589,6 +608,7 @@ export class LashVisualBuilder {
       this.renderCBlockMouth(cblock, source.flows, pipeline, pipelineIndex, false, editable);
       const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
       this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, 0, priorBindings, editable);
+      this.renderAddStepInlinePanel(cblock, pipeline, priorBindings, editable);
       return;
     }
 
@@ -598,6 +618,7 @@ export class LashVisualBuilder {
       this.renderSourcesCluster(row, pipeline, pipelineIndex, priorBindings, editable);
       this.renderStepListAndTail(row, pipeline, pipelineIndex, 0, priorBindings, editable);
       this.renderAddSourceInlinePanel(parent, pipeline, editable);
+      this.renderAddStepInlinePanel(parent, pipeline, priorBindings, editable);
       return;
     }
 
@@ -608,10 +629,10 @@ export class LashVisualBuilder {
     const topJaw = cblock.createDiv({ cls: "langscape-c-top langscape-f-row" });
     this.renderSourcesCluster(topJaw, pipeline, pipelineIndex, priorBindings, editable);
     for (let i = 0; i < cIndex; i++) {
-      this.renderArrow(topJaw);
+      if (pipeline.sources.length > 0 || i > 0) this.renderArrow(topJaw);
       this.renderOuterStepChip(topJaw, pipeline, pipelineIndex, pipeline.steps[i], i, priorBindings, editable);
     }
-    this.renderArrow(topJaw);
+    if (pipeline.sources.length > 0 || cIndex > 0) this.renderArrow(topJaw);
     const scopeChip = topJaw.createDiv({ cls: "langscape-f-chip langscape-f-chip-action langscape-c-label" });
     setIcon(
       scopeChip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }),
@@ -621,6 +642,9 @@ export class LashVisualBuilder {
     if (editable) {
       this.addChipRemove(scopeChip, () => {
         pipeline.steps.splice(cIndex, 1);
+        if (pipeline.sources.length === 0 && pipeline.steps.length === 0) {
+          pipeline.destinations = [];
+        }
         this.commitStructuralChange();
       });
     }
@@ -630,6 +654,7 @@ export class LashVisualBuilder {
 
     const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
     this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, cIndex + 1, priorBindings, editable);
+    this.renderAddStepInlinePanel(cblock, pipeline, priorBindings, editable);
   }
 
   private renderSourcesCluster(
@@ -639,6 +664,7 @@ export class LashVisualBuilder {
     priorBindings: readonly string[],
     editable: boolean
   ): void {
+    if (pipeline.sources.length === 0 && !editable) return;
     const cluster = container.createDiv({ cls: "langscape-f-cluster langscape-f-sources-cluster" });
     pipeline.sources.forEach((source, srcIdx) => {
       if (srcIdx > 0) {
@@ -658,9 +684,9 @@ export class LashVisualBuilder {
       });
       setIcon(addSrcBtn, "plus");
       addSrcBtn.addEventListener("click", () => {
-        this.addingSourceFor = this.addingSourceFor === pipeline.id ? null : pipeline.id;
-        this.addingDestFor = null;
-        this.addingInnerDestFor = null;
+        const next = this.addingSourceFor === pipeline.id ? null : pipeline.id;
+        this.clearSubPickers();
+        this.addingSourceFor = next;
         this.render();
       });
     }
@@ -676,6 +702,32 @@ export class LashVisualBuilder {
     this.renderSourcePicker(panel, pipeline, true);
   }
 
+  private renderAddStepInlinePanel(
+    parent: HTMLElement,
+    pipeline: VisualPipeline,
+    priorBindings: readonly string[],
+    editable: boolean
+  ): void {
+    if (!editable || this.addingStepFor !== pipeline.id) return;
+    const actionOpts = getTransformStepOptions(pipeline);
+    if (!actionOpts.length) return;
+    const panel = parent.createDiv({ cls: "langscape-f-add-panel" });
+    panel.createDiv({ cls: "langscape-v-picker-prompt", text: t("lash.visual.addAction") });
+    const grid = panel.createDiv({ cls: "langscape-v-choice-grid" });
+    for (const opt of actionOpts) {
+      const btn = grid.createEl("button", {
+        cls: "langscape-f-option-btn langscape-f-opt-action",
+        attr: { type: "button", "data-next-action": opt.id },
+      });
+      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
+      btn.createSpan({ text: t(opt.labelKey) });
+      btn.addEventListener("click", () => {
+        this.addingStepFor = null;
+        this.applyOuterNextStep(pipeline, opt.id, priorBindings);
+      });
+    }
+  }
+
   private renderStepListAndTail(
     container: HTMLElement,
     pipeline: VisualPipeline,
@@ -684,10 +736,15 @@ export class LashVisualBuilder {
     priorBindings: readonly string[],
     editable: boolean
   ): void {
+    const hasLeading = pipeline.sources.length > 0 || fromStepIdx > 0;
+    const tailCount = pipeline.steps.length - fromStepIdx;
+
     for (let i = fromStepIdx; i < pipeline.steps.length; i++) {
       const step = pipeline.steps[i];
-      if (step.kind === "update-properties") {
+      if (hasLeading || i > fromStepIdx) {
         this.renderArrow(container);
+      }
+      if (step.kind === "update-properties") {
         const nested = container.createDiv({ cls: "langscape-c-block langscape-c-nested" });
         const top = nested.createDiv({ cls: "langscape-c-top langscape-f-row" });
         const chip = top.createDiv({ cls: "langscape-f-chip langscape-f-chip-action" });
@@ -696,14 +753,42 @@ export class LashVisualBuilder {
         if (editable) {
           this.addChipRemove(chip, () => {
             pipeline.steps.splice(i, 1);
+            if (pipeline.sources.length === 0 && pipeline.steps.length === 0) {
+              pipeline.destinations = [];
+            }
             this.commitStructuralChange();
           });
         }
         this.renderCBlockMouth(nested, step.flows, pipeline, pipelineIndex, true, editable);
         continue;
       }
-      this.renderArrow(container);
       this.renderOuterStepChip(container, pipeline, pipelineIndex, step, i, priorBindings, editable);
+    }
+
+    // Actions `+` button whenever Save destinations already exist so users can keep adding functions
+    if (editable && pipeline.destinations.length > 0) {
+      const actionOpts = getTransformStepOptions(pipeline);
+      if (actionOpts.length > 0) {
+        if (tailCount === 0 && hasLeading) {
+          this.renderArrow(container);
+        }
+        const addStepBtn = container.createEl("button", {
+          cls: `langscape-f-add-more-btn langscape-f-add-action-btn${this.addingStepFor === pipeline.id ? " is-active" : ""}`,
+          attr: {
+            type: "button",
+            "data-add-step": "true",
+            "aria-label": t("lash.visual.addAction"),
+            title: t("lash.visual.addAction"),
+          },
+        });
+        setIcon(addStepBtn, "plus");
+        addStepBtn.addEventListener("click", () => {
+          const next = this.addingStepFor === pipeline.id ? null : pipeline.id;
+          this.clearSubPickers();
+          this.addingStepFor = next;
+          this.render();
+        });
+      }
     }
 
     if (pipeline.destinations.length > 0) {
@@ -737,9 +822,9 @@ export class LashVisualBuilder {
           });
           setIcon(addDestBtn, "plus");
           addDestBtn.addEventListener("click", () => {
-            this.addingDestFor = this.addingDestFor === pipeline.id ? null : pipeline.id;
-            this.addingSourceFor = null;
-            this.addingInnerDestFor = null;
+            const next = this.addingDestFor === pipeline.id ? null : pipeline.id;
+            this.clearSubPickers();
+            this.addingDestFor = next;
             this.render();
           });
         }
@@ -803,6 +888,29 @@ export class LashVisualBuilder {
         });
 
         if (flow.destinations.length > 0) {
+          if (editable) {
+            const innerActionOpts = getInnerTransformStepOptions(flow);
+            if (innerActionOpts.length > 0) {
+              if (flow.stages.length === 0) this.renderArrow(flowRow);
+              const addStageBtn = flowRow.createEl("button", {
+                cls: `langscape-f-add-more-btn langscape-f-add-action-btn${this.addingInnerStageFor === flow.id ? " is-active" : ""}`,
+                attr: {
+                  type: "button",
+                  "data-add-inner-stage": "true",
+                  "aria-label": t("lash.visual.addAction"),
+                  title: t("lash.visual.addAction"),
+                },
+              });
+              setIcon(addStageBtn, "plus");
+              addStageBtn.addEventListener("click", () => {
+                const next = this.addingInnerStageFor === flow.id ? null : flow.id;
+                this.clearSubPickers();
+                this.addingInnerStageFor = next;
+                this.render();
+              });
+            }
+          }
+
           this.renderArrow(flowRow);
           const destCluster = flowRow.createDiv({ cls: "langscape-f-cluster" });
           flow.destinations.forEach((dest, destIdx) => {
@@ -833,11 +941,26 @@ export class LashVisualBuilder {
               });
               setIcon(addBtn, "plus");
               addBtn.addEventListener("click", () => {
-                this.addingInnerDestFor = this.addingInnerDestFor === flow.id ? null : flow.id;
-                this.addingSourceFor = null;
-                this.addingDestFor = null;
+                const next = this.addingInnerDestFor === flow.id ? null : flow.id;
+                this.clearSubPickers();
+                this.addingInnerDestFor = next;
                 this.render();
               });
+            }
+            if (this.addingInnerStageFor === flow.id) {
+              const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
+              for (const opt of getInnerTransformStepOptions(flow)) {
+                const btn = group.createEl("button", {
+                  cls: "langscape-f-option-btn langscape-f-opt-action",
+                  attr: { type: "button", "data-inner-next": opt.id },
+                });
+                setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
+                btn.createSpan({ text: t(opt.labelKey) });
+                btn.addEventListener("click", () => {
+                  this.addingInnerStageFor = null;
+                  this.applyInnerNextStep(flow, opt.id);
+                });
+              }
             }
             if (this.addingInnerDestFor === flow.id && moreInner.length > 0) {
               const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
@@ -1229,16 +1352,10 @@ export class LashVisualBuilder {
           }),
       },
       {
-        id: "text",
-        icon: "type",
-        label: t("lash.visual.source.text"),
-        onClick: () => pushSource({ kind: "text", value: "" }),
-      },
-      {
-        id: "lash-call",
-        icon: "terminal",
-        label: t("lash.visual.source.lash"),
-        onClick: () => pushSource({ kind: "lash-call", script: "", args: [] }),
+        id: "arg",
+        icon: "variable",
+        label: t("lash.visual.source.arg"),
+        onClick: () => pushSource({ kind: "arg", index: nextArgumentIndex(pipeline.sources) }),
       },
     ];
 
@@ -1250,6 +1367,30 @@ export class LashVisualBuilder {
       setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), choice.icon);
       btn.createSpan({ text: choice.label });
       btn.addEventListener("click", choice.onClick);
+    }
+
+    // On a fresh blank block, allow starting directly with a zero-argument Script (.lash) action!
+    if (!appending) {
+      grid.createSpan({ cls: "langscape-f-next-sep", attr: { "aria-hidden": "true" } });
+      const scriptBtn = grid.createEl("button", {
+        cls: "langscape-f-option-btn langscape-f-opt-action",
+        attr: { type: "button", "data-start-action": "lash" },
+      });
+      setIcon(
+        scriptBtn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }),
+        "terminal"
+      );
+      scriptBtn.createSpan({ text: t("lash.visual.step.lash") });
+      scriptBtn.addEventListener("click", () => {
+        pipeline.steps.push({
+          id: nextVisualId("s"),
+          kind: "lash",
+          script: this.vaultData?.lashFiles?.length === 1 ? this.vaultData.lashFiles[0] : "",
+          args: [],
+        });
+        this.addingSourceFor = null;
+        this.commitStructuralChange();
+      });
     }
   }
 
@@ -1316,51 +1457,25 @@ export class LashVisualBuilder {
         chip.createSpan({ text: t("lash.visual.source.newNote") });
         break;
       case "text":
-      case "arg": {
-        if (editable) {
-          const modeSelect = chip.createEl("select", { cls: "langscape-v-select" });
-          const textOpt = modeSelect.createEl("option", {
-            text: t("lash.visual.valueFixedText"),
-            attr: { value: "text" },
-          });
-          const argOpt = modeSelect.createEl("option", {
-            text: t("lash.visual.valueScriptInput"),
-            attr: { value: "arg" },
-          });
-          if (source.kind === "arg") argOpt.selected = true;
-          else textOpt.selected = true;
-          modeSelect.addEventListener("change", () => {
-            pipeline.sources[srcIdx] =
-              modeSelect.value === "arg"
-                ? { kind: "arg", index: 1 }
-                : { kind: "text", value: "" };
-            this.commitStructuralChange();
-          });
-        } else {
-          setIcon(
-            chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }),
-            source.kind === "arg" ? "variable" : "type"
-          );
-        }
-        if (source.kind === "text") {
-          this.makeTextField(chip, source.value, '"hello"', editable, false, (val) => {
-            source.value = val;
-            this.commitInlineChange();
-          });
-        } else {
-          this.renderArgPicker(chip, source.index, editable, (idx) => {
-            source.index = idx;
-            this.commitStructuralChange();
-          });
-        }
+        setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "type");
+        this.makeTextField(chip, source.value, '"hello"', editable, false, (val) => {
+          source.value = val;
+          this.commitInlineChange();
+        });
         break;
-      }
+      case "arg":
+        setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "variable");
+        this.renderArgPicker(chip, source.index, editable, (idx) => {
+          source.index = idx;
+          this.commitStructuralChange();
+        });
+        break;
       case "lash-call":
         this.makeLashPill(chip, source.script, editable, (chosen) => {
           source.script = chosen;
           this.commitStructuralChange();
         });
-        this.renderInlineCallArgs(chip, source.args, editable);
+        if (source.args.length) this.renderInlineCallArgs(chip, source.args, editable);
         break;
       case "raw":
         this.makeTextField(chip, source.code, "input", editable, true, (val) => {
@@ -1453,7 +1568,7 @@ export class LashVisualBuilder {
           step.script = chosen;
           this.commitStructuralChange();
         });
-        this.renderInlineCallArgs(chip, step.args, editable);
+        if (step.args.length) this.renderInlineCallArgs(chip, step.args, editable);
         break;
       case "merge-note":
         chip.createSpan({ cls: "langscape-f-mini-arrow", text: "+" });
@@ -1496,6 +1611,9 @@ export class LashVisualBuilder {
     if (editable) {
       this.addChipRemove(chip, () => {
         pipeline.steps.splice(stepIdx, 1);
+        if (pipeline.sources.length === 0 && pipeline.steps.length === 0) {
+          pipeline.destinations = [];
+        }
         this.commitStructuralChange();
       });
     }
@@ -1729,17 +1847,6 @@ export class LashVisualBuilder {
         }
       });
       parent.createSpan({ cls: "langscape-f-paren", text: ")" });
-    }
-    if (editable) {
-      const addArg = parent.createEl("button", {
-        cls: "langscape-f-add-arg-btn",
-        attr: { type: "button", title: t("lash.visual.addArgument"), "aria-label": t("lash.visual.addArgument") },
-      });
-      setIcon(addArg, "plus");
-      addArg.addEventListener("click", () => {
-        args.push({ source: { kind: "text", value: "" }, stages: [] });
-        this.commitStructuralChange();
-      });
     }
   }
 

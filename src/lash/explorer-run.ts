@@ -227,12 +227,16 @@ export function registerLashExplorerRunner(
     const existing = titleEl.querySelector<HTMLButtonElement>(
       ":scope > .langscape-lash-explorer-run"
     );
+    const tagEl = titleEl.querySelector<HTMLElement>(":scope > .nav-file-tag");
     if (!isLash) {
       existing?.remove();
       return;
     }
     if (existing) {
       existing.dataset.path = path;
+      if (tagEl && existing.nextElementSibling !== tagEl) {
+        titleEl.insertBefore(existing, tagEl);
+      }
       return;
     }
 
@@ -268,12 +272,20 @@ export function registerLashExplorerRunner(
       });
     });
 
-    titleEl.appendChild(btn);
+    if (tagEl) {
+      titleEl.insertBefore(btn, tagEl);
+    } else {
+      titleEl.appendChild(btn);
+    }
   };
 
   const scanNode = (node: Node): void => {
     if (!(node instanceof HTMLElement)) return;
     if (node.classList.contains("langscape-lash-explorer-run")) return;
+    if (node.classList.contains("nav-file-tag") && node.parentElement?.matches(".nav-file-title[data-path]")) {
+      decorateTitle(node.parentElement);
+      return;
+    }
     if (node.matches(".nav-file-title[data-path]")) {
       decorateTitle(node);
     }
