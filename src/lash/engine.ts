@@ -6,7 +6,7 @@ import {
   type Row,
 } from "./bindings";
 import { Note } from "./markdown";
-import { parseLash, type Expression, type Field, type Pipeline } from "./parser";
+import { parseLash, type Destination, type Expression, type Field, type Pipeline } from "./parser";
 
 export interface LashHost {
   files: string[];
@@ -173,8 +173,15 @@ export async function evaluateLash(
   ): Promise<boolean> {
     const staticLashCalls = new Set<string>();
     for (const pipeline of script) {
-      if (pipeline.destination) return false;
-      if (exprHasDynamicCall(pipeline.value, staticLashCalls)) return false;
+      if (pipeline.branches) {
+        for (const branch of pipeline.branches) {
+          if (branch.destinations.length) return false;
+          if (exprHasDynamicCall(branch.value, staticLashCalls)) return false;
+        }
+      } else {
+        if (pipeline.destination || pipeline.destinations?.length) return false;
+        if (exprHasDynamicCall(pipeline.value, staticLashCalls)) return false;
+      }
     }
     for (const calleePath of staticLashCalls) {
       if (checking.has(calleePath)) return false;
@@ -392,11 +399,15 @@ export async function evaluateLash(
     bases?: Note[]
   ): Promise<Note[]> {
     const columns = ctx.rows.map(() => new Map<string, string>());
-    for (const { field, value } of expr.assignments) {
-      const values = await evaluate(value, ctx, bases);
+    for (const assignment of expr.assignments) {
+      const targets = assignment.fields ?? [assignment.field];
+      const values = await evaluate(assignment.value, ctx, bases);
       for (const [index, row] of ctx.rows.entries()) {
-        if (field.owner) await ownerNote(field.owner, row, ctx);
-        columns[index].set(field.key, text(values[index]));
+        const valueText = text(values[index]);
+        for (const field of targets) {
+          if (field.owner) await ownerNote(field.owner, row, ctx);
+          columns[index].set(field.key, valueText);
+        }
       }
     }
     return columns.map((fields, i) =>
@@ -533,79 +544,90 @@ export async function evaluateLash(
     const { getArgString } = makeArgLookup(argColumns);
     let groups: BindingGroup[] = [];
 
-    for (let stmtIndex = 0; stmtIndex < script.length; stmtIndex++) {
-      const pipeline = script[stmtIndex];
-      const isLast = stmtIndex === script.length - 1;
-      const wantReturn = mode === "value" && isLast;
-
+    async function runBranch(
+      value: Expression,
+      destinations: Destination[],
+      baseGroups: BindingGroup[],
+      wantReturn: boolean
+    ): Promise<{ nextGroups: BindingGroup[]; returned: Value[] | null }> {
       let execRows: Row[];
+      let nextGroups: BindingGroup[];
       try {
         const expanded = expandPipeline(
-          pipeline,
-          groups,
+          { value, destination: destinations[0], destinations },
+          baseGroups,
           invocationCount,
           virtualFiles,
           getArgString
         );
         execRows = expanded.execRows;
-        groups = expanded.nextGroups;
+        nextGroups = expanded.nextGroups;
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("Line ")) throw error;
         throw new Error(
-          `Line ${pipeline.value.line}: ${error instanceof Error ? error.message : error}`
+          `Line ${value.line}: ${error instanceof Error ? error.message : error}`
         );
       }
 
       const ctx: EvalContext = { rows: execRows, argColumns, callStack };
-      const { value, destination } = pipeline;
 
-      if (destination) {
+      if (destinations.length) {
         if (wantReturn) {
-          throw new Error(`Line ${destination.line}: Script does not return a value.`);
+          throw new Error(`Line ${destinations[0].line}: Script does not return a value.`);
         }
         const results = await evaluate(value, ctx);
-        try {
-          if (destination.kind === "file") {
-            if (/^\$\d+$/.test(destination.path)) {
-              throw new Error(`Cannot write to script argument ${destination.path}.`);
-            }
-            const pipelineWrites = new Map<string, string>();
-            for (const [index, row] of execRows.entries()) {
-              const path = pathFor(destination.path, row.bindings, row.callId, getArgString);
-              if (pipelineWrites.has(path)) throw new Error(`Multiple writes to ${path}.`);
-              pipelineWrites.set(path, render(results[index]));
-            }
-            for (const [path, content] of pipelineWrites) {
-              commitVirtualWrite(path, content);
-            }
-          } else {
-            if (/^\$\d+$/.test(destination.field.owner)) {
-              throw new Error(`Cannot write to script argument ${destination.field.owner}.`);
-            }
-            const pipelineProps = new Map<string, Map<string, string>>();
-            for (const [index, row] of execRows.entries()) {
-              const path = ownerPath(destination.field.owner, row, getArgString);
-              const key = destination.field.key;
-              let fields = pipelineProps.get(path);
-              if (!fields) {
-                fields = new Map();
-                pipelineProps.set(path, fields);
+        const pipelineFileWrites = new Map<string, string>();
+        const pipelineProps = new Map<string, Map<string, string>>();
+        for (const destination of destinations) {
+          try {
+            if (destination.kind === "file") {
+              if (/^\$\d+$/.test(destination.path)) {
+                throw new Error(`Cannot write to script argument ${destination.path}.`);
               }
-              if (fields.has(key)) throw new Error(`Multiple writes to ${path}:${key}.`);
-              fields.set(key, text(results[index]));
+              for (const [index, row] of execRows.entries()) {
+                const path = pathFor(destination.path, row.bindings, row.callId, getArgString);
+                if (pipelineFileWrites.has(path) || pipelineProps.has(path)) {
+                  throw new Error(`Multiple writes to ${path}.`);
+                }
+                pipelineFileWrites.set(path, render(results[index]));
+              }
+            } else {
+              if (/^\$\d+$/.test(destination.field.owner)) {
+                throw new Error(`Cannot write to script argument ${destination.field.owner}.`);
+              }
+              for (const [index, row] of execRows.entries()) {
+                const path = ownerPath(destination.field.owner, row, getArgString);
+                const key = destination.field.key;
+                if (pipelineFileWrites.has(path)) {
+                  throw new Error(`Multiple writes to ${path}.`);
+                }
+                let fields = pipelineProps.get(path);
+                if (!fields) {
+                  fields = new Map();
+                  pipelineProps.set(path, fields);
+                }
+                if (fields.has(key)) throw new Error(`Multiple writes to ${path}:${key}.`);
+                fields.set(key, text(results[index]));
+              }
             }
-            for (const [path, fields] of pipelineProps) {
-              const base = virtualFileSet.has(path) ? await readNote(path) : Note.read(path, "");
-              commitVirtualWrite(path, base.withFields(fields).render());
-            }
+          } catch (error) {
+            if (error instanceof Error && error.message.startsWith("Line ")) throw error;
+            throw new Error(
+              `Line ${destination.line}: ${error instanceof Error ? error.message : error}`
+            );
           }
-        } catch (error) {
-          if (error instanceof Error && error.message.startsWith("Line ")) throw error;
-          throw new Error(
-            `Line ${destination.line}: ${error instanceof Error ? error.message : error}`
-          );
         }
-      } else if (wantReturn) {
+        for (const [path, content] of pipelineFileWrites) {
+          commitVirtualWrite(path, content);
+        }
+        for (const [path, fields] of pipelineProps) {
+          const base = virtualFileSet.has(path) ? await readNote(path) : Note.read(path, "");
+          commitVirtualWrite(path, base.withFields(fields).render());
+        }
+        return { nextGroups, returned: null };
+      }
+
+      if (wantReturn) {
         const results = await evaluate(value, ctx);
         const returned: Value[] = new Array(invocationCount);
         const counts = new Array<number>(invocationCount).fill(0);
@@ -625,9 +647,34 @@ export async function evaluateLash(
             );
           }
         }
-        return returned;
+        return { nextGroups, returned };
+      }
+
+      await evaluateStatement(value, ctx);
+      return { nextGroups, returned: null };
+    }
+
+    for (let stmtIndex = 0; stmtIndex < script.length; stmtIndex++) {
+      const pipeline = script[stmtIndex];
+      const isLast = stmtIndex === script.length - 1;
+      const wantReturn = mode === "value" && isLast;
+
+      if (pipeline.branches && pipeline.branches.length > 1) {
+        if (wantReturn) {
+          throw new Error(
+            `Line ${pipeline.value.line}: Expected a single return value per call, got more than one.`
+          );
+        }
+        const baseGroups = groups;
+        for (const branch of pipeline.branches) {
+          await runBranch(branch.value, branch.destinations, baseGroups, false);
+        }
       } else {
-        await evaluateStatement(value, ctx);
+        const destinations =
+          pipeline.destinations ?? (pipeline.destination ? [pipeline.destination] : []);
+        const outcome = await runBranch(pipeline.value, destinations, groups, wantReturn);
+        groups = outcome.nextGroups;
+        if (outcome.returned) return outcome.returned;
       }
     }
 

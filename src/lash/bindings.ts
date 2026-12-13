@@ -69,7 +69,9 @@ function collectNamedVarsInExpr(expr: Expression, out: Set<string>): void {
       break;
     case "note":
       for (const assignment of expr.assignments) {
-        collectNamedVarsInString(assignment.field.owner, out);
+        for (const field of assignment.fields ?? [assignment.field]) {
+          collectNamedVarsInString(field.owner, out);
+        }
         collectNamedVarsInExpr(assignment.value, out);
       }
       break;
@@ -79,11 +81,12 @@ function collectNamedVarsInExpr(expr: Expression, out: Set<string>): void {
 export function referencedNamedVars(pipeline: Pipeline): Set<string> {
   const out = new Set<string>();
   collectNamedVarsInExpr(pipeline.value, out);
-  if (pipeline.destination) {
-    if (pipeline.destination.kind === "file") {
-      collectNamedVarsInString(pipeline.destination.path, out);
+  const destinations = pipeline.destinations ?? (pipeline.destination ? [pipeline.destination] : []);
+  for (const dest of destinations) {
+    if (dest.kind === "file") {
+      collectNamedVarsInString(dest.path, out);
     } else {
-      collectNamedVarsInString(pipeline.destination.field.owner, out);
+      collectNamedVarsInString(dest.field.owner, out);
     }
   }
   return out;

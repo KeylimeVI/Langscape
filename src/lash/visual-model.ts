@@ -27,12 +27,12 @@ export type VisualPropertyDestination =
   | { kind: "property"; property: string }
   | { kind: "same" };
 
-/** Recursive inner pipeline inside a note C-block: source -> stages -> destination. */
+/** Recursive inner pipeline inside a note C-block: source -> stages -> destinations. */
 export interface VisualPropertyFlow {
   id: string;
   source: VisualMiniSource | null;
   stages: VisualMiniStage[];
-  destination: VisualPropertyDestination | null;
+  destinations: VisualPropertyDestination[];
 }
 
 export type VisualSource =
@@ -76,6 +76,7 @@ export type VisualStep =
 
 export type VisualDestination =
   | { kind: "in-place" }
+  | { kind: "print" }
   | { kind: "folder-notes"; folder: string; binding: string }
   | { kind: "file"; path: string }
   | {
@@ -89,9 +90,9 @@ export type VisualDestination =
 
 export interface VisualPipeline {
   id: string;
-  source: VisualSource | null;
+  sources: VisualSource[];
   steps: VisualStep[];
-  destination: VisualDestination | null;
+  destinations: VisualDestination[];
 }
 
 export interface VisualScript {
@@ -111,7 +112,8 @@ export type NextStepActionId =
   | "dest-in-place"
   | "dest-folder"
   | "dest-file"
-  | "dest-property";
+  | "dest-property"
+  | "dest-print";
 
 export type NextPropertyActionId =
   | "lsc"
@@ -135,7 +137,8 @@ export interface NextStepOption {
     | "lash.visual.dest.inPlace"
     | "lash.visual.dest.folder"
     | "lash.visual.dest.file"
-    | "lash.visual.dest.property";
+    | "lash.visual.dest.property"
+    | "lash.visual.dest.print";
 }
 
 export interface NextPropertyOption {
@@ -165,9 +168,9 @@ export function nextVisualId(prefix = "v"): string {
 export function createEmptyPipeline(): VisualPipeline {
   return {
     id: nextVisualId("p"),
-    source: null,
+    sources: [],
     steps: [],
-    destination: null,
+    destinations: [],
   };
 }
 
@@ -176,7 +179,7 @@ export function createEmptyPropertyFlow(): VisualPropertyFlow {
     id: nextVisualId("pf"),
     source: null,
     stages: [],
-    destination: null,
+    destinations: [],
   };
 }
 
@@ -208,30 +211,31 @@ export function buildFolderNotePattern(folder: string, binding: string): string 
   return cleanFolder ? `${cleanFolder}/${cleanBinding}.md` : `${cleanBinding}.md`;
 }
 
+function getSourceFlowType(source: VisualSource): Exclude<FlowType, "none"> {
+  switch (source.kind) {
+    case "folder-notes":
+    case "file":
+    case "binding":
+    case "new-note":
+      return "note";
+    case "property":
+    case "text":
+    case "arg":
+      return "text";
+    case "lash-call":
+    case "raw":
+      return "any";
+  }
+}
+
 /** Compute the value type carried by a pipeline after `stepCount` steps (defaults to all steps). */
 export function getPipelineFlowType(
   pipeline: VisualPipeline,
   stepCount = pipeline.steps.length
 ): FlowType {
-  if (!pipeline.source) return "none";
-  let current: FlowType;
-  switch (pipeline.source.kind) {
-    case "folder-notes":
-    case "file":
-    case "binding":
-    case "new-note":
-      current = "note";
-      break;
-    case "property":
-    case "text":
-    case "arg":
-      current = "text";
-      break;
-    case "lash-call":
-    case "raw":
-      current = "any";
-      break;
-  }
+  if (!pipeline.sources.length) return "none";
+  const sourceTypes = new Set(pipeline.sources.map(getSourceFlowType));
+  let current: FlowType = sourceTypes.size === 1 ? [...sourceTypes][0] : "any";
   const limit = Math.min(stepCount, pipeline.steps.length);
   for (let i = 0; i < limit; i++) {
     const step = pipeline.steps[i];
@@ -256,49 +260,61 @@ export function getPipelineFlowType(
   return current;
 }
 
-/** Whether the pipeline's starting source is a vault note/folder/property that can be updated in place. */
+/** Whether every starting source in this pipeline can be updated in place. */
 export function canUpdateInPlace(pipeline: VisualPipeline): boolean {
-  if (!pipeline.source) return false;
-  switch (pipeline.source.kind) {
-    case "folder-notes":
-    case "file":
-    case "property":
-    case "binding":
-      return true;
-    default:
-      return false;
-  }
+  if (!pipeline.sources.length) return false;
+  return pipeline.sources.every((source) => {
+    switch (source.kind) {
+      case "folder-notes":
+      case "file":
+      case "property":
+      case "binding":
+        return true;
+      default:
+        return false;
+    }
+  });
 }
 
-/** Whether this pipeline processes a batch of multiple notes from a folder. */
+/** Whether this pipeline processes multiple notes/items (so a single static file output would collide). */
 export function isFolderBatchPipeline(pipeline: VisualPipeline): boolean {
-  if (!pipeline.source) return false;
-  if (pipeline.source.kind === "folder-notes" || pipeline.source.kind === "binding") return true;
-  if (pipeline.source.kind === "property" && pipeline.source.targetKind !== "file") return true;
+  if (!pipeline.sources.length) return false;
+  if (pipeline.sources.length > 1) return true;
+  const source = pipeline.sources[0];
+  if (source.kind === "folder-notes" || source.kind === "binding") return true;
+  if (source.kind === "property" && source.targetKind !== "file") return true;
   return pipeline.steps.some((step) => step.kind === "merge-note" && step.targetKind === "folder");
 }
 
-/** Named or anonymous bindings available inside this pipeline. */
+function sourceBindings(source: VisualSource): string[] {
+  if (source.kind === "folder-notes") return [normalizeBindingName(source.binding)];
+  if (source.kind === "property" && source.targetKind === "folder") {
+    return [normalizeBindingName(source.binding)];
+  }
+  return [];
+}
+
+/** Named or anonymous bindings guaranteed to be available across every source branch of this pipeline. */
 export function getAvailableBindingsForPipeline(
   pipeline: VisualPipeline,
   priorBindings: readonly string[]
 ): string[] {
-  const bindings: string[] = [];
-  const add = (name: string) => {
-    if (name && !bindings.includes(name)) bindings.push(name);
-  };
-  if (pipeline.source?.kind === "folder-notes") {
-    add(normalizeBindingName(pipeline.source.binding));
-  } else if (pipeline.source?.kind === "property" && pipeline.source.targetKind === "folder") {
-    add(normalizeBindingName(pipeline.source.binding));
-  }
+  const shared = new Set<string>(priorBindings);
   for (const step of pipeline.steps) {
     if (step.kind === "merge-note" && step.targetKind === "folder") {
-      add(normalizeBindingName(step.binding));
+      shared.add(normalizeBindingName(step.binding));
     }
   }
-  for (const name of priorBindings) add(name);
-  return bindings;
+  if (!pipeline.sources.length) return [...shared];
+
+  const perSource = pipeline.sources.map((src) => new Set([...sourceBindings(src), ...shared]));
+  const common: string[] = [];
+  for (const candidate of perSource[0]) {
+    if (candidate && perSource.every((set) => set.has(candidate))) {
+      common.push(candidate);
+    }
+  }
+  return common;
 }
 
 /** Named bindings ($name, excluding *) declared by pipelines strictly before `pipelineIndex`. */
@@ -310,56 +326,122 @@ export function getDeclaredBindingsBefore(script: VisualScript, pipelineIndex: n
   };
   for (let i = 0; i < Math.min(pipelineIndex, script.pipelines.length); i++) {
     const p = script.pipelines[i];
-    if (p.source?.kind === "folder-notes") add(p.source.binding);
-    if (p.source?.kind === "property" && p.source.targetKind === "folder") add(p.source.binding);
-    for (const step of p.steps) {
-      if (step.kind === "merge-note" && step.targetKind === "folder") add(step.binding);
+    if (p.sources.length === 1) {
+      for (const name of sourceBindings(p.sources[0])) add(name);
+      for (const step of p.steps) {
+        if (step.kind === "merge-note" && step.targetKind === "folder") add(step.binding);
+      }
     }
   }
   return declared;
 }
 
-function propertyFlowTargetName(flow: VisualPropertyFlow): string | null {
-  if (!flow.destination) return null;
-  if (flow.destination.kind === "property") {
-    return flow.destination.property.trim() || null;
+function propertyFlowTargetNames(flow: VisualPropertyFlow): string[] {
+  const names: string[] = [];
+  for (const dest of flow.destinations) {
+    if (dest.kind === "property") {
+      const name = dest.property.trim();
+      if (name) names.push(name);
+    } else if (flow.source?.kind === "base-property") {
+      const name = flow.source.property.trim();
+      if (name) names.push(name);
+    }
   }
-  return flow.source?.kind === "base-property" ? flow.source.property.trim() || null : null;
+  return names;
 }
 
 /** Properties created or updated by earlier pipelines, for surfacing as suggestions in later pipelines. */
 export function getVirtualPropertiesBefore(script: VisualScript, pipelineIndex: number): string[] {
   const props = new Set<string>();
   const addFlow = (flow: VisualPropertyFlow) => {
-    const name = propertyFlowTargetName(flow);
-    if (name) props.add(name);
+    for (const name of propertyFlowTargetNames(flow)) props.add(name);
   };
   for (let i = 0; i < Math.min(pipelineIndex, script.pipelines.length); i++) {
     const p = script.pipelines[i];
-    if (p.source?.kind === "new-note") {
-      for (const f of p.source.flows) addFlow(f);
+    for (const src of p.sources) {
+      if (src.kind === "new-note") {
+        for (const f of src.flows) addFlow(f);
+      }
     }
     for (const step of p.steps) {
       if (step.kind === "update-properties") {
         for (const f of step.flows) addFlow(f);
       }
     }
-    if (p.destination?.kind === "property" && p.destination.property.trim()) {
-      props.add(p.destination.property.trim());
+    for (const dest of p.destinations) {
+      if (dest.kind === "property" && dest.property.trim()) {
+        props.add(dest.property.trim());
+      }
     }
   }
   return [...props].sort((a, b) => a.localeCompare(b));
 }
 
+/** Save destination options valid for the current pipeline state (used both initially and for `+` multi-save). */
+export function getSaveDestinationOptions(
+  pipeline: VisualPipeline,
+  priorBindings: readonly string[]
+): NextStepOption[] {
+  if (!pipeline.sources.length) return [];
+  const flow = getPipelineFlowType(pipeline);
+  const bindings = getAvailableBindingsForPipeline(pipeline, priorBindings);
+  const isBatch = isFolderBatchPipeline(pipeline);
+  const hasInPlace = pipeline.destinations.some((d) => d.kind === "in-place");
+  const hasPrint = pipeline.destinations.some((d) => d.kind === "print");
+  const options: NextStepOption[] = [];
+
+  if (canUpdateInPlace(pipeline) && !hasInPlace) {
+    options.push({
+      id: "dest-in-place",
+      category: "save",
+      icon: "refresh-cw",
+      labelKey: "lash.visual.dest.inPlace",
+    });
+  }
+  if (bindings.length > 0) {
+    options.push({
+      id: "dest-folder",
+      category: "save",
+      icon: "folder-output",
+      labelKey: "lash.visual.dest.folder",
+    });
+  }
+  if (!isBatch) {
+    options.push({
+      id: "dest-file",
+      category: "save",
+      icon: "file-output",
+      labelKey: "lash.visual.dest.file",
+    });
+  }
+  if (flow === "text" || flow === "any") {
+    options.push({
+      id: "dest-property",
+      category: "save",
+      icon: "tag",
+      labelKey: "lash.visual.dest.property",
+    });
+  }
+  if (!hasPrint) {
+    options.push({
+      id: "dest-print",
+      category: "save",
+      icon: "printer",
+      labelKey: "lash.visual.dest.print",
+    });
+  }
+  return options;
+}
+
 /**
  * Progressive disclosure for an outer pipeline: compute ONLY the focused, valid next actions
- * given its current source, steps, value type, and whether it is a folder batch.
+ * given its current sources, steps, value type, and whether it is a batch.
  */
 export function getNextStepOptions(
   pipeline: VisualPipeline,
   priorBindings: readonly string[]
 ): NextStepOption[] {
-  if (!pipeline.source || pipeline.destination) return [];
+  if (!pipeline.sources.length || pipeline.destinations.length > 0) return [];
   const flow = getPipelineFlowType(pipeline);
   const options: NextStepOption[] = [];
 
@@ -372,9 +454,9 @@ export function getNextStepOptions(
     });
     if (
       pipeline.steps.length === 0 &&
-      (pipeline.source.kind === "folder-notes" ||
-        pipeline.source.kind === "file" ||
-        pipeline.source.kind === "binding")
+      pipeline.sources.every(
+        (s) => s.kind === "folder-notes" || s.kind === "file" || s.kind === "binding"
+      )
     ) {
       options.push({
         id: "select-property",
@@ -409,55 +491,15 @@ export function getNextStepOptions(
     labelKey: "lash.visual.step.lash",
   });
 
-  // Save / terminal options
-  const bindings = getAvailableBindingsForPipeline(pipeline, priorBindings);
-  const isBatch = isFolderBatchPipeline(pipeline);
-  if (canUpdateInPlace(pipeline)) {
-    options.push({
-      id: "dest-in-place",
-      category: "save",
-      icon: "refresh-cw",
-      labelKey: "lash.visual.dest.inPlace",
-    });
-  }
-  if (bindings.length > 0) {
-    options.push({
-      id: "dest-folder",
-      category: "save",
-      icon: "folder-output",
-      labelKey: "lash.visual.dest.folder",
-    });
-  }
-  if (!isBatch) {
-    options.push({
-      id: "dest-file",
-      category: "save",
-      icon: "file-output",
-      labelKey: "lash.visual.dest.file",
-    });
-  }
-  if (flow === "text" || flow === "any") {
-    options.push({
-      id: "dest-property",
-      category: "save",
-      icon: "tag",
-      labelKey: "lash.visual.dest.property",
-    });
-  }
-
+  options.push(...getSaveDestinationOptions(pipeline, priorBindings));
   return options;
 }
 
-/**
- * Progressive disclosure for an inner property flow inside an Edit-note C-block:
- * mirrors the exact same Transform | Save pattern recursively!
- */
-export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
-  if (!flow.source || flow.destination) return [];
+/** Save destination options valid inside an inner property flow (supports saving to multiple properties). */
+export function getInnerSaveDestinationOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
+  if (!flow.source) return [];
+  const hasSame = flow.destinations.some((d) => d.kind === "same");
   const options: NextPropertyOption[] = [
-    { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
-    { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
-    { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
     {
       id: "dest-property",
       category: "save",
@@ -465,7 +507,7 @@ export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextProper
       labelKey: "lash.visual.dest.property",
     },
   ];
-  if (flow.source.kind === "base-property" && flow.stages.length > 0) {
+  if (flow.source.kind === "base-property" && flow.stages.length > 0 && !hasSame) {
     options.push({
       id: "dest-same",
       category: "save",
@@ -474,6 +516,20 @@ export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextProper
     });
   }
   return options;
+}
+
+/**
+ * Progressive disclosure for an inner property flow inside an Edit-note C-block:
+ * mirrors the exact same Transform | Save pattern recursively!
+ */
+export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextPropertyOption[] {
+  if (!flow.source || flow.destinations.length > 0) return [];
+  return [
+    { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
+    { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
+    { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
+    ...getInnerSaveDestinationOptions(flow),
+  ];
 }
 
 // ============================================================================
@@ -499,7 +555,10 @@ export function astExprToLash(expr: Expression): string {
       return `${formatLashToken(expr.callee)}(${expr.args.map(astExprToLash).join(", ")})`;
     case "note": {
       if (!expr.assignments.length) return "{}";
-      const lines = expr.assignments.map((a) => `  ${astExprToLash(a.value)} >> ${formatField(a.field)}`);
+      const lines = expr.assignments.map((a) => {
+        const targets = (a.fields ?? [a.field]).map(formatField).join(", ");
+        return `  ${astExprToLash(a.value)} >> ${targets}`;
+      });
       return `{\n${lines.join("\n")}\n}`;
     }
     case "merge": {
@@ -583,21 +642,24 @@ function parsePropertyFlows(
   expr: Extract<Expression, { kind: "note" }>,
   baseOwner?: string
 ): { owner?: string; flows: VisualPropertyFlow[] } {
-  const owners = new Set(expr.assignments.map((a) => a.field.owner).filter(Boolean));
+  const allFields = expr.assignments.flatMap((a) => a.fields ?? [a.field]);
+  const owners = new Set(allFields.map((f) => f.owner).filter(Boolean));
   const commonOwner = owners.size === 1 ? [...owners][0] : baseOwner;
   const flows: VisualPropertyFlow[] = expr.assignments.map((a) => {
     const mini = parseMiniExpr(a.value, commonOwner);
-    const isSameInPlace =
-      mini.source.kind === "base-property" &&
-      mini.source.property === a.field.key &&
-      mini.stages.length > 0;
+    const targets = a.fields ?? [a.field];
+    const destinations: VisualPropertyDestination[] = targets.map((field) => {
+      const isSameInPlace =
+        mini.source.kind === "base-property" &&
+        mini.source.property === field.key &&
+        mini.stages.length > 0;
+      return isSameInPlace ? { kind: "same" } : { kind: "property", property: field.key };
+    });
     return {
       id: nextVisualId("pf"),
       source: mini.source,
       stages: mini.stages,
-      destination: isSameInPlace
-        ? { kind: "same" }
-        : { kind: "property", property: a.field.key },
+      destinations,
     };
   });
   return { owner: owners.size === 1 ? [...owners][0] : undefined, flows };
@@ -696,10 +758,10 @@ function sourceTargetSpec(
 
 function parseVisualDestination(
   dest: Destination,
-  source: VisualSource,
+  sources: readonly VisualSource[],
   steps: readonly VisualStep[]
 ): VisualDestination {
-  const srcSpec = sourceTargetSpec(source, steps);
+  const srcSpec = sources.length === 1 ? sourceTargetSpec(sources[0], steps) : null;
   if (dest.kind === "file") {
     if (srcSpec?.kind === "file" && srcSpec.path === dest.path) {
       return { kind: "in-place" };
@@ -741,21 +803,10 @@ function parseVisualDestination(
   return { kind: "raw", code: formatField(dest.field) };
 }
 
-function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
-  const chain: Array<{ op: ">" | "+"; expr: Expression }> = [];
-  let cur: Expression = pipeline.value;
-  while (cur.kind === "pipe" || cur.kind === "merge") {
-    if (cur.kind === "pipe") {
-      chain.unshift({ op: ">", expr: cur.stage });
-      cur = cur.input;
-    } else {
-      chain.unshift({ op: "+", expr: cur.right });
-      cur = cur.left;
-    }
-  }
-
-  const source = parseVisualSource(cur);
-  const ownerHint = sourceOwnerHint(source);
+function parseStepChain(
+  chain: Array<{ op: ">" | "+"; expr: Expression }>,
+  ownerHint?: string
+): VisualStep[] {
   const steps: VisualStep[] = [];
 
   for (const item of chain) {
@@ -857,15 +908,70 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
     }
   }
 
-  const destination = pipeline.destination
-    ? parseVisualDestination(pipeline.destination, source, steps)
-    : null;
+  return steps;
+}
+
+function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
+  if (pipeline.multiInputs) {
+    const { sources: rawSources, merges, stages, inPlace, extraDestinations } = pipeline.multiInputs;
+    const sources = rawSources.map(parseVisualSource);
+    const chain: Array<{ op: ">" | "+"; expr: Expression }> = [
+      ...merges.map((expr) => ({ op: "+" as const, expr })),
+      ...stages.map((expr) => ({ op: ">" as const, expr })),
+    ];
+    const steps = parseStepChain(chain);
+    let hasTrailingPrint = false;
+    while (steps.length > 0 && steps[steps.length - 1].kind === "print") {
+      steps.pop();
+      hasTrailingPrint = true;
+    }
+    const destinations: VisualDestination[] = [];
+    if (inPlace) destinations.push({ kind: "in-place" });
+    for (const dest of extraDestinations) {
+      destinations.push(parseVisualDestination(dest, sources, steps));
+    }
+    if (hasTrailingPrint) destinations.push({ kind: "print" });
+    return {
+      id: nextVisualId("p"),
+      sources,
+      steps,
+      destinations,
+    };
+  }
+
+  const chain: Array<{ op: ">" | "+"; expr: Expression }> = [];
+  let cur: Expression = pipeline.value;
+  while (cur.kind === "pipe" || cur.kind === "merge") {
+    if (cur.kind === "pipe") {
+      chain.unshift({ op: ">", expr: cur.stage });
+      cur = cur.input;
+    } else {
+      chain.unshift({ op: "+", expr: cur.right });
+      cur = cur.left;
+    }
+  }
+
+  const source = parseVisualSource(cur);
+  const sources = [source];
+  const ownerHint = sourceOwnerHint(source);
+  const steps = parseStepChain(chain, ownerHint);
+  let hasTrailingPrint = false;
+  while (steps.length > 0 && steps[steps.length - 1].kind === "print") {
+    steps.pop();
+    hasTrailingPrint = true;
+  }
+
+  const rawDests = pipeline.destinations ?? (pipeline.destination ? [pipeline.destination] : []);
+  const destinations: VisualDestination[] = rawDests.map((d) =>
+    parseVisualDestination(d, sources, steps)
+  );
+  if (hasTrailingPrint) destinations.push({ kind: "print" });
 
   return {
     id: nextVisualId("p"),
-    source,
+    sources,
     steps,
-    destination,
+    destinations,
   };
 }
 
@@ -992,134 +1098,207 @@ function compileConstructor(
     if (src.incomplete) return { code: "", incomplete: src.incomplete };
     const stages = compileMiniStages(flow.stages);
     if (stages.incomplete) return { code: "", incomplete: stages.incomplete };
-    if (!flow.destination) {
+    if (!flow.destinations.length) {
       return { code: "", incomplete: "Choose a destination property." };
     }
-    if (flow.destination.kind === "same") {
-      if (flow.source.kind !== "base-property") {
-        return { code: "", incomplete: "Choose a destination property." };
-      }
-      if (stages.codes.length) {
-        lines.push(`  ${src.code} ><< ${stages.codes.join(" > ")}`);
+    let hasSame = false;
+    const explicitProps: string[] = [];
+    for (const dest of flow.destinations) {
+      if (dest.kind === "same") {
+        if (flow.source.kind !== "base-property") {
+          return { code: "", incomplete: "Choose a destination property." };
+        }
+        hasSame = true;
       } else {
-        lines.push(`  ${src.code} >> ${src.code}`);
+        const targetProp = dest.property.trim();
+        if (!targetProp) return { code: "", incomplete: "Choose a destination property." };
+        const rhs = owner
+          ? `${formatLashToken(owner)}:${formatLashToken(targetProp)}`
+          : `:${formatLashToken(targetProp)}`;
+        explicitProps.push(rhs);
       }
+    }
+    if (hasSame && stages.codes.length) {
+      const extra = explicitProps.length ? ` >> ${explicitProps.join(", ")}` : "";
+      lines.push(`  ${src.code} ><< ${stages.codes.join(" > ")}${extra}`);
     } else {
-      const targetProp = flow.destination.property.trim();
-      if (!targetProp) return { code: "", incomplete: "Choose a destination property." };
-      const rhs = owner
-        ? `${formatLashToken(owner)}:${formatLashToken(targetProp)}`
-        : `:${formatLashToken(targetProp)}`;
+      const allTargets = [...(hasSame ? [src.code] : []), ...explicitProps];
       const lhs = stages.codes.length ? `${src.code} > ${stages.codes.join(" > ")}` : src.code;
-      lines.push(`  ${lhs} >> ${rhs}`);
+      lines.push(`  ${lhs} >> ${allTargets.join(", ")}`);
     }
   }
   return { code: `{\n${lines.join("\n")}\n}`, incomplete: null };
 }
 
+function compileSingleSource(
+  source: VisualSource
+): { code: string; inPlaceTarget: string | null; incomplete: string | null } {
+  switch (source.kind) {
+    case "folder-notes": {
+      if (!source.folder.trim()) return { code: "", inPlaceTarget: null, incomplete: "Choose a folder." };
+      const pattern = buildFolderNotePattern(source.folder, source.binding);
+      const code = formatLashToken(pattern);
+      return { code, inPlaceTarget: code, incomplete: null };
+    }
+    case "file": {
+      const path = source.path.trim();
+      if (!path) return { code: "", inPlaceTarget: null, incomplete: "Choose a Markdown note." };
+      const code = formatLashToken(path);
+      return { code, inPlaceTarget: code, incomplete: null };
+    }
+    case "binding": {
+      const name = normalizeBindingName(source.name);
+      if (name === "*") return { code: "", inPlaceTarget: null, incomplete: "Choose a named binding." };
+      return { code: name, inPlaceTarget: name, incomplete: null };
+    }
+    case "property": {
+      const prop = source.property.trim();
+      let ownerToken = "";
+      if (source.targetKind === "folder") {
+        if (!source.target.trim()) return { code: "", inPlaceTarget: null, incomplete: "Choose a folder." };
+        ownerToken = formatLashToken(buildFolderNotePattern(source.target, source.binding));
+      } else if (source.targetKind === "binding") {
+        const name = normalizeBindingName(source.target);
+        if (name === "*") return { code: "", inPlaceTarget: null, incomplete: "Choose a named binding." };
+        ownerToken = name;
+      } else {
+        const file = source.target.trim();
+        if (!file) return { code: "", inPlaceTarget: null, incomplete: "Choose a Markdown note." };
+        ownerToken = formatLashToken(file);
+      }
+      if (!prop) return { code: "", inPlaceTarget: null, incomplete: "Choose a property name." };
+      const code = `${ownerToken}:${formatLashToken(prop)}`;
+      return { code, inPlaceTarget: code, incomplete: null };
+    }
+    case "new-note": {
+      const constructed = compileConstructor(source.flows);
+      if (constructed.incomplete) return { code: "", inPlaceTarget: null, incomplete: constructed.incomplete };
+      return { code: constructed.code, inPlaceTarget: null, incomplete: null };
+    }
+    case "text":
+      return { code: JSON.stringify(source.value), inPlaceTarget: null, incomplete: null };
+    case "arg": {
+      const idx = Math.max(1, Math.floor(source.index || 1));
+      return { code: `$${idx}`, inPlaceTarget: null, incomplete: null };
+    }
+    case "lash-call": {
+      const script = source.script.trim();
+      if (!script) return { code: "", inPlaceTarget: null, incomplete: "Choose a Lash (.lash) script." };
+      if (!source.args.length) {
+        return { code: formatLashToken(script), inPlaceTarget: null, incomplete: null };
+      }
+      const compiledArgs: string[] = [];
+      for (const arg of source.args) {
+        const compiled = compileMiniExpr(arg);
+        if (compiled.incomplete) return { code: "", inPlaceTarget: null, incomplete: compiled.incomplete };
+        compiledArgs.push(compiled.code);
+      }
+      return {
+        code: `${formatLashToken(script)}(${compiledArgs.join(", ")})`,
+        inPlaceTarget: null,
+        incomplete: null,
+      };
+    }
+    case "raw": {
+      const raw = source.code.trim();
+      if (!raw) return { code: "", inPlaceTarget: null, incomplete: "Enter an input expression." };
+      return { code: raw, inPlaceTarget: null, incomplete: null };
+    }
+  }
+}
+
+function compileExplicitDestination(
+  dest: Exclude<VisualDestination, { kind: "in-place" } | { kind: "print" }>
+): { code: string; incomplete: string | null } {
+  switch (dest.kind) {
+    case "folder-notes": {
+      if (!dest.folder.trim()) {
+        return { code: "", incomplete: "Choose an output folder." };
+      }
+      const pattern = buildFolderNotePattern(dest.folder, dest.binding);
+      return { code: formatLashToken(pattern), incomplete: null };
+    }
+    case "file": {
+      const path = dest.path.trim();
+      if (!path) return { code: "", incomplete: "Choose an output file path." };
+      return { code: formatLashToken(path), incomplete: null };
+    }
+    case "property": {
+      const prop = dest.property.trim();
+      let ownerToken = "";
+      if (dest.targetKind === "folder") {
+        if (!dest.target.trim()) {
+          return { code: "", incomplete: "Choose a destination folder." };
+        }
+        ownerToken = formatLashToken(buildFolderNotePattern(dest.target, dest.binding));
+      } else if (dest.targetKind === "binding") {
+        ownerToken = normalizeBindingName(dest.target);
+      } else {
+        const file = dest.target.trim();
+        if (!file) return { code: "", incomplete: "Choose a destination note." };
+        ownerToken = formatLashToken(file);
+      }
+      if (!prop) return { code: "", incomplete: "Choose a destination property name." };
+      return { code: `${ownerToken}:${formatLashToken(prop)}`, incomplete: null };
+    }
+    case "raw": {
+      const raw = dest.code.trim();
+      if (!raw) return { code: "", incomplete: "Enter a destination path." };
+      return { code: raw, incomplete: null };
+    }
+  }
+}
+
+function applyStepsToExpression(
+  initial: string,
+  steps: ReadonlyArray<{ op: ">" | "+"; code: string }>
+): string {
+  let exprCode = initial;
+  let sourceHasPipe = false;
+  for (const step of steps) {
+    if (step.op === "+") {
+      if (sourceHasPipe) {
+        exprCode = `(${exprCode})`;
+        sourceHasPipe = false;
+      }
+      exprCode = `${exprCode} + ${step.code}`;
+    } else {
+      exprCode = `${exprCode} > ${step.code}`;
+      sourceHasPipe = true;
+    }
+  }
+  return exprCode;
+}
+
 function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: string | null } {
-  if (!pipeline.source) {
+  if (!pipeline.sources.length) {
     return { code: "", incomplete: "Choose a starting input." };
   }
 
-  let sourceCode = "";
-  let inPlaceTarget: string | null = null;
-  let sourceHasPipe = false;
-
-  switch (pipeline.source.kind) {
-    case "folder-notes": {
-      if (!pipeline.source.folder.trim()) return { code: "", incomplete: "Choose a folder." };
-      const pattern = buildFolderNotePattern(pipeline.source.folder, pipeline.source.binding);
-      sourceCode = formatLashToken(pattern);
-      inPlaceTarget = sourceCode;
-      break;
-    }
-    case "file": {
-      const path = pipeline.source.path.trim();
-      if (!path) return { code: "", incomplete: "Choose a Markdown note." };
-      sourceCode = formatLashToken(path);
-      inPlaceTarget = sourceCode;
-      break;
-    }
-    case "binding": {
-      const name = normalizeBindingName(pipeline.source.name);
-      if (name === "*") return { code: "", incomplete: "Choose a named binding." };
-      sourceCode = name;
-      inPlaceTarget = name;
-      break;
-    }
-    case "property": {
-      const prop = pipeline.source.property.trim();
-      let ownerToken = "";
-      if (pipeline.source.targetKind === "folder") {
-        if (!pipeline.source.target.trim()) return { code: "", incomplete: "Choose a folder." };
-        ownerToken = formatLashToken(
-          buildFolderNotePattern(pipeline.source.target, pipeline.source.binding)
-        );
-      } else if (pipeline.source.targetKind === "binding") {
-        const name = normalizeBindingName(pipeline.source.target);
-        if (name === "*") return { code: "", incomplete: "Choose a named binding." };
-        ownerToken = name;
-      } else {
-        const file = pipeline.source.target.trim();
-        if (!file) return { code: "", incomplete: "Choose a Markdown note." };
-        ownerToken = formatLashToken(file);
-      }
-      if (!prop) return { code: "", incomplete: "Choose a property name." };
-      sourceCode = `${ownerToken}:${formatLashToken(prop)}`;
-      inPlaceTarget = sourceCode;
-      break;
-    }
-    case "new-note": {
-      const constructed = compileConstructor(pipeline.source.flows);
-      if (constructed.incomplete) return { code: "", incomplete: constructed.incomplete };
-      sourceCode = constructed.code;
-      break;
-    }
-    case "text":
-      sourceCode = JSON.stringify(pipeline.source.value);
-      break;
-    case "arg": {
-      const idx = Math.max(1, Math.floor(pipeline.source.index || 1));
-      sourceCode = `$${idx}`;
-      break;
-    }
-    case "lash-call": {
-      const script = pipeline.source.script.trim();
-      if (!script) return { code: "", incomplete: "Choose a Lash (.lash) script." };
-      if (!pipeline.source.args.length) {
-        sourceCode = formatLashToken(script);
-      } else {
-        const compiledArgs: string[] = [];
-        for (const arg of pipeline.source.args) {
-          const compiled = compileMiniExpr(arg);
-          if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
-          compiledArgs.push(compiled.code);
-        }
-        sourceCode = `${formatLashToken(script)}(${compiledArgs.join(", ")})`;
-      }
-      break;
-    }
-    case "raw": {
-      const raw = pipeline.source.code.trim();
-      if (!raw) return { code: "", incomplete: "Enter an input expression." };
-      sourceCode = raw;
-      break;
-    }
+  const sourceCodes: string[] = [];
+  const inPlaceTargets: Array<string | null> = [];
+  for (const source of pipeline.sources) {
+    const compiled = compileSingleSource(source);
+    if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+    sourceCodes.push(compiled.code);
+    inPlaceTargets.push(compiled.inPlaceTarget);
   }
 
   let startStep = 0;
   if (pipeline.steps[0]?.kind === "select-property") {
     const prop = pipeline.steps[0].property.trim();
     if (!prop) return { code: "", incomplete: "Choose a property to read." };
-    sourceCode = `${sourceCode}:${formatLashToken(prop)}`;
-    if (inPlaceTarget) inPlaceTarget = `${inPlaceTarget}:${formatLashToken(prop)}`;
+    const propToken = formatLashToken(prop);
+    for (let i = 0; i < sourceCodes.length; i++) {
+      sourceCodes[i] = `${sourceCodes[i]}:${propToken}`;
+      if (inPlaceTargets[i]) inPlaceTargets[i] = `${inPlaceTargets[i]}:${propToken}`;
+    }
     startStep = 1;
   }
 
   const remainingSteps = pipeline.steps.slice(startStep);
   const compiledSteps: Array<{ op: ">" | "+"; code: string }> = [];
-  const ownerHint = sourceOwnerHint(pipeline.source);
+  const ownerHint = pipeline.sources.length === 1 ? sourceOwnerHint(pipeline.sources[0]) : undefined;
 
   for (const step of remainingSteps) {
     switch (step.kind) {
@@ -1129,10 +1308,11 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
           incomplete: "Pick property can only be placed immediately after a note source.",
         };
       case "update-properties": {
-        const useOwner = step.mode === "merge" ? step.owner ?? ownerHint ?? "*" : undefined;
+        const useMerge = step.mode === "merge" && pipeline.sources.length === 1;
+        const useOwner = useMerge ? step.owner ?? ownerHint ?? "*" : undefined;
         const constructed = compileConstructor(step.flows, useOwner);
         if (constructed.incomplete) return { code: "", incomplete: constructed.incomplete };
-        compiledSteps.push({ op: step.mode === "merge" ? "+" : ">", code: constructed.code });
+        compiledSteps.push({ op: useMerge ? "+" : ">", code: constructed.code });
         break;
       }
       case "merge-note": {
@@ -1205,85 +1385,68 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
     }
   }
 
-  if (
-    pipeline.destination?.kind === "in-place" &&
-    inPlaceTarget &&
-    compiledSteps.length > 0 &&
-    compiledSteps.every((s) => s.op === ">")
-  ) {
-    const chain = compiledSteps.map((s) => s.code).join(" > ");
-    return { code: `${inPlaceTarget} ><< ${chain}`, incomplete: null };
-  }
-
-  let exprCode = sourceCode;
-  for (const step of compiledSteps) {
-    if (step.op === "+") {
-      if (sourceHasPipe) {
-        exprCode = `(${exprCode})`;
-        sourceHasPipe = false;
-      }
-      exprCode = `${exprCode} + ${step.code}`;
+  let hasInPlace = false;
+  let hasPrint = false;
+  const explicitDestCodes: string[] = [];
+  for (const dest of pipeline.destinations) {
+    if (dest.kind === "in-place") {
+      hasInPlace = true;
+    } else if (dest.kind === "print") {
+      hasPrint = true;
     } else {
-      exprCode = `${exprCode} > ${step.code}`;
-      sourceHasPipe = true;
+      const compiled = compileExplicitDestination(dest);
+      if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+      explicitDestCodes.push(compiled.code);
     }
   }
 
-  if (!pipeline.destination) {
-    return { code: exprCode, incomplete: null };
+  const effectiveSteps = [...compiledSteps];
+  if (
+    hasPrint &&
+    !(effectiveSteps.length > 0 && effectiveSteps[effectiveSteps.length - 1].op === ">" && effectiveSteps[effectiveSteps.length - 1].code === "print")
+  ) {
+    effectiveSteps.push({ op: ">", code: "print" });
   }
 
-  switch (pipeline.destination.kind) {
-    case "in-place": {
-      if (!inPlaceTarget) {
-        return { code: "", incomplete: "Current source cannot be updated in place." };
-      }
-      return { code: `${exprCode} >> ${inPlaceTarget}`, incomplete: null };
+  const lhsSources = sourceCodes.join(", ");
+
+  if (hasInPlace) {
+    if (inPlaceTargets.some((t) => !t)) {
+      return { code: "", incomplete: "Current source cannot be updated in place." };
     }
-    case "folder-notes": {
-      if (!pipeline.destination.folder.trim()) {
-        return { code: "", incomplete: "Choose an output folder." };
-      }
-      const pattern = buildFolderNotePattern(
-        pipeline.destination.folder,
-        pipeline.destination.binding
-      );
-      return { code: `${exprCode} >> ${formatLashToken(pattern)}`, incomplete: null };
+    if (effectiveSteps.length > 0 && effectiveSteps.every((s) => s.op === ">")) {
+      const chain = effectiveSteps.map((s) => s.code).join(" > ");
+      const extra = explicitDestCodes.length ? ` >> ${explicitDestCodes.join(", ")}` : "";
+      return { code: `${lhsSources} ><< ${chain}${extra}`, incomplete: null };
     }
-    case "file": {
-      const path = pipeline.destination.path.trim();
-      if (!path) return { code: "", incomplete: "Choose an output file path." };
-      return { code: `${exprCode} >> ${formatLashToken(path)}`, incomplete: null };
+    if (sourceCodes.length === 1) {
+      const exprCode = applyStepsToExpression(sourceCodes[0], effectiveSteps);
+      const targets = [inPlaceTargets[0]!, ...explicitDestCodes];
+      return { code: `${exprCode} >> ${targets.join(", ")}`, incomplete: null };
     }
-    case "property": {
-      const prop = pipeline.destination.property.trim();
-      let ownerToken = "";
-      if (pipeline.destination.targetKind === "folder") {
-        if (!pipeline.destination.target.trim()) {
-          return { code: "", incomplete: "Choose a destination folder." };
-        }
-        ownerToken = formatLashToken(
-          buildFolderNotePattern(pipeline.destination.target, pipeline.destination.binding)
-        );
-      } else if (pipeline.destination.targetKind === "binding") {
-        ownerToken = normalizeBindingName(pipeline.destination.target);
-      } else {
-        const file = pipeline.destination.target.trim();
-        if (!file) return { code: "", incomplete: "Choose a destination note." };
-        ownerToken = formatLashToken(file);
-      }
-      if (!prop) return { code: "", incomplete: "Choose a destination property name." };
-      return {
-        code: `${exprCode} >> ${ownerToken}:${formatLashToken(prop)}`,
-        incomplete: null,
-      };
-    }
-    case "raw": {
-      const raw = pipeline.destination.code.trim();
-      if (!raw) return { code: "", incomplete: "Enter a destination path." };
-      return { code: `${exprCode} >> ${raw}`, incomplete: null };
-    }
+    // Multi-source with `+` merge or no steps and in-place: emit each source line cleanly
+    const lines = sourceCodes.map((srcCode, i) => {
+      const exprCode = applyStepsToExpression(srcCode, effectiveSteps);
+      const targets = [inPlaceTargets[i]!, ...explicitDestCodes];
+      return `${exprCode} >> ${targets.join(", ")}`;
+    });
+    return { code: lines.join("\n"), incomplete: null };
   }
+
+  const exprCode =
+    sourceCodes.length > 1 && effectiveSteps.some((s, idx) => s.op === "+" && idx > 0 && effectiveSteps.slice(0, idx).some((p) => p.op === ">"))
+      ? sourceCodes
+          .map((srcCode) => {
+            const perExpr = applyStepsToExpression(srcCode, effectiveSteps);
+            return explicitDestCodes.length ? `${perExpr} >> ${explicitDestCodes.join(", ")}` : perExpr;
+          })
+          .join("\n")
+      : (() => {
+          const combined = applyStepsToExpression(lhsSources, effectiveSteps);
+          return explicitDestCodes.length ? `${combined} >> ${explicitDestCodes.join(", ")}` : combined;
+        })();
+
+  return { code: exprCode, incomplete: null };
 }
 
 /** Compile a VisualScript into Lash source code plus per-pipeline completion status. */
@@ -1341,7 +1504,7 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
       pipelines: [
         {
           id: nextVisualId("p"),
-          source: { kind: "folder-notes", folder, binding: "*" },
+          sources: [{ kind: "folder-notes", folder, binding: "*" }],
           steps: [
             {
               id: nextVisualId("s"),
@@ -1352,15 +1515,16 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
                   id: nextVisualId("pf"),
                   source: { kind: "base-property", property },
                   stages: [{ id: nextVisualId("ms"), kind: "lsc", file: lscFile }],
-                  destination: { kind: "property", property: "modern" },
+                  destinations: [{ kind: "property", property: "modern" }],
                 },
               ],
             },
           ],
-          destination:
+          destinations: [
             folder === "Words"
               ? { kind: "in-place" }
               : { kind: "folder-notes", folder: "Words", binding: "*" },
+          ],
         },
       ],
     }),
@@ -1374,15 +1538,17 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
       pipelines: [
         {
           id: nextVisualId("p"),
-          source: {
-            kind: "property",
-            targetKind: "folder",
-            target: folder,
-            binding: "*",
-            property,
-          },
+          sources: [
+            {
+              kind: "property",
+              targetKind: "folder",
+              target: folder,
+              binding: "*",
+              property,
+            },
+          ],
           steps: [{ id: nextVisualId("s"), kind: "lsc", file: lscFile }],
-          destination: { kind: "in-place" },
+          destinations: [{ kind: "in-place" }],
         },
       ],
     }),
@@ -1396,7 +1562,7 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
       pipelines: [
         {
           id: nextVisualId("p"),
-          source: { kind: "arg", index: 1 },
+          sources: [{ kind: "arg", index: 1 }],
           steps: [
             {
               id: nextVisualId("s"),
@@ -1407,7 +1573,7 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
             },
             ...(lscFile ? [{ id: nextVisualId("s"), kind: "lsc" as const, file: lscFile }] : []),
           ],
-          destination: null,
+          destinations: [{ kind: "print" }],
         },
       ],
     }),

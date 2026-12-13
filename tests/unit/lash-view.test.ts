@@ -102,6 +102,10 @@ describe("Lash code editor and workbench", () => {
     expect(run).not.toHaveBeenCalled();
     expect(ui.apply.disabled).toBe(true);
     expect(ui.undo.disabled).toBe(true);
+    // Idle status box is hidden and Arguments has no visible hint paragraph
+    expect(ui.status.hidden).toBe(true);
+    expect(ui.status.textContent).toBe("");
+    expect(ui.view.contentEl.querySelector(".langscape-lash-hint")).toBeNull();
 
     editField(ui.args, "first\n\n third \n");
     const plan = makePlan();
@@ -112,9 +116,15 @@ describe("Lash code editor and workbench", () => {
 
     ui.preview.click();
     await vi.waitFor(() => expect(ui.apply.disabled).toBe(false));
+    expect(ui.status.hidden).toBe(false);
     expect(run).toHaveBeenCalledWith(ui.app, NEW_LASH_TEMPLATE, ["first", "", " third "], expect.any(Function), "Example.lash");
     expect(ui.lexurgy.apply).toHaveBeenCalledWith("rule", ["old"]);
     expect(plan.commit).not.toHaveBeenCalled();
+    const detailItems = [...ui.details.querySelectorAll("details")];
+    expect(detailItems).toHaveLength(2);
+    // First pending change dropdown opens automatically on preview; subsequent ones start collapsed
+    expect(detailItems[0].open).toBe(true);
+    expect(detailItems[1].open).toBe(false);
     expect([...ui.details.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual([
       "Create New/file.md", "Overwrite Existing.md",
     ]);

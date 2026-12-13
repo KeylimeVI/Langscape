@@ -474,4 +474,102 @@ Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
     expect(fields(v3.values.get("Words/a.md")!).modern).toBe("eme");
     expect(plan3.canUndo).toBe(true);
   });
+
+  it("supports multiple save destinations without re-running stages and combines with print and ><<", async () => {
+    let applyCalls = 0;
+    const countingApply = async (src: string, words: string[]) => {
+      applyCalls++;
+      return apply(src, words);
+    };
+    const { app, values } = vault(lexicon);
+    const script = `Proto/*.md > {
+  :proto > modern.lsc >> :modern, :mirror
+} > print >> Words/*.md, Backup/*.md`;
+
+    const plan = await previewLash(app, script, [], countingApply);
+    expect(applyCalls).toBe(1);
+    expect(plan.output).toHaveLength(2);
+    expect(plan.writes.map((w) => w.path)).toEqual([
+      "Words/a.md",
+      "Words/b.md",
+      "Backup/a.md",
+      "Backup/b.md",
+    ]);
+    await plan.commit();
+    expect(fields(values.get("Words/a.md")!)).toMatchObject({ modern: "eme", mirror: "eme" });
+    expect(fields(values.get("Backup/b.md")!)).toMatchObject({ modern: "bete", mirror: "bete" });
+
+    // ><< with extra destination writes both in-place and to the extra folder
+    const v2 = vault(lexicon);
+    const plan2 = await previewLash(
+      v2.app,
+      `Proto/*.md ><< {\n  :proto ><< modern.lsc >> :copy\n} >> Backup/*.md`,
+      [],
+      apply
+    );
+    await plan2.commit();
+    expect(fields(v2.values.get("Proto/a.md")!)).toMatchObject({ proto: "eme", copy: "eme" });
+    expect(fields(v2.values.get("Backup/a.md")!)).toMatchObject({ proto: "eme", copy: "eme" });
+
+    // Left-directed multi-destination also works
+    const v3 = vault(lexicon);
+    const plan3 = await previewLash(
+      v3.app,
+      `Words/*.md, Archive/*.md << Proto/*.md`,
+      [],
+      apply
+    );
+    expect(plan3.writes.map((w) => w.path)).toEqual([
+      "Words/a.md",
+      "Words/b.md",
+      "Archive/a.md",
+      "Archive/b.md",
+    ]);
+
+    // Duplicate target across destinations in the same pipeline still rejects
+    await expect(
+      previewLash(app, `Proto/*.md >> Words/*.md, Words/*.md`, [], apply)
+    ).rejects.toThrow(/Multiple writes to Words\/a\.md/);
+  });
+
+  it("supports multiple comma-separated load inputs with shared transforms, ><<, and multi-save", async () => {
+    const { app, values } = vault({
+      "ProtoA/alpha.md": "---\nproto: ama\n---\n",
+      "ProtoB/beta.md": "---\nproto: taka\n---\n",
+      "modern.lsc": rules,
+    });
+
+    // Multi-load -> Edit -> Print + Multi-save
+    const plan = await previewLash(
+      app,
+      `ProtoA/*.md, ProtoB/*.md > {\n  :proto > modern.lsc >> :modern\n} > print >> Out1/*.md, Out2/*.md`,
+      [],
+      apply
+    );
+    expect(plan.output).toHaveLength(2);
+    expect(plan.writes.map((w) => w.path)).toEqual([
+      "Out1/alpha.md",
+      "Out2/alpha.md",
+      "Out1/beta.md",
+      "Out2/beta.md",
+    ]);
+    await plan.commit();
+    expect(fields(values.get("Out1/alpha.md")!).modern).toBe("eme");
+    expect(fields(values.get("Out2/beta.md")!).modern).toBe("teke");
+
+    // Multi-load in-place ><< updates each source in its own folder
+    const planInPlace = await previewLash(
+      app,
+      `ProtoA/*.md, ProtoB/*.md ><< {\n  :proto > modern.lsc >> :modern\n}`,
+      [],
+      apply
+    );
+    await planInPlace.commit();
+    expect(fields(values.get("ProtoA/alpha.md")!).modern).toBe("eme");
+    expect(fields(values.get("ProtoB/beta.md")!).modern).toBe("teke");
+
+    // Multi-load text literals piped into .lsc and print
+    const textPlan = await previewLash(app, `"ama", "taka" > modern.lsc > print`, [], apply);
+    expect(textPlan.output).toEqual(["eme", "teke"]);
+  });
 });

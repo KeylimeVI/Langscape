@@ -1,4 +1,5 @@
 import { Notice, TFolder, normalizePath } from "obsidian";
+import { registerLashExplorerRunner } from "./lash/explorer-run";
 import { LASH_VIEW_TYPE, LashView, NEW_LASH_TEMPLATE } from "./lash/view";
 import { LEXURGY_DOCS_VIEW_TYPE, LexurgyDocsView } from "./lexurgy/docs-view";
 import { LexurgyService } from "./lexurgy/service";
@@ -80,9 +81,12 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     });
   }));
 
+  const disposeExplorerRunner = registerLashExplorerRunner(plugin, lexurgy);
+
   const probe = window.setTimeout(() => void lexurgy.getEnvironment().catch(() => undefined), 1500);
   plugin.register(() => {
     window.clearTimeout(probe);
+    disposeExplorerRunner();
     void lexurgy.dispose();
   });
   return lexurgy;

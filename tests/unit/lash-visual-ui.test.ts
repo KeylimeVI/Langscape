@@ -116,10 +116,18 @@ describe("Lash visual automation builder UI", () => {
     expect(ui.visualHost.hidden).toBe(false);
     expect(ui.plugin.settings.lashEditorMode).toBe("visual");
     expect(ui.plugin.saveSettings).toHaveBeenCalled();
-    // Starter template `"Lash is ready." > print` renders visually with live code preview
-    expect(ui.visualHost.querySelector(".langscape-v-code-preview")?.textContent).toBe(
+    // Starter template `"Lash is ready." > print` opens unselected with code hidden in a collapsed dropdown
+    const codeDropdown = ui.visualHost.querySelector<HTMLDetailsElement>(".langscape-v-code-dropdown")!;
+    expect(codeDropdown).not.toBeNull();
+    expect(codeDropdown.open).toBe(false);
+    expect(codeDropdown.querySelector(".langscape-v-code-preview")?.textContent).toBe(
       '"Lash is ready." > print'
     );
+    // Unselected block hides add/remove editing controls for readability
+    expect(ui.visualHost.querySelector(".langscape-v-pipeline")?.classList.contains("is-selected")).toBe(false);
+    expect(ui.visualHost.querySelector(".langscape-v-chip-remove")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-source]")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-dest]")).toBeNull();
 
     ui.modeCodeBtn.click();
     expect(ui.view.getMode()).toBe("code");
@@ -268,6 +276,117 @@ describe("Lash visual automation builder UI", () => {
     expect(ui.visualHost.querySelectorAll(".langscape-v-pipeline-badge")).toHaveLength(2);
   });
 
+  it("requires selecting a block before editing and hides all add/remove controls while unselected", async () => {
+    const script = `Protowords/*.md ><< {\n  :proto > modern.lsc >> :modern\n}\n`;
+    const ui = await openVisual(script, "visual");
+
+    // Existing script loads unselected: clean read-only overview with zero add/remove controls
+    const card = ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!;
+    expect(card.classList.contains("is-selected")).toBe(false);
+    expect(ui.visualHost.querySelector(".langscape-v-inline-add-btn")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-source]")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-dest]")).toBeNull();
+    expect(ui.visualHost.querySelector(".langscape-v-chip-remove")).toBeNull();
+    expect(ui.visualHost.querySelector(".langscape-v-pipeline-controls")).toBeNull();
+
+    // Clicking the block selects it and reveals editing controls + add buttons
+    card.click();
+    const selectedCard = ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!;
+    expect(selectedCard.classList.contains("is-selected")).toBe(true);
+    expect(ui.visualHost.querySelector(".langscape-v-inline-add-btn")).not.toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-source]")).not.toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-dest]")).not.toBeNull();
+    expect(ui.visualHost.querySelector(".langscape-v-chip-remove")).not.toBeNull();
+
+    // Clicking outside on the scroll canvas background deselects and hides add buttons again
+    ui.visualHost.querySelector<HTMLElement>(".langscape-lash-visual-scroll")!.click();
+    expect(ui.visualHost.querySelector(".langscape-v-pipeline")!.classList.contains("is-selected")).toBe(false);
+    expect(ui.visualHost.querySelector(".langscape-v-inline-add-btn")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-source]")).toBeNull();
+    expect(ui.visualHost.querySelector("[data-add-dest]")).toBeNull();
+  });
+
+  it("supports multiple load inputs, Print save option, and multiple save options in Visual mode", async () => {
+    const ui = await openVisual("", "visual");
+    // 1. Add first input: Folder -> Protowords
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-pill-folder")!,
+      "Protowords"
+    );
+
+    // 2. Add a second load input via `+` button next to the blue input chip: Folder -> Words
+    ui.visualHost.querySelector<HTMLButtonElement>("[data-add-source]")!.click();
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
+    const inputFolderPills = [
+      ...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-f-sources-cluster .langscape-v-pill-folder"),
+    ];
+    expect(inputFolderPills).toHaveLength(2);
+    await pickPopoverOption(inputFolderPills[1], "Words");
+    expect(ui.view.getViewData()).toBe("Protowords/*.md, Words/*.md\n");
+
+    // 3. Pick Save option: Print
+    expect(ui.visualHost.querySelector('[data-next-action="dest-print"]')).not.toBeNull();
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="dest-print"]')!.click();
+    expect(ui.view.getViewData()).toBe("Protowords/*.md, Words/*.md > print\n");
+
+    // 4. Add a second Save option via `+` button: Save to folder -> Words
+    ui.visualHost.querySelector<HTMLButtonElement>("[data-add-dest]")!.click();
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="dest-folder"]')!.click();
+    const destFolderPill = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-f-dests-cluster .langscape-v-pill-folder"
+    )!;
+    await pickPopoverOption(destFolderPill, "Words");
+    expect(ui.view.getViewData()).toBe("Protowords/*.md, Words/*.md > print >> Words/*.md\n");
+  });
+
+  it("supports Ctrl+Z undo and Ctrl+Y / Ctrl+Shift+Z redo in Visual mode without hijacking Arguments textarea", async () => {
+    const ui = await openVisual("", "visual");
+    document.body.appendChild(ui.root);
+
+    // Edit 1: Choose Folder -> Protowords
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-pill-folder")!,
+      "Protowords"
+    );
+    expect(ui.view.getViewData()).toBe("Protowords/*.md\n");
+
+    // Edit 2: Add Print save option
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="dest-print"]')!.click();
+    expect(ui.view.getViewData()).toBe("Protowords/*.md > print\n");
+
+    // Press Ctrl+Z (even with document.body focused!) -> undoes Print save option
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe("Protowords/*.md\n");
+
+    // Press Ctrl+Shift+Z -> redoes Print save option
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
+    );
+    expect(ui.view.getViewData()).toBe("Protowords/*.md > print\n");
+
+    // Press Ctrl+Z again, then Ctrl+Y -> also redoes
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe("Protowords/*.md\n");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe("Protowords/*.md > print\n");
+
+    // Ctrl+Z inside the Arguments textarea must NOT undo the visual script
+    const argsEl = ui.root.querySelector<HTMLTextAreaElement>(".langscape-lash-args")!;
+    argsEl.focus();
+    argsEl.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe("Protowords/*.md > print\n");
+
+    // Undoing all the way back to the blank pipeline resets source cleanly and hides idle status
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe("");
+    expect(ui.status.hidden).toBe(true);
+  });
+
   it("preserves existing named $file bindings behind the scenes when round-tripping Code -> Visual -> Code", async () => {
     const namedScript = `Protowords/$file.md + {\n  $file:modern << ($file:proto > modern.lsc)\n} >> Words/$file.md\n`;
     const ui = await openVisual(namedScript, "visual");
@@ -276,6 +395,8 @@ describe("Lash visual automation builder UI", () => {
       (c) => c.textContent?.trim()
     );
     expect(innerChips).toEqual(["proto", "modern.lsc", "modern"]);
+    // Select the block before editing
+    ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
     // Changing the destination folder preserves $file in the compiled Lash
     const folderPills = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-pill-folder")];
     await pickPopoverOption(folderPills[1], "Protowords");

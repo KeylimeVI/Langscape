@@ -30,4 +30,13 @@ describe("settings", () => {
     expect(settings.customFonts[0]).toMatchObject({ id: "a", enabled: false });
     expect(settings.customFonts[1]).toMatchObject({ id: "font-1", name: "", enabled: true });
   });
+
+  it("merges and deduplicates Lash explorer overwrite confirmation settings", () => {
+    const settings = mergeSettings({
+      lashSkipOverwriteWarning: true,
+      lashConfirmedScripts: ["Scripts/a.lash", "Scripts/a.lash", "", 123 as any, "Scripts/b.lash"],
+    });
+    expect(settings.lashSkipOverwriteWarning).toBe(true);
+    expect(settings.lashConfirmedScripts).toEqual(["Scripts/a.lash", "Scripts/b.lash"]);
+  });
 });

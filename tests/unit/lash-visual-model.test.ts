@@ -5,9 +5,11 @@ import {
   createEmptyPipeline,
   createEmptyPropertyFlow,
   getDeclaredBindingsBefore,
+  getInnerSaveDestinationOptions,
   getNextPropertyStepOptions,
   getNextStepOptions,
   getPipelineFlowType,
+  getSaveDestinationOptions,
   getVirtualPropertiesBefore,
   lashToVisual,
   nextVisualId,
@@ -57,6 +59,12 @@ describe("Lash visual model: bidirectional AST conversion", () => {
     ["*.md:proto ><< modern.lsc"],
     // Multi-variable exotic destination preserved via raw fallback
     ["Proto/$word.md + B/$num.md >> Out/$word/$num.md"],
+    // Multi-save and Print combinations
+    ["Proto/*.md > {\n  :proto > modern.lsc >> :modern, :backup\n} > print >> Words/*.md, Archive/*.md"],
+    ["Proto/*.md ><< {\n  :proto > modern.lsc >> :modern\n} > print >> Backup/*.md"],
+    // Multi-load with multi-save and in-place
+    ["ProtoA/*.md, ProtoB/*.md > {\n  :proto > modern.lsc >> :modern\n} > print >> Words/*.md, Backup/*.md"],
+    ["ProtoA/*.md, ProtoB/*.md ><< {\n  :proto > modern.lsc >> :modern\n}"],
   ])("round-trips %s cleanly through visual model and back to valid Lash", (source) => {
     const visual = lashToVisual(source);
     expect(visual.pipelines.length).toBeGreaterThan(0);
@@ -77,13 +85,15 @@ Test/Input/*.md << Test/Input/*.md + {
 }`;
     const visual = lashToVisual(screenshot);
     expect(visual.pipelines).toHaveLength(2);
-    expect(visual.pipelines[0].source).toEqual({
-      kind: "folder-notes",
-      folder: "Test/Input",
-      binding: "*",
-    });
-    expect(visual.pipelines[0].destination).toEqual({ kind: "in-place" });
-    expect(visual.pipelines[1].destination).toEqual({ kind: "in-place" });
+    expect(visual.pipelines[0].sources).toEqual([
+      {
+        kind: "folder-notes",
+        folder: "Test/Input",
+        binding: "*",
+      },
+    ]);
+    expect(visual.pipelines[0].destinations).toEqual([{ kind: "in-place" }]);
+    expect(visual.pipelines[1].destinations).toEqual([{ kind: "in-place" }]);
     const compiled = visualToLash(visual);
     expect(compiled.incomplete).toEqual([]);
     expect(compiled.source).toContain("Test/Input/*.md");
@@ -92,12 +102,12 @@ Test/Input/*.md << Test/Input/*.md + {
   it("preserves operator precedence when merging after a pipe", () => {
     const pipeline: VisualPipeline = {
       id: nextVisualId("p"),
-      source: { kind: "file", path: "Base/a.md" },
+      sources: [{ kind: "file", path: "Base/a.md" }],
       steps: [
         { id: nextVisualId("s"), kind: "lash", script: "transform.lash", args: [] },
         { id: nextVisualId("s"), kind: "merge-note", targetKind: "file", target: "Override.md", binding: "*" },
       ],
-      destination: { kind: "file", path: "Out/a.md" },
+      destinations: [{ kind: "file", path: "Out/a.md" }],
     };
     const compiled = visualToLash({ pipelines: [pipeline] });
     expect(compiled.incomplete).toEqual([]);
@@ -106,14 +116,14 @@ Test/Input/*.md << Test/Input/*.md + {
 });
 
 describe("Lash visual model: type-aware progressive next steps", () => {
-  it("filters next-step options dynamically based on Note vs Text vs Any flow type", () => {
+  it("filters next-step options dynamically based on Note vs Text vs Any flow type and includes Print", () => {
     // 1. Blank pipeline has no next steps yet
     const p = createEmptyPipeline();
     expect(getPipelineFlowType(p)).toBe("none");
     expect(getNextStepOptions(p, [])).toEqual([]);
 
-    // 2. Folder of notes -> carries Note (focused options only, no single-file write on a multi-note folder)
-    p.source = { kind: "folder-notes", folder: "Protowords", binding: "$file" };
+    // 2. Folder of notes -> carries Note (includes Print save option, no single-file write on a multi-note folder)
+    p.sources = [{ kind: "folder-notes", folder: "Protowords", binding: "$file" }];
     expect(getPipelineFlowType(p)).toBe("note");
     const noteNext = getNextStepOptions(p, []).map((o) => o.id);
     expect(noteNext).toEqual([
@@ -122,6 +132,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
       "lash",
       "dest-in-place",
       "dest-folder",
+      "dest-print",
     ]);
     // Text-only steps and single-file write must NOT appear while flowing a folder of notes
     expect(noteNext).not.toContain("lsc");
@@ -140,6 +151,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
       "dest-in-place",
       "dest-folder",
       "dest-property",
+      "dest-print",
     ]);
     // Note-only steps must NOT be shown while carrying Text
     expect(textNext).not.toContain("update-properties");
@@ -152,18 +164,23 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(anyNext).toContain("lsc");
     expect(anyNext).toContain("update-properties");
     expect(anyNext).toContain("dest-in-place");
+    expect(anyNext).toContain("dest-print");
 
-    // 5. Adding a terminal destination closes the next-step selector
-    p.destination = { kind: "in-place" };
+    // 5. Adding a terminal destination closes the next-step selector, while additional save options remain available
+    p.destinations = [{ kind: "in-place" }];
     expect(getNextStepOptions(p, [])).toEqual([]);
+    const moreSaves = getSaveDestinationOptions(p, []).map((o) => o.id);
+    expect(moreSaves).not.toContain("dest-in-place");
+    expect(moreSaves).toContain("dest-folder");
+    expect(moreSaves).toContain("dest-print");
   });
 
-  it("hides Update in place and Write to folder when not applicable", () => {
+  it("hides Update in place and Write to folder when not applicable, while still offering Print", () => {
     const p: VisualPipeline = {
       id: nextVisualId("p"),
-      source: { kind: "text", value: "hello" },
+      sources: [{ kind: "text", value: "hello" }],
       steps: [],
-      destination: null,
+      destinations: [],
     };
     const next = getNextStepOptions(p, []).map((o) => o.id);
     expect(next).not.toContain("dest-in-place");
@@ -171,9 +188,10 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(next).toContain("lsc");
     expect(next).toContain("dest-file");
     expect(next).toContain("dest-property");
+    expect(next).toContain("dest-print");
   });
 
-  it("provides recursive left-to-right progressive next steps inside Edit-note property flows", () => {
+  it("provides recursive left-to-right progressive next steps and multi-save inside Edit-note property flows", () => {
     const flow = createEmptyPropertyFlow();
     expect(getNextPropertyStepOptions(flow)).toEqual([]);
 
@@ -196,9 +214,10 @@ describe("Lash visual model: type-aware progressive next steps", () => {
       "dest-same",
     ]);
 
-    // Picking a destination closes the inner next-step choices
-    flow.destination = { kind: "same" };
+    // Picking a destination closes the inner next-step choices while still allowing additional property saves
+    flow.destinations = [{ kind: "same" }];
     expect(getNextPropertyStepOptions(flow)).toEqual([]);
+    expect(getInnerSaveDestinationOptions(flow).map((o) => o.id)).toEqual(["dest-property"]);
   });
 
   it("tracks named bindings and virtual properties across sequential pipelines", () => {
@@ -223,7 +242,7 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
         // Pipeline 1: Folder -> Edit each note (proto -> modern.lsc -> modern; proto -> old) -> Words
         {
           id: nextVisualId("p"),
-          source: { kind: "folder-notes", folder: "Proto", binding: "$file" },
+          sources: [{ kind: "folder-notes", folder: "Proto", binding: "$file" }],
           steps: [
             {
               id: nextVisualId("s"),
@@ -234,28 +253,28 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
                   id: nextVisualId("pf"),
                   source: { kind: "base-property", property: "proto" },
                   stages: [{ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" }],
-                  destination: { kind: "property", property: "modern" },
+                  destinations: [{ kind: "property", property: "modern" }],
                 },
                 {
                   id: nextVisualId("pf"),
                   source: { kind: "base-property", property: "proto" },
                   stages: [],
-                  destination: { kind: "property", property: "old" },
+                  destinations: [{ kind: "property", property: "old" }],
                 },
               ],
             },
           ],
-          destination: { kind: "folder-notes", folder: "Words", binding: "$file" },
+          destinations: [{ kind: "folder-notes", folder: "Words", binding: "$file" }],
         },
         // Pipeline 2: Folder -> Pick property -> Apply Lexurgy -> Save in place
         {
           id: nextVisualId("p"),
-          source: { kind: "folder-notes", folder: "Words", binding: "*" },
+          sources: [{ kind: "folder-notes", folder: "Words", binding: "*" }],
           steps: [
             { id: nextVisualId("s"), kind: "select-property", property: "modern" },
             { id: nextVisualId("s"), kind: "lsc", file: "late.lsc" },
           ],
-          destination: { kind: "in-place" },
+          destinations: [{ kind: "in-place" }],
         },
       ],
     };
@@ -306,5 +325,57 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
       const plan = await previewLash(v.app, compiled.source, ["love"], apply);
       expect(plan).toBeDefined();
     }
+  });
+
+  it("compiles and executes multi-load + multi-save + Print visually end to end", async () => {
+    const visual: VisualScript = {
+      pipelines: [
+        {
+          id: nextVisualId("p"),
+          sources: [
+            { kind: "folder-notes", folder: "ProtoA", binding: "*" },
+            { kind: "folder-notes", folder: "ProtoB", binding: "*" },
+          ],
+          steps: [
+            {
+              id: nextVisualId("s"),
+              kind: "update-properties",
+              mode: "pipe",
+              flows: [
+                {
+                  id: nextVisualId("pf"),
+                  source: { kind: "base-property", property: "proto" },
+                  stages: [{ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" }],
+                  destinations: [
+                    { kind: "property", property: "modern" },
+                    { kind: "property", property: "backup" },
+                  ],
+                },
+              ],
+            },
+          ],
+          destinations: [
+            { kind: "folder-notes", folder: "Out1", binding: "*" },
+            { kind: "folder-notes", folder: "Out2", binding: "*" },
+            { kind: "print" },
+          ],
+        },
+      ],
+    };
+    const compiled = visualToLash(visual);
+    expect(compiled.incomplete).toEqual([]);
+    expect(compiled.source).toContain("ProtoA/*.md, ProtoB/*.md >");
+    expect(compiled.source).toContain("> print >> Out1/*.md, Out2/*.md");
+
+    const v = vault({
+      "ProtoA/a.md": "---\nproto: ama\n---\n",
+      "ProtoB/b.md": "---\nproto: taka\n---\n",
+      "modern.lsc": rules,
+    });
+    const plan = await previewLash(v.app, compiled.source, [], apply);
+    expect(plan.output).toHaveLength(2);
+    await plan.commit();
+    expect(fields(v.values.get("Out1/a.md")!)).toMatchObject({ modern: "eme", backup: "eme" });
+    expect(fields(v.values.get("Out2/b.md")!)).toMatchObject({ modern: "teke", backup: "teke" });
   });
 });

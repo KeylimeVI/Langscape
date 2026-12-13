@@ -8,7 +8,7 @@ import type { LashCompletionData } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
 import { previewLash, type LashPreview, type LashWrite } from "./vault";
 import { LashVisualBuilder } from "./visual-builder";
-import { lashToVisual, type VisualCompileResult } from "./visual-model";
+import { lashToVisual, type VisualCompileResult, type VisualScript } from "./visual-model";
 
 export const LASH_VIEW_TYPE = "langscape-lash";
 export const NEW_LASH_TEMPLATE = '"Lash is ready." > print\n';
@@ -106,7 +106,7 @@ export class LashView extends TextFileView {
     }
     this.invalidate();
     if (this.mode === "visual") {
-      this.syncVisualFromSource();
+      this.syncVisualFromSource(clear);
     }
     this.handleSyntax(checkLashSyntax(data));
     this.editor?.requestValidation();
@@ -117,6 +117,8 @@ export class LashView extends TextFileView {
   async onOpen(): Promise<void> {
     this.contentEl.addClass("langscape-lash-view");
     this.render();
+    this.contentEl.addEventListener("keydown", this.onVisualUndoKeyDown);
+    this.contentEl.ownerDocument.addEventListener("keydown", this.onVisualUndoKeyDown);
     const { vault } = this.app;
     this.vaultEvents.push(
       vault.on("create", () => {
@@ -139,6 +141,8 @@ export class LashView extends TextFileView {
   }
 
   async onClose(): Promise<void> {
+    this.contentEl.removeEventListener("keydown", this.onVisualUndoKeyDown);
+    this.contentEl.ownerDocument.removeEventListener("keydown", this.onVisualUndoKeyDown);
     for (const event of this.vaultEvents.splice(0)) this.app.vault.offref(event);
     this.editor?.destroy();
     this.editor = null;
@@ -286,7 +290,6 @@ export class LashView extends TextFileView {
       cls: "langscape-lash-args",
       attr: { rows: "3", spellcheck: "false", title: t("lash.argsHint") },
     });
-    argsSection.createEl("p", { cls: "langscape-lash-hint", text: t("lash.argsHint") });
 
     const details = workbench.createDiv({ cls: "langscape-lash-section langscape-lash-details" });
 
@@ -330,7 +333,7 @@ export class LashView extends TextFileView {
     this.visual = new LashVisualBuilder({
       parent: visualHost,
       getCompletionData: () => this.getCompletionData(),
-      onChange: (compiled) => this.handleVisualChange(compiled),
+      onChange: (compiled, script) => this.handleVisualChange(compiled, script),
       onSwitchToCode: () => this.setMode("code"),
       onPreview: () => {
         void this.preview();
@@ -346,12 +349,54 @@ export class LashView extends TextFileView {
 
     this.applyModeVisibility();
     if (this.mode === "visual") {
-      this.syncVisualFromSource();
+      this.syncVisualFromSource(true);
     }
     this.handleSyntax(checkLashSyntax(this.source));
     this.renderDetails(null);
     this.renderStatus();
   }
+
+  private readonly onVisualUndoKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || this.mode !== "visual" || !this.visual || !this.dom) return;
+    if (this.visual.isReadOnly() || event.altKey) return;
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod) return;
+    const key = event.key.toLowerCase();
+    const isUndo = key === "z" && !event.shiftKey;
+    const isRedo =
+      (key === "z" && event.shiftKey) ||
+      (key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey);
+    if (!isUndo && !isRedo) return;
+
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target?.closest(".langscape-lash-args") ||
+      target?.closest(".cm-editor") ||
+      target?.closest(".langscape-path-popover")
+    ) {
+      return;
+    }
+
+    const insideView = !!target && this.contentEl.contains(target);
+    if (!insideView) {
+      if (!this.contentEl.isConnected) return;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const activeView = this.app.workspace?.getActiveViewOfType?.(LashView);
+      if (activeView && activeView !== this) return;
+    }
+
+    const handled = isUndo ? this.visual.undo() : this.visual.redo();
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 
   private applyModeVisibility(): void {
     if (!this.dom) return;
@@ -367,15 +412,15 @@ export class LashView extends TextFileView {
     modeCodeBtn.setAttribute("aria-pressed", String(!isVisual));
   }
 
-  private syncVisualFromSource(): void {
+  private syncVisualFromSource(resetHistory = false): void {
     if (!this.visual) return;
     this.visualIncomplete = null;
     if (!this.source.trim()) {
-      this.visual.setScript({ pipelines: [] });
+      this.visual.setScript({ pipelines: [] }, resetHistory);
       return;
     }
     try {
-      this.visual.setScript(lashToVisual(this.source));
+      this.visual.setScript(lashToVisual(this.source), resetHistory);
     } catch (error) {
       const raw = describeError(error);
       const match = /^Line (\d+):\s*(.*)$/.exec(raw);
@@ -386,7 +431,21 @@ export class LashView extends TextFileView {
     }
   }
 
-  private handleVisualChange(compiled: VisualCompileResult): void {
+  private handleVisualChange(compiled: VisualCompileResult, script: VisualScript): void {
+    const isBlankEmpty =
+      script.pipelines.length === 1 && script.pipelines[0].sources.length === 0;
+    if (isBlankEmpty) {
+      this.visualIncomplete = null;
+      if (this.source !== "") {
+        this.source = "";
+        this.editor?.setDoc("");
+        this.invalidate();
+        this.requestSave();
+      }
+      this.handleSyntax(checkLashSyntax(this.source));
+      this.renderStatus();
+      return;
+    }
     if (compiled.incomplete.length > 0) {
       this.visualIncomplete = compiled.incomplete[0];
       this.invalidate();
@@ -600,8 +659,17 @@ export class LashView extends TextFileView {
     this.visual?.setReadOnly(locked);
     const message = incomplete
       ? { state: "stale", text: t("lash.visual.incompleteHint", { reason: incomplete }) }
-      : this.status ?? { state: "idle", text: t("lash.ready") };
-    status.dataset.state = this.busy ? "running" : message.state;
+      : this.status;
+    if (!this.busy && !message) {
+      status.hidden = true;
+      status.classList.add("is-hidden");
+      status.dataset.state = "idle";
+      status.textContent = "";
+      return;
+    }
+    status.hidden = false;
+    status.classList.remove("is-hidden");
+    status.dataset.state = this.busy ? "running" : message!.state;
     status.textContent =
       this.busy === "preview"
         ? t("lash.previewing")
@@ -609,7 +677,7 @@ export class LashView extends TextFileView {
           ? t("lash.applying")
           : this.busy === "undo"
             ? t("lash.undoing")
-            : message.text;
+            : message!.text;
   }
 
   private renderDetails(
@@ -630,8 +698,11 @@ export class LashView extends TextFileView {
             : "lash.pendingChanges";
       details.createEl("h3", { text: t(headingKey) });
       const writes = details.createEl("ul", { cls: "langscape-lash-writes" });
-      for (const write of data.writes) {
+      data.writes.forEach((write, index) => {
         const entry = writes.createEl("li").createEl("details");
+        if (mode === "pending" && index === 0) {
+          entry.open = true;
+        }
         const summary = entry.createEl("summary");
         const badgeKey =
           mode === "undone"
@@ -650,7 +721,7 @@ export class LashView extends TextFileView {
         }
         entry.createEl("h4", { text: t("lash.after") });
         entry.createEl("pre", { text: write.after });
-      }
+      });
     }
     if (data.output.length) {
       details.createEl("h3", { text: t("lash.results") });

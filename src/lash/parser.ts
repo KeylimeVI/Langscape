@@ -10,11 +10,28 @@ export type Expression = { line: number } & (
   | { kind: "merge"; left: Expression; right: Expression }
   | { kind: "pipe"; input: Expression; stage: Expression }
 );
-export type Assignment = { field: Field; value: Expression };
+export type Assignment = { field: Field; fields?: Field[]; value: Expression };
 export type Destination =
   | { kind: "file"; path: string; line: number }
   | { kind: "property"; field: Field; line: number };
-export type Pipeline = { value: Expression; destination?: Destination };
+export interface PipelineBranch {
+  value: Expression;
+  destinations: Destination[];
+}
+export interface MultiInputPipeline {
+  sources: Expression[];
+  merges: Expression[];
+  stages: Expression[];
+  inPlace: boolean;
+  extraDestinations: Destination[];
+}
+export type Pipeline = {
+  value: Expression;
+  destination?: Destination;
+  destinations?: Destination[];
+  branches?: PipelineBranch[];
+  multiInputs?: MultiInputPipeline;
+};
 
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
@@ -72,9 +89,18 @@ export function parseLash(source: string): Pipeline[] {
       const assignments: Assignment[] = [];
       skipLines();
       while (!accept("}")) {
-        const { value, target } = statement();
-        if (target?.kind !== "property") return fail("A constructor must write to a property.");
-        assignments.push({ field: target.field, value });
+        const parsed = constructorStatement();
+        const fields: Field[] = [];
+        for (const target of parsed.targets) {
+          if (target.kind !== "property") return fail("A constructor must write to a property.");
+          fields.push(target.field);
+        }
+        if (!fields.length) return fail("A constructor must write to a property.");
+        assignments.push(
+          fields.length === 1
+            ? { field: fields[0], value: parsed.value }
+            : { field: fields[0], fields, value: parsed.value }
+        );
         separator("}");
       }
       return { kind: "note", assignments, line };
@@ -114,16 +140,19 @@ export function parseLash(source: string): Pipeline[] {
     }
     return { kind: "ref", name: ref, line };
   }
-  function merge(): Expression {
-    let expr = atom();
+  function mergeFrom(first: Expression): Expression {
+    let expr = first;
     while (accept("+")) {
       skipLines();
       expr = { kind: "merge", left: expr, right: atom(), line: expr.line };
     }
     return expr;
   }
-  function expression(): Expression {
-    let expr = merge();
+  function merge(): Expression {
+    return mergeFrom(atom());
+  }
+  function expressionFrom(first: Expression): Expression {
+    let expr = mergeFrom(first);
     const direction = peek();
     if (direction === "<") {
       const stages = [expr];
@@ -140,6 +169,9 @@ export function parseLash(source: string): Pipeline[] {
     if (peek() === "<" || peek() === ">") fail("Parenthesize mixed pipe directions.");
     return expr;
   }
+  function expression(): Expression {
+    return expressionFrom(atom());
+  }
   function pipeThrough(input: Expression, action: Expression): Expression {
     if (action.kind === "pipe") {
       return {
@@ -151,18 +183,183 @@ export function parseLash(source: string): Pipeline[] {
     }
     return { kind: "pipe", input, stage: action, line: action.line };
   }
-  function statement(): { value: Expression; target?: Expression } {
-    const left = expression();
+  function flattenPipeStages(expr: Expression): Expression[] {
+    const out: Expression[] = [];
+    const walk = (node: Expression) => {
+      if (node.kind === "pipe") {
+        walk(node.input);
+        out.push(node.stage);
+      } else {
+        out.push(node);
+      }
+    };
+    walk(expr);
+    return out;
+  }
+  function parseTargetList(): Expression[] {
+    const targets = [atom()];
+    while (accept(",")) {
+      skipLines();
+      targets.push(atom());
+    }
+    return targets;
+  }
+  function toDestination(target: Expression): Destination {
+    if (target.kind === "ref") {
+      return { kind: "file", path: target.name, line: target.line };
+    }
+    if (target.kind === "property") {
+      if (!target.field.owner) {
+        throw new Error(`Line ${target.line}: Expected a file before ':' in destination property.`);
+      }
+      return { kind: "property", field: target.field, line: target.line };
+    }
+    throw new Error(`Line ${target.line}: Expected a Markdown destination path or property.`);
+  }
+  function constructorStatement(): { value: Expression; targets: Expression[] } {
+    const first = atom();
+    if (accept(",")) {
+      const targets = [first];
+      do {
+        skipLines();
+        targets.push(atom());
+      } while (accept(","));
+      if (!accept("<<")) fail("Expected '<<'.");
+      skipLines();
+      return { value: expression(), targets };
+    }
+    const left = expressionFrom(first);
     if (accept("><<")) {
       if (left.kind !== "ref" && left.kind !== "property") {
         throw new Error(`Line ${left.line}: Expected a file or property before '><<'.`);
       }
       skipLines();
-      return { value: pipeThrough(left, expression()), target: left };
+      const action = expression();
+      const targets: Expression[] = [left];
+      if (accept(">>")) {
+        skipLines();
+        targets.push(...parseTargetList());
+      }
+      return { value: pipeThrough(left, action), targets };
     }
-    if (accept("<<")) { skipLines(); return { value: expression(), target: left }; }
-    if (accept(">>")) { skipLines(); return { value: left, target: atom() }; }
-    return { value: left };
+    if (accept("<<")) { skipLines(); return { value: expression(), targets: [left] }; }
+    if (accept(">>")) { skipLines(); return { value: left, targets: parseTargetList() }; }
+    return { value: left, targets: [] };
+  }
+  function pipelineStatement(): Pipeline {
+    const first = atom();
+    if (!accept(",")) {
+      const left = expressionFrom(first);
+      if (accept("><<")) {
+        if (left.kind !== "ref" && left.kind !== "property") {
+          throw new Error(`Line ${left.line}: Expected a file or property before '><<'.`);
+        }
+        skipLines();
+        const action = expression();
+        const targets: Expression[] = [left];
+        if (accept(">>")) {
+          skipLines();
+          targets.push(...parseTargetList());
+        }
+        const destinations = targets.map(toDestination);
+        return {
+          value: pipeThrough(left, action),
+          destination: destinations[0],
+          destinations,
+        };
+      }
+      if (accept("<<")) {
+        skipLines();
+        const destinations = [toDestination(left)];
+        return { value: expression(), destination: destinations[0], destinations };
+      }
+      if (accept(">>")) {
+        skipLines();
+        const destinations = parseTargetList().map(toDestination);
+        return { value: left, destination: destinations[0], destinations };
+      }
+      return { value: left };
+    }
+
+    const items = [first];
+    do {
+      skipLines();
+      items.push(atom());
+    } while (accept(","));
+
+    if (accept("<<")) {
+      skipLines();
+      const destinations = items.map(toDestination);
+      return { value: expression(), destination: destinations[0], destinations };
+    }
+
+    if (accept("><<")) {
+      for (const src of items) {
+        if (src.kind !== "ref" && src.kind !== "property") {
+          throw new Error(`Line ${src.line}: Expected a file or property before '><<'.`);
+        }
+      }
+      skipLines();
+      const action = expression();
+      const extraDestinations: Destination[] = [];
+      if (accept(">>")) {
+        skipLines();
+        extraDestinations.push(...parseTargetList().map(toDestination));
+      }
+      const branches: PipelineBranch[] = items.map((src) => ({
+        value: pipeThrough(src, action),
+        destinations: [toDestination(src), ...extraDestinations],
+      }));
+      return {
+        value: branches[0].value,
+        destination: branches[0].destinations[0],
+        destinations: branches[0].destinations,
+        branches,
+        multiInputs: {
+          sources: items,
+          merges: [],
+          stages: flattenPipeStages(action),
+          inPlace: true,
+          extraDestinations,
+        },
+      };
+    }
+
+    const merges: Expression[] = [];
+    while (accept("+")) {
+      skipLines();
+      merges.push(atom());
+    }
+    const stages: Expression[] = [];
+    while (accept(">")) {
+      skipLines();
+      stages.push(merge());
+    }
+    if (peek() === "<") fail("Parenthesize mixed pipe directions.");
+    const destinations: Destination[] = [];
+    if (accept(">>")) {
+      skipLines();
+      destinations.push(...parseTargetList().map(toDestination));
+    }
+    const branches: PipelineBranch[] = items.map((src) => {
+      let expr = src;
+      for (const m of merges) expr = { kind: "merge", left: expr, right: m, line: expr.line };
+      for (const s of stages) expr = { kind: "pipe", input: expr, stage: s, line: s.line };
+      return { value: expr, destinations };
+    });
+    return {
+      value: branches[0].value,
+      destination: destinations[0],
+      destinations: destinations.length ? destinations : undefined,
+      branches,
+      multiInputs: {
+        sources: items,
+        merges,
+        stages,
+        inPlace: false,
+        extraDestinations: destinations,
+      },
+    };
   }
   function separator(end: string) {
     if (peek() !== end && !accept(";") && !accept("\n")) fail("Expected a newline or ';'.");
@@ -171,21 +368,7 @@ export function parseLash(source: string): Pipeline[] {
   const script: Pipeline[] = [];
   skipLines();
   while (peek()) {
-    const { value, target } = statement();
-    let destination: Destination | undefined;
-    if (target) {
-      if (target.kind === "ref") {
-        destination = { kind: "file", path: target.name, line: target.line };
-      } else if (target.kind === "property") {
-        if (!target.field.owner) {
-          throw new Error(`Line ${target.line}: Expected a file before ':' in destination property.`);
-        }
-        destination = { kind: "property", field: target.field, line: target.line };
-      } else {
-        throw new Error(`Line ${target.line}: Expected a Markdown destination path or property.`);
-      }
-    }
-    script.push({ value, destination });
+    script.push(pipelineStatement());
     separator("");
   }
   if (!script.length) fail("Enter a Lash pipeline.");

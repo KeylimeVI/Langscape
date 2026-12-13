@@ -4,11 +4,11 @@
 
 ## Run a script
 
-1. On desktop, use **Langscape: Create Lash script** or right-click a folder and choose **Langscape → New Lash script**. Opening a `.lash` file never runs it.
+1. On desktop, use **Langscape: Create Lash script** or right-click a folder and choose **Langscape → New Lash script**. Opening a `.lash` file never runs it. You can also click the inline **Run** (play) button next to any `.lash` file in Obsidian's file explorer to execute it directly (the first time a script would overwrite existing notes, Langscape asks for confirmation with an optional **Don't remind me again** checkbox).
 2. Use the **Visual | Code** switcher at the top of the editor to build automations either visually or directly in code — both edit the same `.lash` file and run on the same Lash engine:
-   - **Visual builder**: A recursive, left-to-right flow builder (`Input → Action… → Destination`). Pick a starting input (folder, note, property, text/input, or another `.lash` script), and each choice reveals only the matching next steps. Choosing **Edit each note** opens a Scratch-style C-block whose mouth holds the exact same left-to-right flow at the property level (e.g., `word → modern.lsc → new`), closing into the outer save destination. Chain multiple steps vertically with **Add step**, or switch to **Code** at any time for full Lash syntax.
+   - **Visual builder**: A recursive, left-to-right flow builder (`Input → Action… → Destination`). Blocks display cleanly without editing clutter until you click a block to select it. Each block supports multiple load inputs (`+`), recursive **Edit each note** C-blocks (`word → modern.lsc → new`), and multiple save options including **Print**, **Save in place**, **Save to folder**, **Save to file**, and **Save to property**. Visual edits support `Ctrl/Cmd+Z` undo and `Ctrl+Y` / `Cmd+Shift+Z` redo, and the generated Lash code is tucked into a collapsible **Show code** dropdown underneath.
    - **Code editor**: Write Lash directly with syntax highlighting, live syntax diagnostics, and IDE autocomplete for vault paths, `.lsc` and `.lash` scripts, variables, and note properties — accept suggestions with `Enter` or `Tab`. Arguments are entered in the workbench panel, one per line starting at `$1`. Paths are relative to the vault root, even when the script is in a subfolder. Only `.lsc` stages require a working [Lexurgy installation](../README.md#get-started).
-3. Click **Preview** (or press `Ctrl/Cmd+Enter`) to see results and inspect the proposed creates and overwrites. For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
+3. Click **Preview** (or press `Ctrl/Cmd+Enter`) to see printed results and inspect proposed creates and overwrites (the first pending change opens automatically). For a first batch without Lexurgy, try `Protowords/*.md + { *:old << *:proto } >> Words/*.md` with notes containing a text `proto` property.
 4. Review the full contents before choosing **Apply changes**. An existing destination is **replaced**, not patched or appended to. After applying, click **Undo** in the workbench to revert the last applied batch (as long as the written files haven't been modified since). Edit the script or arguments and preview again to revise the plan.
 
 ## Operators
@@ -16,8 +16,9 @@
 | Form | Meaning |
 | --- | --- |
 | `input > stage` or `stage < input` | Pass the input into the stage. The arrow points to the stage. |
-| `value >> destination` or `destination << value` | Write the value to the destination file or property. The arrow points to the destination. Neither form means append. |
-| `target ><< actions` | Transform a file or property in place. Equivalent to `target > actions >> target`. |
+| `value >> destination` or `destination << value` | Write the value to one or more comma-separated destination files or properties (`>> Words/*.md, Backup/*.md`). The arrow points to the destination. Neither form means append. |
+| `target ><< actions` | Transform one or more comma-separated files or properties in place (optionally followed by `>> extra`). Equivalent to `target > actions >> target`. |
+| `input1, input2 > actions` | Run the same actions and destinations over multiple comma-separated inputs in sequence. |
 | `left + right` | Build a new Markdown value by merging two Markdown values. Keep what is unique to either side; the right side wins a conflict. Neither operand is modified. |
 
 The direction is a matter of presentation: `word > modern.lsc` and `modern.lsc < word` run the same sound-change program. A `.lsc` file is callable directly in stage position. Lash batches text inputs for a stage and keeps the results paired with their source notes. Likewise, `result >> Words/love.md` and `Words/love.md << result` write the same value to the same path.

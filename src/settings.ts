@@ -18,6 +18,8 @@ export interface LangscapeSettings {
   lexurgyPanelWidth: number;
   lashPanelWidth: number;
   lashEditorMode: "code" | "visual";
+  lashSkipOverwriteWarning: boolean;
+  lashConfirmedScripts: string[];
   testWords: Record<string, string>;
 }
 
@@ -34,6 +36,8 @@ export const DEFAULT_SETTINGS: LangscapeSettings = {
   lexurgyPanelWidth: 390,
   lashPanelWidth: 390,
   lashEditorMode: "code",
+  lashSkipOverwriteWarning: false,
+  lashConfirmedScripts: [],
   testWords: {},
 };
 
@@ -71,6 +75,19 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
         ? Math.max(280, loaded.lashPanelWidth)
         : DEFAULT_SETTINGS.lashPanelWidth,
     lashEditorMode: loaded?.lashEditorMode === "visual" ? "visual" : "code",
+    lashSkipOverwriteWarning:
+      typeof loaded?.lashSkipOverwriteWarning === "boolean"
+        ? loaded.lashSkipOverwriteWarning
+        : DEFAULT_SETTINGS.lashSkipOverwriteWarning,
+    lashConfirmedScripts: Array.isArray(loaded?.lashConfirmedScripts)
+      ? [
+          ...new Set(
+            loaded.lashConfirmedScripts.filter(
+              (entry): entry is string => typeof entry === "string" && entry.trim().length > 0
+            )
+          ),
+        ]
+      : [],
     fontNicknames: { ...DEFAULT_SETTINGS.fontNicknames, ...stringMap(loaded?.fontNicknames) },
     fontAliases: { ...DEFAULT_SETTINGS.fontAliases, ...stringMap(loaded?.fontAliases) },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },
