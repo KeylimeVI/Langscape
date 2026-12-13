@@ -2,6 +2,7 @@ import { App, Modal, Notice, setIcon, TFile } from "obsidian";
 import { t } from "../i18n";
 import type { LexurgyService } from "../lexurgy/service";
 import type LangscapePlugin from "../main";
+import { describeError } from "../utils/errors";
 import { previewLash } from "./vault";
 
 export interface OverwriteConfirmDecision {
@@ -114,10 +115,6 @@ function summarizeOutput(output: readonly string[]): string {
   const joined = output.map((item) => item.trim()).filter(Boolean).join(" · ");
   if (joined.length <= 140) return joined;
   return `${joined.slice(0, 137)}…`;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { t } from "../i18n";
+import { describeError } from "../utils/errors";
 
 export class AddPropertyModal extends Modal {
   private nameInput: HTMLInputElement | null = null;
@@ -88,7 +89,7 @@ export class AddPropertyModal extends Modal {
     } catch (error) {
       new Notice(
         t("propertyModal.failed", {
-          error: error instanceof Error ? error.message : String(error),
+          error: describeError(error),
         })
       );
       return false;

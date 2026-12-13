@@ -78,7 +78,7 @@ function collectNamedVarsInExpr(expr: Expression, out: Set<string>): void {
   }
 }
 
-export function referencedNamedVars(pipeline: Pipeline): Set<string> {
+function referencedNamedVars(pipeline: Pipeline): Set<string> {
   const out = new Set<string>();
   collectNamedVarsInExpr(pipeline.value, out);
   const destinations = pipeline.destinations ?? (pipeline.destination ? [pipeline.destination] : []);
@@ -124,7 +124,7 @@ function* inputs(expr: Expression): Generator<string> {
 }
 
 /** Expand one path component per declaration. Repeated names interpolate, not rebind. */
-export function expandRows(
+function expandRows(
   expr: Expression,
   previous: Row[],
   files: string[],
@@ -224,7 +224,7 @@ function joinRowSets(sets: Row[][], invocationCount: number): Row[] {
 }
 
 /** Anonymous iterations must not multiply the following pipeline. */
-export function carryNamedRows(rows: Row[]): Row[] {
+function carryNamedRows(rows: Row[]): Row[] {
   if (!rows.length || !rows[0].bindings.has("*")) return rows;
   const distinct = new Map<string, Row>();
   for (const row of rows) {

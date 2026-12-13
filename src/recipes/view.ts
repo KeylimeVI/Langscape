@@ -5,6 +5,7 @@ import { readRecipe, serializeRecipe, type Recipe } from "./model";
 import { listRecipeFolders, listRecipeSoundChanges } from "./paths";
 import { listRecipeRules } from "./rules";
 import { listRecipeProperties, runRecipe } from "./runner";
+import { describeError } from "../utils/errors";
 import { t } from "../i18n";
 
 export const RECIPE_VIEW_TYPE = "langscape-recipe";
@@ -595,8 +596,4 @@ function iconButton(parent: HTMLElement, label: string, part: string, icon: stri
   el.setAttribute("aria-label", label);
   el.title = label;
   return el;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

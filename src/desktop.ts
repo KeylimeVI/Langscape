@@ -9,6 +9,7 @@ import { RECIPE_VIEW_TYPE, RecipeView } from "./recipes/view";
 import { NEW_LSC_TEMPLATE } from "./soundchange/template";
 import { SOUNDCHANGE_VIEW_TYPE, SoundChangeView } from "./soundchange/view";
 import { addLangscapeFileMenu } from "./ui/menus";
+import { describeError } from "./utils/errors";
 import { t } from "./i18n";
 
 export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService {
@@ -34,7 +35,7 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
       new Notice(
         t("notices.createFileFailed", {
           extension,
-          error: error instanceof Error ? error.message : String(error),
+          error: describeError(error),
         })
       );
     }

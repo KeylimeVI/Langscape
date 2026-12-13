@@ -890,28 +890,6 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   flex: 0 0 auto;
 }
 
-.langscape-version {
-  margin-top: 24px;
-}
-
-.langscape-settings-details {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  padding: 8px 10px;
-  margin: 10px 0;
-}
-
-.langscape-settings-details summary {
-  cursor: pointer;
-  font-size: var(--font-ui-small);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.langscape-settings-details-body {
-  padding-top: 8px;
-}
-
 /* ==========================================================================
    Responsive
    ========================================================================== */
@@ -2355,12 +2333,6 @@ body .langscape-merged-table th.langscape-table-anchor,
   padding: 6px 12px 0;
 }
 
-.langscape-v-pipeline-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .langscape-v-pipeline-badge {
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
@@ -2592,31 +2564,6 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-f-opt-dest:hover {
   border-color: var(--color-green, var(--text-success));
-}
-
-.langscape-f-add-arg-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.langscape-f-add-arg-btn:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-
-.langscape-f-add-arg-btn svg {
-  width: 12px;
-  height: 12px;
 }
 
 /* Scratch-style C-block for scoped note editing */
@@ -3198,13 +3145,6 @@ body .langscape-merged-table th.langscape-table-anchor,
   text-align: start;
 }
 
-.langscape-lash-hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  overflow-wrap: anywhere;
-}
-
 .langscape-lash-details h3 {
   margin: 0 0 8px;
   font-size: var(--font-ui-medium);
@@ -3370,7 +3310,6 @@ body .langscape-merged-table th.langscape-table-anchor,
 .langscape-v-code-preview,
 .langscape-v-pill-text,
 .langscape-v-input.is-mono,
-.langscape-v-binding-input,
 .langscape-recipe-source,
 .langscape-lash-path,
 .langscape-lash-details pre,

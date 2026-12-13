@@ -615,4 +615,21 @@ Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
     expect(fields(v.values.get("Proto/a.md")!).done).toBe("yes");
     expect(v.values.get("Out/zero.md")).toBe("eme");
   });
+
+  it("merges quoted/spaced frontmatter property keys without duplicating them", async () => {
+    const v = vault({
+      "A.md": '---\n"2C form": old\nkeep: yes\n---\nBody A\n',
+      "B.md": '---\n"2C form": new\n"extra key": added\n---\n',
+    });
+
+    const plan = await previewLash(v.app, "A.md + B.md >> Merged.md", [], apply);
+    await plan.commit();
+    const merged = v.values.get("Merged.md")!;
+    expect(fields(merged)).toEqual({
+      "2C form": "new",
+      keep: "yes",
+      "extra key": "added",
+    });
+    expect(merged).toContain("Body A");
+  });
 });

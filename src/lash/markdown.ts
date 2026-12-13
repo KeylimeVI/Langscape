@@ -54,7 +54,10 @@ export class Note {
     const yaml = this.editable();
     const from = right.editable();
     if (isMap(from.contents)) {
-      for (const pair of from.contents.items) yaml.set(String(pair.key), pair.value);
+      for (const pair of from.contents.items) {
+        const key = isScalar(pair.key) ? String(pair.key.value) : String(pair.key);
+        yaml.set(key, pair.value);
+      }
     }
     return new Note(this.path, yaml, right.body || this.body, this.newline, this.bom);
   }

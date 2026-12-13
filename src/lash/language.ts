@@ -24,7 +24,7 @@ export interface LashToken {
   tag: LashTokenTag;
 }
 
-const TAG_CLASS: Record<LashTokenTag, string> = {
+export const LASH_TOKEN_CLASS: Record<LashTokenTag, string> = {
   comment: "langscape-syntax-comment",
   string: "langscape-syntax-string",
   operator: "langscape-syntax-operator",
@@ -188,7 +188,7 @@ function buildDecorations(view: EditorView): DecorationSet {
         builder.add(
           line.from + token.from,
           line.from + token.to,
-          Decoration.mark({ class: TAG_CLASS[token.tag] })
+          Decoration.mark({ class: LASH_TOKEN_CLASS[token.tag] })
         );
       }
       position = line.to + 1;

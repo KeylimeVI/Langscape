@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import type { LexurgyService } from "../lexurgy/service";
 import type LangscapePlugin from "../main";
 import { DEFAULT_SETTINGS } from "../settings";
+import { describeError } from "../utils/errors";
 import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import type { LashCompletionData } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
@@ -820,8 +821,4 @@ export class LashView extends TextFileView {
       this.renderStatus();
     }
   }
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

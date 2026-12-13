@@ -1,8 +1,25 @@
 import { setIcon } from "obsidian";
 import { t } from "../i18n";
-import { pickPath, type PathOption } from "../ui/path-picker";
+import type { PathOption } from "../ui/path-picker";
 import type { LashCompletionData } from "./autocomplete";
-import { tokenizeLashLine, type LashTokenTag } from "./language";
+import {
+  addChipRemove as appendChipRemove,
+  collectPipelinePropertyHints,
+  collectPropertyOptions,
+  deepClonePipeline,
+  isFreshBlankScript,
+  isPipelineEmpty,
+  makeAddMoreBtn as createAddMoreBtn,
+  makeIconBtn as createIconBtn,
+  makeOptionBtn as createOptionBtn,
+  makePickerPill as createPickerPill,
+  makeTextField as createTextField,
+  nextArgumentIndex,
+  renderArgPicker as createArgPicker,
+  renderArrow as createArrow,
+  renderHighlightedLash,
+  type PropertyHint,
+} from "./visual-controls";
 import {
   createEmptyPipeline,
   createEmptyPropertyFlow,
@@ -14,7 +31,6 @@ import {
   getNextStepOptions,
   getSaveDestinationOptions,
   getTransformStepOptions,
-  getVirtualPropertiesBefore,
   nextVisualId,
   VISUAL_TEMPLATES,
   visualToLash,
@@ -41,75 +57,6 @@ export interface LashVisualBuilderOptions {
 }
 
 const MAX_UNDO_HISTORY = 100;
-
-const TOKEN_CLASS: Record<LashTokenTag, string> = {
-  comment: "langscape-syntax-comment",
-  string: "langscape-syntax-string",
-  operator: "langscape-syntax-operator",
-  punctuation: "langscape-syntax-punctuation",
-  keyword: "langscape-syntax-keyword",
-  variable: "langscape-syntax-capture",
-  property: "langscape-syntax-featureName",
-  stage: "langscape-syntax-ruleName",
-  path: "langscape-syntax-elementName",
-};
-
-function renderHighlightedLash(container: HTMLElement, code: string): void {
-  container.empty();
-  const lines = code.split("\n");
-  lines.forEach((line, idx) => {
-    if (idx > 0) container.append("\n");
-    const tokens = tokenizeLashLine(line);
-    let pos = 0;
-    for (const token of tokens) {
-      if (token.from > pos) container.append(line.slice(pos, token.from));
-      container.createSpan({ cls: TOKEN_CLASS[token.tag], text: line.slice(token.from, token.to) });
-      pos = token.to;
-    }
-    if (pos < line.length) container.append(line.slice(pos));
-  });
-}
-
-function deepClonePipeline(pipeline: VisualPipeline): VisualPipeline {
-  const copy = JSON.parse(JSON.stringify(pipeline)) as VisualPipeline;
-  copy.id = nextVisualId("p");
-  for (const step of copy.steps) {
-    step.id = nextVisualId("s");
-    if (step.kind === "update-properties") {
-      for (const f of step.flows) {
-        f.id = nextVisualId("pf");
-        for (const st of f.stages) st.id = nextVisualId("ms");
-      }
-    }
-  }
-  for (const src of copy.sources) {
-    if (src.kind === "new-note") {
-      for (const f of src.flows) {
-        f.id = nextVisualId("pf");
-        for (const st of f.stages) st.id = nextVisualId("ms");
-      }
-    }
-  }
-  return copy;
-}
-
-function isPipelineEmpty(pipeline: VisualPipeline): boolean {
-  return pipeline.sources.length === 0 && pipeline.steps.length === 0;
-}
-
-function isFreshBlankScript(script: VisualScript): boolean {
-  return script.pipelines.length === 1 && isPipelineEmpty(script.pipelines[0]);
-}
-
-function nextArgumentIndex(sources: readonly VisualSource[]): number {
-  const used = new Set<number>();
-  for (const src of sources) {
-    if (src.kind === "arg") used.add(src.index);
-  }
-  let idx = 1;
-  while (used.has(idx)) idx++;
-  return idx;
-}
 
 export class LashVisualBuilder {
   private readonly root: HTMLElement;
@@ -673,22 +620,19 @@ export class LashVisualBuilder {
       this.renderSourceChip(cluster, pipeline, source, srcIdx, pipelineIndex, priorBindings, editable);
     });
     if (editable) {
-      const addSrcBtn = cluster.createEl("button", {
-        cls: `langscape-f-add-more-btn langscape-f-add-input-btn${this.addingSourceFor === pipeline.id ? " is-active" : ""}`,
-        attr: {
-          type: "button",
-          "data-add-source": "true",
-          "aria-label": t("lash.visual.addInput"),
-          title: t("lash.visual.addInput"),
-        },
-      });
-      setIcon(addSrcBtn, "plus");
-      addSrcBtn.addEventListener("click", () => {
-        const next = this.addingSourceFor === pipeline.id ? null : pipeline.id;
-        this.clearSubPickers();
-        this.addingSourceFor = next;
-        this.render();
-      });
+      this.makeAddMoreBtn(
+        cluster,
+        "langscape-f-add-input-btn",
+        "data-add-source",
+        t("lash.visual.addInput"),
+        this.addingSourceFor === pipeline.id,
+        () => {
+          const next = this.addingSourceFor === pipeline.id ? null : pipeline.id;
+          this.clearSubPickers();
+          this.addingSourceFor = next;
+          this.render();
+        }
+      );
     }
   }
 
@@ -715,13 +659,7 @@ export class LashVisualBuilder {
     panel.createDiv({ cls: "langscape-v-picker-prompt", text: t("lash.visual.addAction") });
     const grid = panel.createDiv({ cls: "langscape-v-choice-grid" });
     for (const opt of actionOpts) {
-      const btn = grid.createEl("button", {
-        cls: "langscape-f-option-btn langscape-f-opt-action",
-        attr: { type: "button", "data-next-action": opt.id },
-      });
-      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-      btn.createSpan({ text: t(opt.labelKey) });
-      btn.addEventListener("click", () => {
+      this.makeOptionBtn(grid, "langscape-f-opt-action", opt.icon, t(opt.labelKey), "data-next-action", opt.id, () => {
         this.addingStepFor = null;
         this.applyOuterNextStep(pipeline, opt.id, priorBindings);
       });
@@ -772,22 +710,19 @@ export class LashVisualBuilder {
         if (tailCount === 0 && hasLeading) {
           this.renderArrow(container);
         }
-        const addStepBtn = container.createEl("button", {
-          cls: `langscape-f-add-more-btn langscape-f-add-action-btn${this.addingStepFor === pipeline.id ? " is-active" : ""}`,
-          attr: {
-            type: "button",
-            "data-add-step": "true",
-            "aria-label": t("lash.visual.addAction"),
-            title: t("lash.visual.addAction"),
-          },
-        });
-        setIcon(addStepBtn, "plus");
-        addStepBtn.addEventListener("click", () => {
-          const next = this.addingStepFor === pipeline.id ? null : pipeline.id;
-          this.clearSubPickers();
-          this.addingStepFor = next;
-          this.render();
-        });
+        this.makeAddMoreBtn(
+          container,
+          "langscape-f-add-action-btn",
+          "data-add-step",
+          t("lash.visual.addAction"),
+          this.addingStepFor === pipeline.id,
+          () => {
+            const next = this.addingStepFor === pipeline.id ? null : pipeline.id;
+            this.clearSubPickers();
+            this.addingStepFor = next;
+            this.render();
+          }
+        );
       }
     }
 
@@ -811,33 +746,24 @@ export class LashVisualBuilder {
       if (editable) {
         const moreOpts = getSaveDestinationOptions(pipeline, priorBindings);
         if (moreOpts.length > 0) {
-          const addDestBtn = destCluster.createEl("button", {
-            cls: `langscape-f-add-more-btn langscape-f-add-dest-btn${this.addingDestFor === pipeline.id ? " is-active" : ""}`,
-            attr: {
-              type: "button",
-              "data-add-dest": "true",
-              "aria-label": t("lash.visual.addSave"),
-              title: t("lash.visual.addSave"),
-            },
-          });
-          setIcon(addDestBtn, "plus");
-          addDestBtn.addEventListener("click", () => {
-            const next = this.addingDestFor === pipeline.id ? null : pipeline.id;
-            this.clearSubPickers();
-            this.addingDestFor = next;
-            this.render();
-          });
+          this.makeAddMoreBtn(
+            destCluster,
+            "langscape-f-add-dest-btn",
+            "data-add-dest",
+            t("lash.visual.addSave"),
+            this.addingDestFor === pipeline.id,
+            () => {
+              const next = this.addingDestFor === pipeline.id ? null : pipeline.id;
+              this.clearSubPickers();
+              this.addingDestFor = next;
+              this.render();
+            }
+          );
         }
         if (this.addingDestFor === pipeline.id && moreOpts.length > 0) {
           const group = container.createDiv({ cls: "langscape-f-next-group langscape-f-add-dest-choices" });
           for (const opt of moreOpts) {
-            const btn = group.createEl("button", {
-              cls: "langscape-f-option-btn langscape-f-opt-dest",
-              attr: { type: "button", "data-next-action": opt.id },
-            });
-            setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-            btn.createSpan({ text: t(opt.labelKey) });
-            btn.addEventListener("click", () => {
+            this.makeOptionBtn(group, "langscape-f-opt-dest", opt.icon, t(opt.labelKey), "data-next-action", opt.id, () => {
               this.addingDestFor = null;
               this.applyOuterNextStep(pipeline, opt.id, priorBindings);
             });
@@ -892,22 +818,19 @@ export class LashVisualBuilder {
             const innerActionOpts = getInnerTransformStepOptions(flow);
             if (innerActionOpts.length > 0) {
               if (flow.stages.length === 0) this.renderArrow(flowRow);
-              const addStageBtn = flowRow.createEl("button", {
-                cls: `langscape-f-add-more-btn langscape-f-add-action-btn${this.addingInnerStageFor === flow.id ? " is-active" : ""}`,
-                attr: {
-                  type: "button",
-                  "data-add-inner-stage": "true",
-                  "aria-label": t("lash.visual.addAction"),
-                  title: t("lash.visual.addAction"),
-                },
-              });
-              setIcon(addStageBtn, "plus");
-              addStageBtn.addEventListener("click", () => {
-                const next = this.addingInnerStageFor === flow.id ? null : flow.id;
-                this.clearSubPickers();
-                this.addingInnerStageFor = next;
-                this.render();
-              });
+              this.makeAddMoreBtn(
+                flowRow,
+                "langscape-f-add-action-btn",
+                "data-add-inner-stage",
+                t("lash.visual.addAction"),
+                this.addingInnerStageFor === flow.id,
+                () => {
+                  const next = this.addingInnerStageFor === flow.id ? null : flow.id;
+                  this.clearSubPickers();
+                  this.addingInnerStageFor = next;
+                  this.render();
+                }
+              );
             }
           }
 
@@ -930,33 +853,24 @@ export class LashVisualBuilder {
           if (editable) {
             const moreInner = getInnerSaveDestinationOptions(flow);
             if (moreInner.length > 0) {
-              const addBtn = destCluster.createEl("button", {
-                cls: `langscape-f-add-more-btn langscape-f-add-dest-btn${this.addingInnerDestFor === flow.id ? " is-active" : ""}`,
-                attr: {
-                  type: "button",
-                  "data-add-inner-dest": "true",
-                  "aria-label": t("lash.visual.addSave"),
-                  title: t("lash.visual.addSave"),
-                },
-              });
-              setIcon(addBtn, "plus");
-              addBtn.addEventListener("click", () => {
-                const next = this.addingInnerDestFor === flow.id ? null : flow.id;
-                this.clearSubPickers();
-                this.addingInnerDestFor = next;
-                this.render();
-              });
+              this.makeAddMoreBtn(
+                destCluster,
+                "langscape-f-add-dest-btn",
+                "data-add-inner-dest",
+                t("lash.visual.addSave"),
+                this.addingInnerDestFor === flow.id,
+                () => {
+                  const next = this.addingInnerDestFor === flow.id ? null : flow.id;
+                  this.clearSubPickers();
+                  this.addingInnerDestFor = next;
+                  this.render();
+                }
+              );
             }
             if (this.addingInnerStageFor === flow.id) {
               const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
               for (const opt of getInnerTransformStepOptions(flow)) {
-                const btn = group.createEl("button", {
-                  cls: "langscape-f-option-btn langscape-f-opt-action",
-                  attr: { type: "button", "data-inner-next": opt.id },
-                });
-                setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-                btn.createSpan({ text: t(opt.labelKey) });
-                btn.addEventListener("click", () => {
+                this.makeOptionBtn(group, "langscape-f-opt-action", opt.icon, t(opt.labelKey), "data-inner-next", opt.id, () => {
                   this.addingInnerStageFor = null;
                   this.applyInnerNextStep(flow, opt.id);
                 });
@@ -965,13 +879,7 @@ export class LashVisualBuilder {
             if (this.addingInnerDestFor === flow.id && moreInner.length > 0) {
               const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
               for (const opt of moreInner) {
-                const btn = group.createEl("button", {
-                  cls: "langscape-f-option-btn langscape-f-opt-dest",
-                  attr: { type: "button", "data-inner-next": opt.id },
-                });
-                setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-                btn.createSpan({ text: t(opt.labelKey) });
-                btn.addEventListener("click", () => {
+                this.makeOptionBtn(group, "langscape-f-opt-dest", opt.icon, t(opt.labelKey), "data-inner-next", opt.id, () => {
                   this.addingInnerDestFor = null;
                   this.applyInnerNextStep(flow, opt.id);
                 });
@@ -1047,13 +955,7 @@ export class LashVisualBuilder {
     );
 
     for (const c of choices) {
-      const btn = group.createEl("button", {
-        cls: "langscape-f-option-btn langscape-f-opt-input",
-        attr: { type: "button", "data-inner-source": c.id },
-      });
-      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), c.icon);
-      btn.createSpan({ text: c.label });
-      btn.addEventListener("click", c.onClick);
+      this.makeOptionBtn(group, "langscape-f-opt-input", c.icon, c.label, "data-inner-source", c.id, c.onClick);
     }
   }
 
@@ -1157,36 +1059,7 @@ export class LashVisualBuilder {
         });
         break;
       case "lexer":
-        setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "book-open");
-        this.makeFolderPill(chip, stage.folder, false, editable, (chosen) => {
-          stage.folder = chosen;
-          this.commitStructuralChange();
-        });
-        this.makePropertyPillForFolder(
-          chip,
-          stage.keyProperty,
-          "gloss",
-          stage.folder,
-          pipelineIndex,
-          editable,
-          (chosen) => {
-            stage.keyProperty = chosen;
-            this.commitStructuralChange();
-          }
-        );
-        chip.createSpan({ cls: "langscape-f-mini-arrow", text: "→" });
-        this.makePropertyPillForFolder(
-          chip,
-          stage.valueProperty,
-          "word",
-          stage.folder,
-          pipelineIndex,
-          editable,
-          (chosen) => {
-            stage.valueProperty = chosen;
-            this.commitStructuralChange();
-          }
-        );
+        this.renderLexerChipBody(chip, stage, pipelineIndex, editable);
         break;
       case "lash":
         this.makeLashPill(chip, stage.script, editable, (chosen) => {
@@ -1227,13 +1100,15 @@ export class LashVisualBuilder {
         group.createSpan({ cls: "langscape-f-next-sep", attr: { "aria-hidden": "true" } });
         addedSep = true;
       }
-      const btn = group.createEl("button", {
-        cls: `langscape-f-option-btn ${opt.category === "save" ? "langscape-f-opt-dest" : "langscape-f-opt-action"}`,
-        attr: { type: "button", "data-inner-next": opt.id },
-      });
-      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-      btn.createSpan({ text: t(opt.labelKey) });
-      btn.addEventListener("click", () => this.applyInnerNextStep(flow, opt.id));
+      this.makeOptionBtn(
+        group,
+        opt.category === "save" ? "langscape-f-opt-dest" : "langscape-f-opt-action",
+        opt.icon,
+        t(opt.labelKey),
+        "data-inner-next",
+        opt.id,
+        () => this.applyInnerNextStep(flow, opt.id)
+      );
     }
   }
 
@@ -1360,28 +1235,13 @@ export class LashVisualBuilder {
     ];
 
     for (const choice of choices) {
-      const btn = grid.createEl("button", {
-        cls: "langscape-f-option-btn langscape-f-opt-input",
-        attr: { type: "button", "data-source-kind": choice.id },
-      });
-      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), choice.icon);
-      btn.createSpan({ text: choice.label });
-      btn.addEventListener("click", choice.onClick);
+      this.makeOptionBtn(grid, "langscape-f-opt-input", choice.icon, choice.label, "data-source-kind", choice.id, choice.onClick);
     }
 
     // On a fresh blank block, allow starting directly with a zero-argument Script (.lash) action!
     if (!appending) {
       grid.createSpan({ cls: "langscape-f-next-sep", attr: { "aria-hidden": "true" } });
-      const scriptBtn = grid.createEl("button", {
-        cls: "langscape-f-option-btn langscape-f-opt-action",
-        attr: { type: "button", "data-start-action": "lash" },
-      });
-      setIcon(
-        scriptBtn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }),
-        "terminal"
-      );
-      scriptBtn.createSpan({ text: t("lash.visual.step.lash") });
-      scriptBtn.addEventListener("click", () => {
+      this.makeOptionBtn(grid, "langscape-f-opt-action", "terminal", t("lash.visual.step.lash"), "data-start-action", "lash", () => {
         pipeline.steps.push({
           id: nextVisualId("s"),
           kind: "lash",
@@ -1532,36 +1392,7 @@ export class LashVisualBuilder {
         });
         break;
       case "lexer":
-        setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "book-open");
-        this.makeFolderPill(chip, step.folder, false, editable, (chosen) => {
-          step.folder = chosen;
-          this.commitStructuralChange();
-        });
-        this.makePropertyPillForFolder(
-          chip,
-          step.keyProperty,
-          "gloss",
-          step.folder,
-          pipelineIndex,
-          editable,
-          (chosen) => {
-            step.keyProperty = chosen;
-            this.commitStructuralChange();
-          }
-        );
-        chip.createSpan({ cls: "langscape-f-mini-arrow", text: "→" });
-        this.makePropertyPillForFolder(
-          chip,
-          step.valueProperty,
-          "word",
-          step.folder,
-          pipelineIndex,
-          editable,
-          (chosen) => {
-            step.valueProperty = chosen;
-            this.commitStructuralChange();
-          }
-        );
+        this.renderLexerChipBody(chip, step, pipelineIndex, editable);
         break;
       case "lash":
         this.makeLashPill(chip, step.script, editable, (chosen) => {
@@ -1633,13 +1464,15 @@ export class LashVisualBuilder {
         group.createSpan({ cls: "langscape-f-next-sep", attr: { "aria-hidden": "true" } });
         addedSep = true;
       }
-      const btn = group.createEl("button", {
-        cls: `langscape-f-option-btn ${opt.category === "save" ? "langscape-f-opt-dest" : "langscape-f-opt-action"}`,
-        attr: { type: "button", "data-next-action": opt.id },
-      });
-      setIcon(btn.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), opt.icon);
-      btn.createSpan({ text: t(opt.labelKey) });
-      btn.addEventListener("click", () => this.applyOuterNextStep(pipeline, opt.id, priorBindings));
+      this.makeOptionBtn(
+        group,
+        opt.category === "save" ? "langscape-f-opt-dest" : "langscape-f-opt-action",
+        opt.icon,
+        t(opt.labelKey),
+        "data-next-action",
+        opt.id,
+        () => this.applyOuterNextStep(pipeline, opt.id, priorBindings)
+      );
     }
   }
 
@@ -1661,15 +1494,6 @@ export class LashVisualBuilder {
           kind: "update-properties",
           mode: "pipe",
           flows: [createEmptyPropertyFlow()],
-        });
-        break;
-      case "merge-note":
-        pipeline.steps.push({
-          id: nextVisualId("s"),
-          kind: "merge-note",
-          targetKind: "file",
-          target: "",
-          binding: "*",
         });
         break;
       case "lsc":
@@ -1696,7 +1520,6 @@ export class LashVisualBuilder {
           args: [],
         });
         break;
-      case "print":
       case "dest-print":
         pipeline.destinations.push({ kind: "print" });
         break;
@@ -1740,7 +1563,7 @@ export class LashVisualBuilder {
     switch (dest.kind) {
       case "in-place":
         setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "refresh-cw");
-        chip.createSpan({ text: t("lash.visual.updateInPlaceLabel") });
+        chip.createSpan({ text: t("lash.visual.dest.inPlace") });
         break;
       case "print":
         setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "printer");
@@ -1835,12 +1658,7 @@ export class LashVisualBuilder {
           parent.createSpan({ cls: "langscape-v-static-chip", text: "…" });
         }
         if (editable) {
-          const rmArg = parent.createEl("button", {
-            cls: "langscape-v-chip-remove",
-            attr: { type: "button", "aria-label": t("lash.visual.remove") },
-          });
-          setIcon(rmArg, "x");
-          rmArg.addEventListener("click", () => {
+          this.addChipRemove(parent, () => {
             args.splice(idx, 1);
             this.commitStructuralChange();
           });
@@ -1855,18 +1673,56 @@ export class LashVisualBuilder {
   // --------------------------------------------------------------------------
 
   private renderArrow(parent: HTMLElement): void {
-    const span = parent.createSpan({ cls: "langscape-f-arrow", attr: { "aria-hidden": "true" } });
-    setIcon(span, "arrow-right");
+    createArrow(parent);
+  }
+
+  private makeAddMoreBtn(
+    parent: HTMLElement,
+    cls: string,
+    dataAttr: string,
+    label: string,
+    active: boolean,
+    onToggle: () => void
+  ): HTMLButtonElement {
+    return createAddMoreBtn(parent, cls, dataAttr, label, active, onToggle);
+  }
+
+  private makeOptionBtn(
+    parent: HTMLElement,
+    variantCls: string,
+    icon: string,
+    label: string,
+    dataAttr: string,
+    dataValue: string,
+    onClick: () => void
+  ): HTMLButtonElement {
+    return createOptionBtn(parent, variantCls, icon, label, dataAttr, dataValue, onClick);
+  }
+
+  private renderLexerChipBody(
+    chip: HTMLElement,
+    lexer: { folder: string; keyProperty: string; valueProperty: string },
+    pipelineIndex: number,
+    editable: boolean
+  ): void {
+    setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "book-open");
+    this.makeFolderPill(chip, lexer.folder, false, editable, (chosen) => {
+      lexer.folder = chosen;
+      this.commitStructuralChange();
+    });
+    this.makePropertyPillForFolder(chip, lexer.keyProperty, "gloss", lexer.folder, pipelineIndex, editable, (chosen) => {
+      lexer.keyProperty = chosen;
+      this.commitStructuralChange();
+    });
+    chip.createSpan({ cls: "langscape-f-mini-arrow", text: "→" });
+    this.makePropertyPillForFolder(chip, lexer.valueProperty, "word", lexer.folder, pipelineIndex, editable, (chosen) => {
+      lexer.valueProperty = chosen;
+      this.commitStructuralChange();
+    });
   }
 
   private addChipRemove(chip: HTMLElement, onRemove: () => void): void {
-    const btn = chip.createEl("button", {
-      cls: "langscape-v-chip-remove",
-      attr: { type: "button", "aria-label": t("lash.visual.remove"), title: t("lash.visual.remove") },
-    });
-    btn.disabled = this.readOnly;
-    setIcon(btn, "x");
-    btn.addEventListener("click", onRemove);
+    appendChipRemove(chip, this.readOnly, onRemove);
   }
 
   private renderTargetSelector(
@@ -1919,34 +1775,27 @@ export class LashVisualBuilder {
     editable: boolean,
     onChange: (index: number) => void
   ): void {
-    if (!editable) {
-      parent.createSpan({ cls: "langscape-v-static-chip", text: `$${currentIndex}` });
-      return;
-    }
-    const argCount = Math.max(currentIndex, this.vaultData?.args?.length ?? 0, 3);
-    const select = parent.createEl("select", { cls: "langscape-v-select" });
-    for (let i = 1; i <= argCount; i++) {
-      const preview = this.vaultData?.args?.[i - 1];
-      const label = preview !== undefined ? `$${i} (${preview.slice(0, 18)})` : `$${i}`;
-      const opt = select.createEl("option", { text: label, attr: { value: String(i) } });
-      if (i === currentIndex) opt.selected = true;
-    }
-    select.addEventListener("change", () => onChange(Number(select.value) || 1));
+    createArgPicker(parent, currentIndex, this.vaultData?.args, editable, onChange);
   }
 
-  private makeStaticPill(
-    parent: HTMLElement,
-    cls: string,
-    icon: string,
-    text: string,
-    isEmpty: boolean
-  ): HTMLElement {
-    const span = parent.createSpan({
-      cls: `langscape-v-pill langscape-v-pill-static ${cls}${isEmpty ? " is-empty" : ""}`,
+  private makePickerPill(opts: {
+    parent: HTMLElement;
+    cls: string;
+    icon: string;
+    label: string;
+    isEmpty: boolean;
+    editable: boolean;
+    title: string;
+    placeholder: string;
+    allowCustom: boolean;
+    initialValue: string;
+    getOptions: (data: LashCompletionData) => PathOption[];
+    onPick: (chosen: string) => void;
+  }): HTMLElement {
+    return createPickerPill({
+      ...opts,
+      loadVaultData: () => this.loadVaultData(),
     });
-    setIcon(span.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), icon);
-    span.createSpan({ cls: "langscape-v-pill-text", text });
-    return span;
   }
 
   private makeFolderPill(
@@ -1959,37 +1808,26 @@ export class LashVisualBuilder {
     const isRoot = current === "/";
     const isEmpty = !current.trim();
     const label = isEmpty ? t("lash.visual.chooseFolder") : isRoot ? t("lash.visual.vaultRoot") : current;
-    if (!editable) {
-      return this.makeStaticPill(parent, "langscape-v-pill-folder", "folder", label, isEmpty);
-    }
-    const btn = parent.createEl("button", {
-      cls: `langscape-v-pill langscape-v-pill-folder${isEmpty ? " is-empty" : ""}`,
-      attr: { type: "button" },
-    });
-    setIcon(btn.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), "folder");
-    btn.createSpan({ cls: "langscape-v-pill-text", text: label });
-    btn.addEventListener("click", async () => {
-      const data = await this.loadVaultData();
-      const options: PathOption[] = [
+    return this.makePickerPill({
+      parent,
+      cls: "langscape-v-pill-folder",
+      icon: "folder",
+      label,
+      isEmpty,
+      editable,
+      title: t("lash.visual.chooseFolder"),
+      placeholder: t("lash.visual.chooseFolder"),
+      allowCustom,
+      initialValue: isEmpty || isRoot ? "" : current,
+      getOptions: (data) => [
         { path: "/", kind: "folder", icon: "folder", detail: t("lash.visual.vaultRoot") },
         ...data.folders.map((folder): PathOption => ({ path: folder, kind: "folder", icon: "folder" })),
-      ];
-      const chosen = await pickPath(
-        {
-          title: t("lash.visual.chooseFolder"),
-          placeholder: t("lash.visual.chooseFolder"),
-          options,
-          allowCustom,
-          initialValue: isEmpty || isRoot ? "" : current,
-        },
-        btn
-      );
-      if (chosen !== null) {
+      ],
+      onPick: (chosen) => {
         const trimmed = chosen.trim();
         onPick(trimmed === "/" ? "/" : trimmed.replace(/^\/+|\/+$/g, ""));
-      }
+      },
     });
-    return btn;
   }
 
   private makeNotePill(
@@ -1999,39 +1837,24 @@ export class LashVisualBuilder {
     editable: boolean,
     onPick: (path: string) => void
   ): HTMLElement {
-    const label = current || (allowCustom ? t("lash.visual.chooseFile") : t("lash.visual.chooseNote"));
-    if (!editable) {
-      return this.makeStaticPill(parent, "", "file-text", label, !current);
-    }
-    const btn = parent.createEl("button", {
-      cls: `langscape-v-pill${!current ? " is-empty" : ""}`,
-      attr: { type: "button" },
-    });
-    setIcon(btn.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), "file-text");
-    btn.createSpan({ cls: "langscape-v-pill-text", text: label });
-    btn.addEventListener("click", async () => {
-      const data = await this.loadVaultData();
-      const options: PathOption[] = data.mdFiles.map((file) => ({
-        path: file,
-        kind: "file",
-        icon: "file-text",
-      }));
-      const chosen = await pickPath(
-        {
-          title: t("lash.visual.chooseNote"),
-          placeholder: t("lash.visual.chooseNote"),
-          options,
-          allowCustom: true,
-          initialValue: current,
-        },
-        btn
-      );
-      if (chosen !== null) {
+    return this.makePickerPill({
+      parent,
+      cls: "",
+      icon: "file-text",
+      label: current || (allowCustom ? t("lash.visual.chooseFile") : t("lash.visual.chooseNote")),
+      isEmpty: !current,
+      editable,
+      title: t("lash.visual.chooseNote"),
+      placeholder: t("lash.visual.chooseNote"),
+      allowCustom: true,
+      initialValue: current,
+      getOptions: (data) =>
+        data.mdFiles.map((file): PathOption => ({ path: file, kind: "file", icon: "file-text" })),
+      onPick: (chosen) => {
         const cleaned = chosen.trim();
         onPick(allowCustom && cleaned && !/\.md$/i.test(cleaned) ? `${cleaned}.md` : cleaned);
-      }
+      },
     });
-    return btn;
   }
 
   private makeLscPill(
@@ -2040,36 +1863,21 @@ export class LashVisualBuilder {
     editable: boolean,
     onPick: (path: string) => void
   ): HTMLElement {
-    const label = current || t("lash.visual.chooseLsc");
-    if (!editable) {
-      return this.makeStaticPill(parent, "langscape-v-pill-stage", "file-code", label, !current);
-    }
-    const btn = parent.createEl("button", {
-      cls: `langscape-v-pill langscape-v-pill-stage${!current ? " is-empty" : ""}`,
-      attr: { type: "button" },
+    return this.makePickerPill({
+      parent,
+      cls: "langscape-v-pill-stage",
+      icon: "file-code",
+      label: current || t("lash.visual.chooseLsc"),
+      isEmpty: !current,
+      editable,
+      title: t("lash.visual.chooseLsc"),
+      placeholder: t("lash.visual.chooseLsc"),
+      allowCustom: true,
+      initialValue: current,
+      getOptions: (data) =>
+        data.lscFiles.map((file): PathOption => ({ path: file, kind: "file", icon: "file-code" })),
+      onPick: (chosen) => onPick(chosen.trim()),
     });
-    setIcon(btn.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), "file-code");
-    btn.createSpan({ cls: "langscape-v-pill-text", text: label });
-    btn.addEventListener("click", async () => {
-      const data = await this.loadVaultData();
-      const options: PathOption[] = data.lscFiles.map((file) => ({
-        path: file,
-        kind: "file",
-        icon: "file-code",
-      }));
-      const chosen = await pickPath(
-        {
-          title: t("lash.visual.chooseLsc"),
-          placeholder: t("lash.visual.chooseLsc"),
-          options,
-          allowCustom: true,
-          initialValue: current,
-        },
-        btn
-      );
-      if (chosen !== null) onPick(chosen.trim());
-    });
-    return btn;
   }
 
   private makeLashPill(
@@ -2078,68 +1886,21 @@ export class LashVisualBuilder {
     editable: boolean,
     onPick: (path: string) => void
   ): HTMLElement {
-    const label = current || t("lash.visual.chooseLash");
-    if (!editable) {
-      return this.makeStaticPill(parent, "langscape-v-pill-stage", "terminal", label, !current);
-    }
-    const btn = parent.createEl("button", {
-      cls: `langscape-v-pill langscape-v-pill-stage${!current ? " is-empty" : ""}`,
-      attr: { type: "button" },
+    return this.makePickerPill({
+      parent,
+      cls: "langscape-v-pill-stage",
+      icon: "terminal",
+      label: current || t("lash.visual.chooseLash"),
+      isEmpty: !current,
+      editable,
+      title: t("lash.visual.chooseLash"),
+      placeholder: t("lash.visual.chooseLash"),
+      allowCustom: true,
+      initialValue: current,
+      getOptions: (data) =>
+        (data.lashFiles ?? []).map((file): PathOption => ({ path: file, kind: "file", icon: "terminal" })),
+      onPick: (chosen) => onPick(chosen.trim()),
     });
-    setIcon(btn.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), "terminal");
-    btn.createSpan({ cls: "langscape-v-pill-text", text: label });
-    btn.addEventListener("click", async () => {
-      const data = await this.loadVaultData();
-      const options: PathOption[] = (data.lashFiles ?? []).map((file) => ({
-        path: file,
-        kind: "file",
-        icon: "terminal",
-      }));
-      const chosen = await pickPath(
-        {
-          title: t("lash.visual.chooseLash"),
-          placeholder: t("lash.visual.chooseLash"),
-          options,
-          allowCustom: true,
-          initialValue: current,
-        },
-        btn
-      );
-      if (chosen !== null) onPick(chosen.trim());
-    });
-    return btn;
-  }
-
-  private collectPropertyOptions(
-    data: LashCompletionData,
-    hints: ReadonlyArray<{ folder?: string; file?: string }>,
-    pipelineIndex: number
-  ): PathOption[] {
-    const localProps = new Set<string>();
-    for (const hint of hints) {
-      if (hint.file) {
-        for (const p of data.propertiesByFile.get(hint.file) ?? []) localProps.add(p);
-      } else if (hint.folder) {
-        const prefix = hint.folder === "/" ? "" : `${hint.folder}/`;
-        for (const [path, props] of data.propertiesByFile.entries()) {
-          if (path.startsWith(prefix) && !path.slice(prefix.length).includes("/")) {
-            for (const p of props) localProps.add(p);
-          }
-        }
-      }
-    }
-    const virtualProps = getVirtualPropertiesBefore(this.script, pipelineIndex);
-    const seen = new Set<string>();
-    const options: PathOption[] = [];
-    const push = (prop: string, detail?: string) => {
-      if (!prop || seen.has(prop)) return;
-      seen.add(prop);
-      options.push({ path: prop, kind: "file", icon: "tag", detail });
-    };
-    for (const p of [...localProps].sort((a, b) => a.localeCompare(b))) push(p, "note");
-    for (const p of virtualProps) push(p, "earlier step");
-    for (const p of data.allProperties) push(p, "vault");
-    return options;
   }
 
   private makePropertyPill(
@@ -2151,14 +1912,15 @@ export class LashVisualBuilder {
     editable: boolean,
     onPick: (prop: string) => void
   ): HTMLElement {
-    const hints: Array<{ folder?: string; file?: string }> = [];
-    for (const src of pipeline.sources) {
-      if (src.kind === "folder-notes") hints.push({ folder: src.folder });
-      else if (src.kind === "file") hints.push({ file: src.path });
-      else if (src.kind === "property" && src.targetKind === "folder") hints.push({ folder: src.target });
-      else if (src.kind === "property" && src.targetKind === "file") hints.push({ file: src.target });
-    }
-    return this.makePropertyPillFromHints(parent, current, placeholder, hints, pipelineIndex, editable, onPick);
+    return this.makePropertyPillFromHints(
+      parent,
+      current,
+      placeholder,
+      collectPipelinePropertyHints(pipeline),
+      pipelineIndex,
+      editable,
+      onPick
+    );
   }
 
   private makePropertyPillForFolder(
@@ -2185,37 +1947,25 @@ export class LashVisualBuilder {
     parent: HTMLElement,
     current: string,
     placeholder: string,
-    hints: ReadonlyArray<{ folder?: string; file?: string }>,
+    hints: readonly PropertyHint[],
     pipelineIndex: number,
     editable: boolean,
     onPick: (prop: string) => void
   ): HTMLElement {
-    const label = current || placeholder;
-    if (!editable) {
-      return this.makeStaticPill(parent, "langscape-v-pill-prop", "tag", label, !current);
-    }
-    const btn = parent.createEl("button", {
-      cls: `langscape-v-pill langscape-v-pill-prop${!current ? " is-empty" : ""}`,
-      attr: { type: "button" },
+    return this.makePickerPill({
+      parent,
+      cls: "langscape-v-pill-prop",
+      icon: "tag",
+      label: current || placeholder,
+      isEmpty: !current,
+      editable,
+      title: placeholder,
+      placeholder,
+      allowCustom: true,
+      initialValue: current,
+      getOptions: (data) => collectPropertyOptions(data, this.script, hints, pipelineIndex),
+      onPick: (chosen) => onPick(chosen.trim()),
     });
-    setIcon(btn.createSpan({ cls: "langscape-v-pill-icon", attr: { "aria-hidden": "true" } }), "tag");
-    btn.createSpan({ cls: "langscape-v-pill-text", text: label });
-    btn.addEventListener("click", async () => {
-      const data = await this.loadVaultData();
-      const options = this.collectPropertyOptions(data, hints, pipelineIndex);
-      const chosen = await pickPath(
-        {
-          title: placeholder,
-          placeholder,
-          options,
-          allowCustom: true,
-          initialValue: current,
-        },
-        btn
-      );
-      if (chosen !== null) onPick(chosen.trim());
-    });
-    return btn;
   }
 
   private makeTextField(
@@ -2226,20 +1976,9 @@ export class LashVisualBuilder {
     monospace: boolean,
     onInput: (value: string) => void
   ): HTMLElement {
-    if (!editable) {
-      return parent.createSpan({
-        cls: `langscape-v-static-text${monospace ? " is-mono" : ""}`,
-        text: value ? (monospace ? value : JSON.stringify(value)) : placeholder,
-      });
-    }
-    const input = parent.createEl("input", {
-      cls: `langscape-v-input${monospace ? " is-mono" : ""}`,
-      attr: { type: "text", placeholder, spellcheck: "false" },
+    return createTextField(parent, value, placeholder, editable, monospace, onInput, () => {
+      this.endInlineGroup();
     });
-    input.value = value;
-    input.addEventListener("input", () => onInput(input.value));
-    input.addEventListener("blur", () => this.endInlineGroup());
-    return input;
   }
 
   private makeIconBtn(
@@ -2249,13 +1988,6 @@ export class LashVisualBuilder {
     disabled: boolean,
     onClick: () => void
   ): HTMLButtonElement {
-    const btn = parent.createEl("button", {
-      cls: "langscape-v-icon-btn",
-      attr: { type: "button", "aria-label": label, title: label },
-    });
-    btn.disabled = this.readOnly || disabled;
-    setIcon(btn, icon);
-    btn.addEventListener("click", onClick);
-    return btn;
+    return createIconBtn(parent, icon, label, this.readOnly || disabled, onClick);
   }
 }
