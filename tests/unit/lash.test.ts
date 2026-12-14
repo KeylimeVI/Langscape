@@ -632,4 +632,28 @@ Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
     });
     expect(merged).toContain("Body A");
   });
+
+  it("supports separate input and output folders in lexer(...) paired by filename", async () => {
+    const v = vault({
+      "Proto/love.md": "---\ngloss: love\n---\n",
+      "Proto/water.md": "---\ngloss: water\n---\n",
+      "Proto/only-proto.md": "---\ngloss: lonely\n---\n",
+      "Modern/love.md": "---\nword: eme\n---\n",
+      "Modern/water.md": "---\nword: ekwe\n---\n",
+      "Modern/only-modern.md": "---\nword: extra\n---\n",
+      "Empty/other.md": "---\nword: nope\n---\n",
+    });
+
+    const plan = await previewLash(
+      v.app,
+      `"love water lonely" > lexer(Proto:gloss, Modern:word) > print`,
+      [],
+      apply
+    );
+    expect(plan.output).toEqual(["eme ekwe lonely"]);
+
+    await expect(
+      previewLash(v.app, `"love" > lexer(Proto:gloss, Empty:word) > print`, [], apply)
+    ).rejects.toThrow(/No matching dictionary entries/);
+  });
 });

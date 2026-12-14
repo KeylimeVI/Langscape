@@ -2906,6 +2906,292 @@ body .langscape-merged-table th.langscape-table-anchor,
   height: 15px;
 }
 
+/* Multi-element selection, marquee drag, floating ghost, & live drop targets */
+body.langscape-v-selecting {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.langscape-lash-visual-scroll.is-placing-ghost {
+  cursor: copy;
+}
+
+.langscape-f-chip.is-element-selected,
+.langscape-c-inner-row.is-element-selected,
+.langscape-v-pipeline.is-element-selected {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.langscape-v-marquee {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  border: 1.5px solid var(--interactive-accent);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+}
+
+.langscape-v-selection-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 20;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--interactive-accent);
+  border-radius: 999px;
+  background: var(--background-primary);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.langscape-v-selection-count {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  white-space: nowrap;
+}
+
+.langscape-v-selection-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  cursor: pointer;
+}
+
+.langscape-v-selection-copy svg,
+.langscape-v-selection-clear svg {
+  width: 13px;
+  height: 13px;
+}
+
+.langscape-v-selection-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.langscape-v-selection-clear:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.langscape-v-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+  padding: 6px 8px;
+  border: 1px solid var(--interactive-accent);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--background-primary) 90%, var(--background-secondary));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  opacity: 0.92;
+  will-change: transform;
+}
+
+.langscape-v-ghost-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.langscape-v-ghost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  font-size: 11px;
+  font-weight: var(--font-medium);
+  line-height: 1.3;
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.langscape-v-ghost-input {
+  border-color: rgba(var(--color-blue-rgb, 80, 140, 255), 0.55);
+  background: rgba(var(--color-blue-rgb, 80, 140, 255), 0.14);
+}
+
+.langscape-v-ghost-action {
+  border-color: rgba(var(--color-purple-rgb, 168, 130, 255), 0.55);
+  background: rgba(var(--color-purple-rgb, 168, 130, 255), 0.14);
+}
+
+.langscape-v-ghost-dest {
+  border-color: rgba(var(--color-green-rgb, 68, 207, 110), 0.55);
+  background: rgba(var(--color-green-rgb, 68, 207, 110), 0.14);
+}
+
+.langscape-v-ghost-block {
+  border-color: color-mix(in srgb, var(--interactive-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-secondary));
+}
+
+.langscape-v-ghost-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+
+.langscape-v-ghost-icon svg {
+  width: 11px;
+  height: 11px;
+}
+
+.langscape-v-ghost-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.langscape-v-ghost-sep,
+.langscape-v-ghost-more {
+  font-size: 10px;
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+}
+
+.langscape-v-ghost-hint {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.langscape-v-drop-slot {
+  --drop-color: var(--interactive-accent);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: copy;
+  transition: background-color 100ms ease, border-color 100ms ease, transform 100ms ease;
+}
+
+.langscape-v-drop-slot.is-role-input {
+  --drop-color: rgb(var(--color-blue-rgb, 80, 140, 255));
+}
+
+.langscape-v-drop-slot.is-role-action {
+  --drop-color: rgb(var(--color-purple-rgb, 168, 130, 255));
+}
+
+.langscape-v-drop-slot.is-role-dest {
+  --drop-color: rgb(var(--color-green-rgb, 68, 207, 110));
+}
+
+.langscape-v-drop-slot.is-vertical {
+  min-width: 10px;
+  height: 30px;
+  padding: 0 2px;
+  border-radius: var(--radius-s);
+}
+
+.langscape-v-drop-slot.is-vertical .langscape-v-drop-bar {
+  display: block;
+  width: 3px;
+  height: 22px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--drop-color) 32%, transparent);
+  transition: width 100ms ease, height 100ms ease, background-color 100ms ease, box-shadow 100ms ease;
+}
+
+.langscape-v-drop-slot.is-vertical.is-active {
+  padding: 0 5px;
+  background: color-mix(in srgb, var(--drop-color) 14%, transparent);
+}
+
+.langscape-v-drop-slot.is-vertical.is-active .langscape-v-drop-bar {
+  width: 4px;
+  height: 28px;
+  background: var(--drop-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--drop-color) 28%, transparent);
+}
+
+.langscape-v-drop-slot.is-horizontal {
+  display: flex;
+  width: 100%;
+  min-height: 14px;
+  padding: 2px 0;
+  gap: 6px;
+}
+
+.langscape-v-drop-slot.is-horizontal .langscape-v-drop-line {
+  flex: 1 1 auto;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--drop-color) 25%, transparent);
+  transition: height 100ms ease, background-color 100ms ease, box-shadow 100ms ease;
+}
+
+.langscape-v-drop-slot.is-horizontal.is-active .langscape-v-drop-line {
+  height: 3px;
+  background: var(--drop-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--drop-color) 24%, transparent);
+}
+
+.langscape-v-drop-slot.is-card {
+  display: flex;
+  width: 100%;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border: 1.5px dashed color-mix(in srgb, var(--drop-color) 48%, transparent);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--drop-color) 6%, transparent);
+}
+
+.langscape-v-drop-slot.is-card .langscape-v-drop-line {
+  display: none;
+}
+
+.langscape-v-drop-slot.is-card.is-active {
+  border-style: solid;
+  border-color: var(--drop-color);
+  background: color-mix(in srgb, var(--drop-color) 16%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--drop-color) 20%, transparent);
+}
+
+.langscape-v-drop-label {
+  font-size: 11px;
+  font-weight: var(--font-medium);
+  color: color-mix(in srgb, var(--drop-color) 85%, var(--text-normal));
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+.langscape-v-drop-slot.is-active .langscape-v-drop-label {
+  opacity: 1;
+  font-weight: var(--font-semibold);
+}
+
 .langscape-v-templates {
   display: flex;
   flex-direction: column;

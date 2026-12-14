@@ -3,6 +3,22 @@ import { t } from "../i18n";
 import type { PathOption } from "../ui/path-picker";
 import type { LashCompletionData } from "./autocomplete";
 import {
+  applyDropToScript,
+  buildClipboardFromSelection,
+  canDropOnTarget,
+  innerDestSelectKey,
+  innerFlowSelectKey,
+  innerSourceSelectKey,
+  innerStageSelectKey,
+  outerDestSelectKey,
+  outerSourceSelectKey,
+  outerStepSelectKey,
+  pipelineSelectKey,
+  renderGhostPreview,
+  type VisualClipboardPayload,
+  type VisualDropTarget,
+} from "./visual-clipboard";
+import {
   addChipRemove as appendChipRemove,
   collectPipelinePropertyHints,
   collectPropertyOptions,
@@ -57,6 +73,34 @@ export interface LashVisualBuilderOptions {
 }
 
 const MAX_UNDO_HISTORY = 100;
+const MARQUEE_DRAG_THRESHOLD = 6;
+const DROP_MAGNET_RADIUS = 44;
+
+interface RectBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function rectsIntersect(a: RectBox, b: RectBox): boolean {
+  return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+}
+
+function rectContains(outer: RectBox, inner: RectBox): boolean {
+  return (
+    outer.left <= inner.left &&
+    outer.right >= inner.right &&
+    outer.top <= inner.top &&
+    outer.bottom >= inner.bottom
+  );
+}
+
+function distanceToRect(px: number, py: number, rect: RectBox): number {
+  const dx = px < rect.left ? rect.left - px : px > rect.right ? px - rect.right : 0;
+  const dy = py < rect.top ? rect.top - py : py > rect.bottom ? py - rect.bottom : 0;
+  return Math.hypot(dx, dy);
+}
 
 export class LashVisualBuilder {
   private readonly root: HTMLElement;
@@ -75,6 +119,27 @@ export class LashVisualBuilder {
   private addingInnerStageFor: string | null = null;
   private addingInnerDestFor: string | null = null;
 
+  // Element multi-selection, marquee drag, floating ghost, & drop placement
+  private selectedElements = new Set<string>();
+  private elementNodes = new Map<string, HTMLElement>();
+  private selectionBar: HTMLElement | null = null;
+  private clipboard: VisualClipboardPayload | null = null;
+  private ghostEl: HTMLElement | null = null;
+  private dropSlots = new Map<string, { el: HTMLElement; target: VisualDropTarget }>();
+  private activeDropId: string | null = null;
+  private dropIdCounter = 0;
+  private lastPointerX = 120;
+  private lastPointerY = 120;
+  private suppressNextClick = false;
+  private marqueeState: {
+    startX: number;
+    startY: number;
+    active: boolean;
+    additive: boolean;
+    baseSelection: Set<string>;
+    boxEl: HTMLElement | null;
+  } | null = null;
+
   // Undo / redo history
   private undoStack: string[] = [];
   private redoStack: string[] = [];
@@ -88,7 +153,15 @@ export class LashVisualBuilder {
     this.lastSnapshot = JSON.stringify(this.script);
     this.selectedPipelineId = this.script.pipelines[0]?.id ?? null;
 
+    this.root.addEventListener("mousemove", this.onCanvasMouseMove);
+    this.root.addEventListener("mousedown", this.onCanvasMouseDown);
+    this.root.addEventListener("contextmenu", this.onCanvasContextMenu);
+    this.root.addEventListener("click", this.onCanvasClickCapture, true);
+
     this.root.addEventListener("click", () => {
+      if (this.selectedElements.size > 0) {
+        this.clearElementSelection();
+      }
       if (this.selectedPipelineId !== null) {
         this.selectPipeline(null);
       }
@@ -100,10 +173,16 @@ export class LashVisualBuilder {
         this.options.onPreview?.();
         return;
       }
-      if (event.key === "Escape" && this.selectedPipelineId !== null) {
+      if (event.key === "Escape") {
         if (this.root.ownerDocument.querySelector(".langscape-path-popover")) return;
-        event.preventDefault();
-        this.selectPipeline(null);
+        if (this.cancelGhostOrSelection()) {
+          event.preventDefault();
+          return;
+        }
+        if (this.selectedPipelineId !== null) {
+          event.preventDefault();
+          this.selectPipeline(null);
+        }
       }
     });
     void this.loadVaultData();
@@ -119,8 +198,49 @@ export class LashVisualBuilder {
     return this.readOnly;
   }
 
+  hasElementSelection(): boolean {
+    return this.selectedElements.size > 0;
+  }
+
+  isPlacingGhost(): boolean {
+    return this.clipboard !== null;
+  }
+
+  copySelection(): boolean {
+    if (this.readOnly || this.parseError || !this.selectedElements.size) return false;
+    const payload = buildClipboardFromSelection(this.script, this.selectedElements);
+    if (!payload) return false;
+    this.selectedElements.clear();
+    this.clearMarquee();
+    this.clearSubPickers();
+    this.enterGhostMode(payload);
+    return true;
+  }
+
+  cancelGhost(): boolean {
+    if (!this.clipboard) return false;
+    this.clearGhostOnly();
+    this.render();
+    return true;
+  }
+
+  clearElementSelection(): boolean {
+    if (!this.selectedElements.size) return false;
+    this.selectedElements.clear();
+    this.syncSelectionVisuals();
+    return true;
+  }
+
+  cancelGhostOrSelection(): boolean {
+    if (this.cancelGhost()) return true;
+    return this.clearElementSelection();
+  }
+
   setScript(script: VisualScript, resetHistory = false): void {
     this.endInlineGroup();
+    this.clearMarquee();
+    this.clearGhostOnly();
+    this.selectedElements.clear();
     this.parseError = null;
     const normalized: VisualScript = script.pipelines.length
       ? script
@@ -143,6 +263,9 @@ export class LashVisualBuilder {
   }
 
   setParseError(error: { line?: number; message: string } | null): void {
+    this.clearMarquee();
+    this.clearGhostOnly();
+    this.selectedElements.clear();
     this.parseError = error;
     this.render();
   }
@@ -150,6 +273,11 @@ export class LashVisualBuilder {
   setReadOnly(readOnly: boolean): void {
     if (this.readOnly === readOnly) return;
     this.readOnly = readOnly;
+    if (readOnly) {
+      this.clearMarquee();
+      this.clearGhostOnly();
+      this.selectedElements.clear();
+    }
     this.root.classList.toggle("is-readonly", readOnly);
     this.render();
   }
@@ -173,6 +301,8 @@ export class LashVisualBuilder {
   undo(): boolean {
     if (this.readOnly || this.parseError || !this.undoStack.length) return false;
     this.endInlineGroup();
+    this.clearGhostOnly();
+    this.selectedElements.clear();
     const prev = this.undoStack.pop()!;
     this.redoStack.push(this.lastSnapshot);
     this.applyHistorySnapshot(prev);
@@ -182,6 +312,8 @@ export class LashVisualBuilder {
   redo(): boolean {
     if (this.readOnly || this.parseError || !this.redoStack.length) return false;
     this.endInlineGroup();
+    this.clearGhostOnly();
+    this.selectedElements.clear();
     const next = this.redoStack.pop()!;
     this.undoStack.push(this.lastSnapshot);
     this.applyHistorySnapshot(next);
@@ -196,6 +328,12 @@ export class LashVisualBuilder {
 
   destroy(): void {
     this.endInlineGroup();
+    this.clearMarquee();
+    this.clearGhostOnly();
+    this.root.removeEventListener("mousemove", this.onCanvasMouseMove);
+    this.root.removeEventListener("mousedown", this.onCanvasMouseDown);
+    this.root.removeEventListener("contextmenu", this.onCanvasContextMenu);
+    this.root.removeEventListener("click", this.onCanvasClickCapture, true);
     this.root.remove();
   }
 
@@ -321,6 +459,415 @@ export class LashVisualBuilder {
     renderHighlightedLash(codeEl, trimmed);
   }
 
+  // --------------------------------------------------------------------------
+  // Element Selection (Right-Click & Marquee Drag), Copy Ghost & Drop Placement
+  // --------------------------------------------------------------------------
+
+  private readonly onCanvasMouseMove = (event: MouseEvent): void => {
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+  };
+
+  private readonly onCanvasContextMenu = (event: MouseEvent): void => {
+    if (this.clipboard) {
+      event.preventDefault();
+      this.cancelGhost();
+    }
+  };
+
+  private readonly onCanvasClickCapture = (event: MouseEvent): void => {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!this.clipboard) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const directSlot = target?.closest<HTMLElement>("[data-drop-id]");
+    const dropId = directSlot?.dataset.dropId ?? this.activeDropId;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dropId) {
+      this.commitDrop(dropId, event.shiftKey);
+    } else {
+      this.cancelGhost();
+    }
+  };
+
+  private readonly onCanvasMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.readOnly || this.parseError || this.clipboard) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target?.closest(
+        "input, textarea, select, summary, .langscape-v-selection-bar, .langscape-path-popover, .langscape-v-code-dropdown"
+      )
+    ) {
+      return;
+    }
+    this.clearMarquee();
+    this.marqueeState = {
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      additive: event.shiftKey || event.ctrlKey || event.metaKey,
+      baseSelection: new Set(this.selectedElements),
+      boxEl: null,
+    };
+    const win = this.root.ownerDocument.defaultView ?? window;
+    win.addEventListener("mousemove", this.onMarqueeMouseMove);
+    win.addEventListener("mouseup", this.onMarqueeMouseUp);
+  };
+
+  private readonly onMarqueeMouseMove = (event: MouseEvent): void => {
+    const state = this.marqueeState;
+    if (!state) return;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    if (!state.active) {
+      if (Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < MARQUEE_DRAG_THRESHOLD) {
+        return;
+      }
+      state.active = true;
+      const doc = this.root.ownerDocument;
+      doc.body.classList.add("langscape-v-selecting");
+      const box = doc.body.createDiv({ cls: "langscape-v-marquee" });
+      state.boxEl = box;
+    }
+
+    const left = Math.min(state.startX, event.clientX);
+    const top = Math.min(state.startY, event.clientY);
+    const right = Math.max(state.startX, event.clientX);
+    const bottom = Math.max(state.startY, event.clientY);
+    if (state.boxEl) {
+      state.boxEl.style.left = `${left}px`;
+      state.boxEl.style.top = `${top}px`;
+      state.boxEl.style.width = `${right - left}px`;
+      state.boxEl.style.height = `${bottom - top}px`;
+    }
+    this.updateMarqueeSelection({ left, top, right, bottom }, state.additive, state.baseSelection);
+  };
+
+  private readonly onMarqueeMouseUp = (): void => {
+    const wasActive = !!this.marqueeState?.active;
+    this.clearMarquee();
+    if (wasActive) {
+      this.suppressNextClick = true;
+      setTimeout(() => {
+        this.suppressNextClick = false;
+      }, 0);
+    }
+  };
+
+  private clearMarquee(): void {
+    const win = this.root.ownerDocument.defaultView ?? window;
+    win.removeEventListener("mousemove", this.onMarqueeMouseMove);
+    win.removeEventListener("mouseup", this.onMarqueeMouseUp);
+    this.root.ownerDocument.body.classList.remove("langscape-v-selecting");
+    if (this.marqueeState?.boxEl) {
+      this.marqueeState.boxEl.remove();
+    }
+    this.marqueeState = null;
+  }
+
+  private updateMarqueeSelection(
+    marquee: RectBox,
+    additive: boolean,
+    baseSelection: ReadonlySet<string>
+  ): void {
+    const hitChips = new Set<string>();
+    const hitPipelines = new Set<string>();
+    const pipelinesWithHitChips = new Set<string>();
+
+    for (const [key, el] of this.elementNodes.entries()) {
+      const level = el.dataset.selectLevel;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (level === "chip") {
+        if (rectsIntersect(marquee, rect)) {
+          hitChips.add(key);
+          const pid = key.split(":")[1];
+          if (pid) pipelinesWithHitChips.add(pid);
+        }
+      } else if (level === "pipeline") {
+        if (rectContains(marquee, rect)) {
+          hitPipelines.add(key);
+        }
+      }
+    }
+
+    // If a pipeline card has no chips hit, check if it's empty & intersected
+    for (const [key, el] of this.elementNodes.entries()) {
+      if (el.dataset.selectLevel !== "pipeline") continue;
+      const pid = key.split(":")[1];
+      if (!pid || pipelinesWithHitChips.has(pid) || hitPipelines.has(key)) continue;
+      const pipeline = this.script.pipelines.find((p) => p.id === pid);
+      if (pipeline && isPipelineEmpty(pipeline)) {
+        const rect = el.getBoundingClientRect();
+        if ((rect.width > 0 || rect.height > 0) && rectsIntersect(marquee, rect)) {
+          hitPipelines.add(key);
+        }
+      }
+    }
+
+    const combined = new Set<string>(additive ? baseSelection : []);
+    for (const key of hitPipelines) combined.add(key);
+    for (const key of hitChips) combined.add(key);
+
+    // Deduplicate ancestor + descendant selections
+    const selectedPipelineIds = new Set<string>();
+    const selectedCBlockPrefixes: string[] = [];
+    for (const key of combined) {
+      if (key.startsWith("p:")) selectedPipelineIds.add(key.slice(2));
+      if (key.startsWith("ost:")) {
+        const [, pid, stepIdx] = key.split(":");
+        selectedCBlockPrefixes.push(`:${pid}:${stepIdx}:`);
+      }
+    }
+    for (const key of [...combined]) {
+      if (!key.startsWith("p:")) {
+        const pid = key.split(":")[1];
+        if (pid && selectedPipelineIds.has(pid)) {
+          combined.delete(key);
+          continue;
+        }
+      }
+      if (key.startsWith("if:") || key.startsWith("is:") || key.startsWith("ist:") || key.startsWith("id:")) {
+        if (selectedCBlockPrefixes.some((prefix) => key.includes(prefix))) {
+          combined.delete(key);
+        }
+      }
+    }
+
+    this.selectedElements = combined;
+    this.syncSelectionVisuals();
+  }
+
+  private toggleElementSelection(key: string): void {
+    if (this.selectedElements.has(key)) {
+      this.selectedElements.delete(key);
+    } else {
+      this.selectedElements.add(key);
+    }
+    this.syncSelectionVisuals();
+  }
+
+  private syncSelectionVisuals(): void {
+    for (const [key, el] of this.elementNodes.entries()) {
+      el.classList.toggle("is-element-selected", this.selectedElements.has(key));
+    }
+    this.updateSelectionBar();
+  }
+
+  private updateSelectionBar(): void {
+    if (this.selectionBar) {
+      this.selectionBar.remove();
+      this.selectionBar = null;
+    }
+    if (this.readOnly || this.parseError || this.clipboard || this.selectedElements.size === 0) {
+      return;
+    }
+    const bar = this.root.createDiv({ cls: "langscape-v-selection-bar" });
+    bar.addEventListener("click", (event) => event.stopPropagation());
+    bar.createSpan({
+      cls: "langscape-v-selection-count",
+      text: t("lash.visual.selectedCount", { count: this.selectedElements.size }),
+    });
+    const copyBtn = bar.createEl("button", {
+      cls: "mod-cta langscape-v-selection-copy",
+      attr: { type: "button", "data-action": "copy-selection" },
+    });
+    setIcon(copyBtn.createSpan({ attr: { "aria-hidden": "true" } }), "copy");
+    copyBtn.createSpan({ text: t("lash.visual.copySelected") });
+    copyBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.copySelection();
+    });
+    const clearBtn = bar.createEl("button", {
+      cls: "langscape-v-selection-clear",
+      attr: {
+        type: "button",
+        "data-action": "clear-selection",
+        "aria-label": t("lash.visual.clearSelection"),
+        title: t("lash.visual.clearSelection"),
+      },
+    });
+    setIcon(clearBtn, "x");
+    clearBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.clearElementSelection();
+    });
+    this.selectionBar = bar;
+  }
+
+  private markSelectable(
+    el: HTMLElement,
+    key: string,
+    level: "chip" | "row" | "pipeline"
+  ): void {
+    el.dataset.selectableKey = key;
+    el.dataset.selectLevel = level;
+    this.elementNodes.set(key, el);
+    el.classList.toggle("is-element-selected", this.selectedElements.has(key));
+    el.addEventListener("contextmenu", (event) => {
+      if (this.readOnly || this.parseError) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.clipboard) {
+        this.cancelGhost();
+        return;
+      }
+      this.toggleElementSelection(key);
+    });
+  }
+
+  private enterGhostMode(payload: VisualClipboardPayload): void {
+    this.clearGhostOnly();
+    this.suppressNextClick = false;
+    this.clipboard = payload;
+    this.root.classList.add("is-placing-ghost");
+
+    const doc = this.root.ownerDocument;
+    const ghost = doc.body.createDiv({ cls: "langscape-v-ghost" });
+    renderGhostPreview(ghost, payload);
+    this.ghostEl = ghost;
+    this.positionGhost(this.lastPointerX, this.lastPointerY);
+
+    const win = doc.defaultView ?? window;
+    win.addEventListener("mousemove", this.onGhostMouseMove);
+    win.addEventListener("contextmenu", this.onGhostGlobalContextMenu);
+    this.render();
+  }
+
+  private clearGhostOnly(): void {
+    const doc = this.root.ownerDocument;
+    const win = doc.defaultView ?? window;
+    win.removeEventListener("mousemove", this.onGhostMouseMove);
+    win.removeEventListener("contextmenu", this.onGhostGlobalContextMenu);
+    if (this.ghostEl) {
+      this.ghostEl.remove();
+      this.ghostEl = null;
+    }
+    this.clipboard = null;
+    this.activeDropId = null;
+    this.root.classList.remove("is-placing-ghost");
+  }
+
+  private positionGhost(clientX: number, clientY: number): void {
+    if (!this.ghostEl) return;
+    const win = this.root.ownerDocument.defaultView ?? window;
+    const maxX = Math.max(16, (win.innerWidth || 1200) - 240);
+    const maxY = Math.max(16, (win.innerHeight || 800) - 72);
+    const x = Math.min(Math.max(8, clientX + 14), maxX);
+    const y = Math.min(Math.max(8, clientY + 14), maxY);
+    this.ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }
+
+  private readonly onGhostMouseMove = (event: MouseEvent): void => {
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    this.positionGhost(event.clientX, event.clientY);
+
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const directSlot = target?.closest<HTMLElement>("[data-drop-id]");
+    if (directSlot?.dataset.dropId && this.dropSlots.has(directSlot.dataset.dropId)) {
+      this.setActiveDropId(directSlot.dataset.dropId);
+      return;
+    }
+
+    // Magnetic nearest-drop-slot lookup
+    let bestId: string | null = null;
+    let bestScore = DROP_MAGNET_RADIUS;
+    for (const [id, entry] of this.dropSlots.entries()) {
+      const rect = entry.el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const dist = distanceToRect(event.clientX, event.clientY, rect);
+      // Slight preference for in-section slots over outer pipeline-list bars when overlapping
+      const bias = entry.target.kind === "pipeline-list" ? 8 : 0;
+      const score = dist + bias;
+      if (dist <= DROP_MAGNET_RADIUS && score < bestScore) {
+        bestScore = score;
+        bestId = id;
+      }
+    }
+    this.setActiveDropId(bestId);
+  };
+
+  private readonly onGhostGlobalContextMenu = (event: MouseEvent): void => {
+    if (!this.clipboard) return;
+    event.preventDefault();
+    this.cancelGhost();
+  };
+
+  private setActiveDropId(nextId: string | null): void {
+    if (this.activeDropId === nextId) return;
+    if (this.activeDropId) {
+      this.dropSlots.get(this.activeDropId)?.el.classList.remove("is-active");
+    }
+    this.activeDropId = nextId;
+    if (nextId) {
+      this.dropSlots.get(nextId)?.el.classList.add("is-active");
+    }
+  }
+
+  private renderDropSlot(
+    parent: HTMLElement,
+    target: VisualDropTarget,
+    orientation: "vertical" | "horizontal" | "card",
+    role: "input" | "action" | "dest" | "block",
+    label?: string
+  ): boolean {
+    if (!this.clipboard || this.readOnly) return false;
+    if (!canDropOnTarget(this.clipboard, target, this.script)) return false;
+
+    const dropId = `drop-${++this.dropIdCounter}`;
+    const el = parent.createDiv({
+      cls: `langscape-v-drop-slot is-${orientation} is-role-${role}`,
+      attr: {
+        "data-drop-id": dropId,
+        "data-drop-kind": target.kind,
+      },
+    });
+    if (orientation === "vertical") {
+      el.createSpan({ cls: "langscape-v-drop-bar" });
+    } else {
+      el.createSpan({ cls: "langscape-v-drop-line" });
+    }
+    if (label) {
+      el.createSpan({ cls: "langscape-v-drop-label", text: label });
+    }
+    el.addEventListener("mouseenter", () => {
+      this.setActiveDropId(dropId);
+    });
+    el.addEventListener("mouseleave", () => {
+      if (this.activeDropId === dropId) this.setActiveDropId(null);
+    });
+    el.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.commitDrop(dropId, event.shiftKey);
+    });
+
+    this.dropSlots.set(dropId, { el, target });
+    return true;
+  }
+
+  private commitDrop(dropId: string, keepGhost: boolean): void {
+    const slot = this.dropSlots.get(dropId);
+    if (!slot || !this.clipboard) return;
+    const result = applyDropToScript(this.script, this.clipboard, slot.target);
+    if (!result) return;
+    if (result.targetPipelineId) {
+      this.selectedPipelineId = result.targetPipelineId;
+    }
+    if (!keepGhost) {
+      this.clearGhostOnly();
+    } else {
+      this.activeDropId = null;
+    }
+    this.commitStructuralChange();
+  }
+
   private render(): void {
     const doc = this.root.ownerDocument;
     const active = doc.activeElement;
@@ -328,6 +875,11 @@ export class LashVisualBuilder {
 
     this.root.empty();
     this.footerElements.clear();
+    this.elementNodes.clear();
+    this.dropSlots.clear();
+    this.activeDropId = null;
+    this.dropIdCounter = 0;
+    this.selectionBar = null;
 
     if (this.parseError) {
       this.renderParseError();
@@ -339,6 +891,14 @@ export class LashVisualBuilder {
     const multi = this.script.pipelines.length > 1;
     const isFreshBlank = isFreshBlankScript(this.script);
 
+    this.renderDropSlot(
+      list,
+      { kind: "pipeline-list", index: 0 },
+      "horizontal",
+      "block",
+      t("lash.visual.dropNewStep")
+    );
+
     this.script.pipelines.forEach((pipeline, index) => {
       if (index > 0) {
         const divider = list.createDiv({ cls: "langscape-v-seq-divider" });
@@ -347,6 +907,13 @@ export class LashVisualBuilder {
         badge.createSpan({ text: t("lash.visual.thenConnector") });
       }
       this.renderPipelineCard(list, pipeline, index, multi, compiled.pipelineSources[index]);
+      this.renderDropSlot(
+        list,
+        { kind: "pipeline-list", index: index + 1 },
+        "horizontal",
+        "block",
+        t("lash.visual.dropNewStep")
+      );
     });
 
     if (isFreshBlank) {
@@ -365,6 +932,12 @@ export class LashVisualBuilder {
         this.addPipeline();
       });
     }
+
+    // Prune stale element selection keys after structural changes
+    for (const key of [...this.selectedElements]) {
+      if (!this.elementNodes.has(key)) this.selectedElements.delete(key);
+    }
+    this.updateSelectionBar();
 
     if (hadFocusInside && !this.root.contains(doc.activeElement)) {
       this.root.focus({ preventScroll: true });
@@ -435,6 +1008,7 @@ export class LashVisualBuilder {
     });
     card.dataset.pipelineIndex = String(index);
     card.setAttribute("aria-selected", String(isSelected));
+    this.markSelectable(card, pipelineSelectKey(pipeline.id), "pipeline");
     if (!isSelected && !this.readOnly) {
       card.tabIndex = 0;
       card.setAttribute("title", t("lash.visual.clickToEdit"));
@@ -442,6 +1016,9 @@ export class LashVisualBuilder {
 
     card.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (this.selectedElements.size > 0) {
+        this.clearElementSelection();
+      }
       if (!isSelected && !this.readOnly) {
         this.selectPipeline(pipeline.id);
       }
@@ -511,12 +1088,42 @@ export class LashVisualBuilder {
     const body = card.createDiv({ cls: "langscape-v-pipeline-body" });
 
     if (!hasContent) {
+      if (this.clipboard) {
+        this.renderDropSlot(
+          body,
+          { kind: "outer-sources", pipelineId: pipeline.id, index: 0 },
+          "card",
+          "input",
+          t("lash.visual.dropHere")
+        );
+        this.renderDropSlot(
+          body,
+          { kind: "outer-steps", pipelineId: pipeline.id, index: 0 },
+          "card",
+          "action",
+          t("lash.visual.dropHere")
+        );
+        this.renderDropSlot(
+          body,
+          { kind: "pipeline-merge", pipelineId: pipeline.id },
+          "card",
+          "block",
+          t("lash.visual.dropIntoStep")
+        );
+      }
       if (isSelected) {
         this.renderSourcePicker(body, pipeline, false);
-      } else {
+      } else if (!this.clipboard) {
         body.createDiv({ cls: "langscape-v-unselected-empty", text: t("lash.visual.clickToEdit") });
       }
     } else {
+      this.renderDropSlot(
+        body,
+        { kind: "pipeline-merge", pipelineId: pipeline.id },
+        "card",
+        "block",
+        t("lash.visual.dropIntoStep")
+      );
       this.renderOuterFlow(body, pipeline, index, priorBindings, isSelected);
     }
 
@@ -542,6 +1149,7 @@ export class LashVisualBuilder {
       const cblock = parent.createDiv({ cls: "langscape-c-block" });
       const topJaw = cblock.createDiv({ cls: "langscape-c-top langscape-f-row" });
       const chip = topJaw.createDiv({ cls: "langscape-f-chip langscape-f-chip-input" });
+      this.markSelectable(chip, outerSourceSelectKey(pipeline.id, 0), "chip");
       setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "file-plus");
       chip.createSpan({ text: t("lash.visual.source.newNote") });
       if (editable) {
@@ -552,7 +1160,7 @@ export class LashVisualBuilder {
           this.commitStructuralChange();
         });
       }
-      this.renderCBlockMouth(cblock, source.flows, pipeline, pipelineIndex, false, editable);
+      this.renderCBlockMouth(cblock, source.flows, pipeline, pipelineIndex, -1, false, editable);
       const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
       this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, 0, priorBindings, editable);
       this.renderAddStepInlinePanel(cblock, pipeline, priorBindings, editable);
@@ -575,12 +1183,27 @@ export class LashVisualBuilder {
 
     const topJaw = cblock.createDiv({ cls: "langscape-c-top langscape-f-row" });
     this.renderSourcesCluster(topJaw, pipeline, pipelineIndex, priorBindings, editable);
+    if (pipeline.sources.length > 0 && this.clipboard) {
+      this.renderDropSlot(
+        topJaw,
+        { kind: "outer-steps", pipelineId: pipeline.id, index: 0 },
+        "vertical",
+        "action"
+      );
+    }
     for (let i = 0; i < cIndex; i++) {
       if (pipeline.sources.length > 0 || i > 0) this.renderArrow(topJaw);
       this.renderOuterStepChip(topJaw, pipeline, pipelineIndex, pipeline.steps[i], i, priorBindings, editable);
+      this.renderDropSlot(
+        topJaw,
+        { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
+        "vertical",
+        "action"
+      );
     }
     if (pipeline.sources.length > 0 || cIndex > 0) this.renderArrow(topJaw);
     const scopeChip = topJaw.createDiv({ cls: "langscape-f-chip langscape-f-chip-action langscape-c-label" });
+    this.markSelectable(scopeChip, outerStepSelectKey(pipeline.id, cIndex), "chip");
     setIcon(
       scopeChip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }),
       "sliders-horizontal"
@@ -597,7 +1220,7 @@ export class LashVisualBuilder {
     }
 
     this.renderAddSourceInlinePanel(cblock, pipeline, editable);
-    this.renderCBlockMouth(cblock, cStep.flows, pipeline, pipelineIndex, true, editable);
+    this.renderCBlockMouth(cblock, cStep.flows, pipeline, pipelineIndex, cIndex, true, editable);
 
     const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
     this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, cIndex + 1, priorBindings, editable);
@@ -611,13 +1234,28 @@ export class LashVisualBuilder {
     priorBindings: readonly string[],
     editable: boolean
   ): void {
-    if (pipeline.sources.length === 0 && !editable) return;
+    const canDropSource =
+      !!this.clipboard &&
+      canDropOnTarget(this.clipboard, { kind: "outer-sources", pipelineId: pipeline.id, index: 0 }, this.script);
+    if (pipeline.sources.length === 0 && !editable && !canDropSource) return;
     const cluster = container.createDiv({ cls: "langscape-f-cluster langscape-f-sources-cluster" });
+    this.renderDropSlot(
+      cluster,
+      { kind: "outer-sources", pipelineId: pipeline.id, index: 0 },
+      "vertical",
+      "input"
+    );
     pipeline.sources.forEach((source, srcIdx) => {
       if (srcIdx > 0) {
         cluster.createSpan({ cls: "langscape-f-cluster-sep", text: "+" });
       }
       this.renderSourceChip(cluster, pipeline, source, srcIdx, pipelineIndex, priorBindings, editable);
+      this.renderDropSlot(
+        cluster,
+        { kind: "outer-sources", pipelineId: pipeline.id, index: srcIdx + 1 },
+        "vertical",
+        "input"
+      );
     });
     if (editable) {
       this.makeAddMoreBtn(
@@ -677,6 +1315,23 @@ export class LashVisualBuilder {
     const hasLeading = pipeline.sources.length > 0 || fromStepIdx > 0;
     const tailCount = pipeline.steps.length - fromStepIdx;
 
+    if (this.clipboard) {
+      const canDropStepHere = canDropOnTarget(
+        this.clipboard,
+        { kind: "outer-steps", pipelineId: pipeline.id, index: fromStepIdx },
+        this.script
+      );
+      if (canDropStepHere) {
+        if (hasLeading && tailCount === 0) this.renderArrow(container);
+        this.renderDropSlot(
+          container,
+          { kind: "outer-steps", pipelineId: pipeline.id, index: fromStepIdx },
+          "vertical",
+          "action"
+        );
+      }
+    }
+
     for (let i = fromStepIdx; i < pipeline.steps.length; i++) {
       const step = pipeline.steps[i];
       if (hasLeading || i > fromStepIdx) {
@@ -686,6 +1341,7 @@ export class LashVisualBuilder {
         const nested = container.createDiv({ cls: "langscape-c-block langscape-c-nested" });
         const top = nested.createDiv({ cls: "langscape-c-top langscape-f-row" });
         const chip = top.createDiv({ cls: "langscape-f-chip langscape-f-chip-action" });
+        this.markSelectable(chip, outerStepSelectKey(pipeline.id, i), "chip");
         setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "sliders-horizontal");
         chip.createSpan({ text: t("lash.visual.step.updateProperties") });
         if (editable) {
@@ -697,10 +1353,22 @@ export class LashVisualBuilder {
             this.commitStructuralChange();
           });
         }
-        this.renderCBlockMouth(nested, step.flows, pipeline, pipelineIndex, true, editable);
+        this.renderCBlockMouth(nested, step.flows, pipeline, pipelineIndex, i, true, editable);
+        this.renderDropSlot(
+          container,
+          { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
+          "vertical",
+          "action"
+        );
         continue;
       }
       this.renderOuterStepChip(container, pipeline, pipelineIndex, step, i, priorBindings, editable);
+      this.renderDropSlot(
+        container,
+        { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
+        "vertical",
+        "action"
+      );
     }
 
     // Actions `+` button whenever Save destinations already exist so users can keep adding functions
@@ -729,6 +1397,12 @@ export class LashVisualBuilder {
     if (pipeline.destinations.length > 0) {
       this.renderArrow(container);
       const destCluster = container.createDiv({ cls: "langscape-f-cluster langscape-f-dests-cluster" });
+      this.renderDropSlot(
+        destCluster,
+        { kind: "outer-dests", pipelineId: pipeline.id, index: 0 },
+        "vertical",
+        "dest"
+      );
       pipeline.destinations.forEach((dest, destIdx) => {
         if (destIdx > 0) {
           destCluster.createSpan({ cls: "langscape-f-cluster-sep", text: "+" });
@@ -741,6 +1415,12 @@ export class LashVisualBuilder {
           destIdx,
           priorBindings,
           editable
+        );
+        this.renderDropSlot(
+          destCluster,
+          { kind: "outer-dests", pipelineId: pipeline.id, index: destIdx + 1 },
+          "vertical",
+          "dest"
         );
       });
       if (editable) {
@@ -770,6 +1450,15 @@ export class LashVisualBuilder {
           }
         }
       }
+    } else if (this.clipboard && canDropOnTarget(this.clipboard, { kind: "outer-dests", pipelineId: pipeline.id, index: 0 }, this.script)) {
+      this.renderArrow(container);
+      this.renderDropSlot(
+        container,
+        { kind: "outer-dests", pipelineId: pipeline.id, index: 0 },
+        "vertical",
+        "dest",
+        t("lash.visual.dropHere")
+      );
     } else if (editable) {
       this.renderArrow(container);
       this.renderOuterNextChoices(container, pipeline, priorBindings);
@@ -785,32 +1474,71 @@ export class LashVisualBuilder {
     flows: VisualPropertyFlow[],
     pipeline: VisualPipeline,
     pipelineIndex: number,
+    stepIndex: number,
     hasBase: boolean,
     editable: boolean
   ): void {
     const mouth = cblock.createDiv({ cls: "langscape-c-mouth" });
 
+    this.renderDropSlot(
+      mouth,
+      { kind: "inner-flows", pipelineId: pipeline.id, stepIndex, index: 0 },
+      "horizontal",
+      "action",
+      t("lash.visual.dropHere")
+    );
+
     flows.forEach((flow, flowIdx) => {
       const rowWrap = mouth.createDiv({
         cls: `langscape-c-inner-row${editable ? "" : " is-readonly-row"}`,
       });
+      this.markSelectable(rowWrap, innerFlowSelectKey(pipeline.id, stepIndex, flow.id), "row");
       const flowRow = rowWrap.createDiv({ cls: "langscape-f-row" });
 
       if (!flow.source) {
+        const showedDrop = this.renderDropSlot(
+          flowRow,
+          { kind: "inner-source", pipelineId: pipeline.id, stepIndex, flowId: flow.id },
+          "card",
+          "input",
+          t("lash.visual.dropHere")
+        );
         if (editable) {
           this.renderInnerSourcePicker(flowRow, flow, hasBase);
-        } else {
+        } else if (!showedDrop) {
           flowRow.createSpan({
             cls: "langscape-v-unselected-empty",
             text: t("lash.visual.chooseSourceProperty"),
           });
         }
       } else {
-        this.renderInnerSourceChip(flowRow, flow, pipeline, pipelineIndex, editable);
+        this.renderInnerSourceChip(flowRow, flow, pipeline, pipelineIndex, stepIndex, editable);
+        this.renderDropSlot(
+          flowRow,
+          { kind: "inner-source", pipelineId: pipeline.id, stepIndex, flowId: flow.id },
+          "vertical",
+          "input"
+        );
+
+        if (this.clipboard && canDropOnTarget(this.clipboard, { kind: "inner-stages", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 }, this.script)) {
+          if (flow.stages.length === 0) this.renderArrow(flowRow);
+          this.renderDropSlot(
+            flowRow,
+            { kind: "inner-stages", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 },
+            "vertical",
+            "action"
+          );
+        }
 
         flow.stages.forEach((stage, stageIdx) => {
           this.renderArrow(flowRow);
-          this.renderInnerStageChip(flowRow, flow, stage, stageIdx, pipelineIndex, editable);
+          this.renderInnerStageChip(flowRow, flow, stage, stageIdx, pipeline.id, pipelineIndex, stepIndex, editable);
+          this.renderDropSlot(
+            flowRow,
+            { kind: "inner-stages", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: stageIdx + 1 },
+            "vertical",
+            "action"
+          );
         });
 
         if (flow.destinations.length > 0) {
@@ -836,6 +1564,12 @@ export class LashVisualBuilder {
 
           this.renderArrow(flowRow);
           const destCluster = flowRow.createDiv({ cls: "langscape-f-cluster" });
+          this.renderDropSlot(
+            destCluster,
+            { kind: "inner-dests", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 },
+            "vertical",
+            "dest"
+          );
           flow.destinations.forEach((dest, destIdx) => {
             if (destIdx > 0) {
               destCluster.createSpan({ cls: "langscape-f-cluster-sep", text: "+" });
@@ -847,7 +1581,14 @@ export class LashVisualBuilder {
               destIdx,
               pipeline,
               pipelineIndex,
+              stepIndex,
               editable
+            );
+            this.renderDropSlot(
+              destCluster,
+              { kind: "inner-dests", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: destIdx + 1 },
+              "vertical",
+              "dest"
             );
           });
           if (editable) {
@@ -886,6 +1627,15 @@ export class LashVisualBuilder {
               }
             }
           }
+        } else if (this.clipboard && canDropOnTarget(this.clipboard, { kind: "inner-dests", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 }, this.script)) {
+          this.renderArrow(flowRow);
+          this.renderDropSlot(
+            flowRow,
+            { kind: "inner-dests", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 },
+            "vertical",
+            "dest",
+            t("lash.visual.dropHere")
+          );
         } else if (editable) {
           this.renderArrow(flowRow);
           this.renderInnerNextChoices(flowRow, flow);
@@ -899,6 +1649,14 @@ export class LashVisualBuilder {
           this.commitStructuralChange();
         });
       }
+
+      this.renderDropSlot(
+        mouth,
+        { kind: "inner-flows", pipelineId: pipeline.id, stepIndex, index: flowIdx + 1 },
+        "horizontal",
+        "action",
+        t("lash.visual.dropHere")
+      );
     });
 
     if (editable) {
@@ -964,10 +1722,12 @@ export class LashVisualBuilder {
     flow: VisualPropertyFlow,
     pipeline: VisualPipeline,
     pipelineIndex: number,
+    stepIndex: number,
     editable: boolean
   ): void {
     const source = flow.source!;
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-input" });
+    this.markSelectable(chip, innerSourceSelectKey(pipeline.id, stepIndex, flow.id), "chip");
 
     switch (source.kind) {
       case "base-property":
@@ -1046,10 +1806,13 @@ export class LashVisualBuilder {
     flow: VisualPropertyFlow,
     stage: VisualMiniStage,
     stageIdx: number,
+    pipelineId: string,
     pipelineIndex: number,
+    stepIndex: number,
     editable: boolean
   ): void {
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-action" });
+    this.markSelectable(chip, innerStageSelectKey(pipelineId, stepIndex, flow.id, stageIdx), "chip");
 
     switch (stage.kind) {
       case "lsc":
@@ -1121,15 +1884,18 @@ export class LashVisualBuilder {
           file: this.vaultData?.lscFiles.length === 1 ? this.vaultData.lscFiles[0] : "",
         });
         break;
-      case "lexer":
+      case "lexer": {
+        const defaultFolder = this.vaultData?.folders[0] ?? "";
         flow.stages.push({
           id: nextVisualId("ms"),
           kind: "lexer",
-          folder: this.vaultData?.folders[0] ?? "",
+          folder: defaultFolder,
           keyProperty: "gloss",
+          valueFolder: defaultFolder,
           valueProperty: "word",
         });
         break;
+      }
       case "lash":
         flow.stages.push({
           id: nextVisualId("ms"),
@@ -1154,9 +1920,11 @@ export class LashVisualBuilder {
     destIdx: number,
     pipeline: VisualPipeline,
     pipelineIndex: number,
+    stepIndex: number,
     editable: boolean
   ): void {
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-dest" });
+    this.markSelectable(chip, innerDestSelectKey(pipeline.id, stepIndex, flow.id, destIdx), "chip");
     if (dest.kind === "same") {
       setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "refresh-cw");
       chip.createSpan({ text: t("lash.visual.dest.sameProperty") });
@@ -1264,6 +2032,7 @@ export class LashVisualBuilder {
     editable: boolean
   ): void {
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-input" });
+    this.markSelectable(chip, outerSourceSelectKey(pipeline.id, srcIdx), "chip");
 
     switch (source.kind) {
       case "folder-notes":
@@ -1369,6 +2138,7 @@ export class LashVisualBuilder {
     editable: boolean
   ): void {
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-action" });
+    this.markSelectable(chip, outerStepSelectKey(pipeline.id, stepIdx), "chip");
 
     switch (step.kind) {
       case "select-property":
@@ -1503,15 +2273,18 @@ export class LashVisualBuilder {
           file: this.vaultData?.lscFiles.length === 1 ? this.vaultData.lscFiles[0] : "",
         });
         break;
-      case "lexer":
+      case "lexer": {
+        const defaultFolder = this.vaultData?.folders[0] ?? "";
         pipeline.steps.push({
           id: nextVisualId("s"),
           kind: "lexer",
-          folder: this.vaultData?.folders[0] ?? "",
+          folder: defaultFolder,
           keyProperty: "gloss",
+          valueFolder: defaultFolder,
           valueProperty: "word",
         });
         break;
+      }
       case "lash":
         pipeline.steps.push({
           id: nextVisualId("s"),
@@ -1559,6 +2332,7 @@ export class LashVisualBuilder {
     editable: boolean
   ): void {
     const chip = parent.createDiv({ cls: "langscape-f-chip langscape-f-chip-dest" });
+    this.markSelectable(chip, outerDestSelectKey(pipeline.id, destIdx), "chip");
 
     switch (dest.kind) {
       case "in-place":
@@ -1701,21 +2475,31 @@ export class LashVisualBuilder {
 
   private renderLexerChipBody(
     chip: HTMLElement,
-    lexer: { folder: string; keyProperty: string; valueProperty: string },
+    lexer: { folder: string; keyProperty: string; valueFolder?: string; valueProperty: string },
     pipelineIndex: number,
     editable: boolean
   ): void {
+    const outFolder = lexer.valueFolder ?? lexer.folder;
     setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "book-open");
-    this.makeFolderPill(chip, lexer.folder, false, editable, (chosen) => {
+    const inFolderPill = this.makeFolderPill(chip, lexer.folder, false, editable, (chosen) => {
       lexer.folder = chosen;
+      lexer.valueFolder = chosen;
       this.commitStructuralChange();
     });
+    inFolderPill.dataset.lexerFolder = "input";
+    chip.createSpan({ cls: "langscape-v-colon", text: ":" });
     this.makePropertyPillForFolder(chip, lexer.keyProperty, "gloss", lexer.folder, pipelineIndex, editable, (chosen) => {
       lexer.keyProperty = chosen;
       this.commitStructuralChange();
     });
     chip.createSpan({ cls: "langscape-f-mini-arrow", text: "→" });
-    this.makePropertyPillForFolder(chip, lexer.valueProperty, "word", lexer.folder, pipelineIndex, editable, (chosen) => {
+    const outFolderPill = this.makeFolderPill(chip, outFolder, false, editable, (chosen) => {
+      lexer.valueFolder = chosen;
+      this.commitStructuralChange();
+    });
+    outFolderPill.dataset.lexerFolder = "output";
+    chip.createSpan({ cls: "langscape-v-colon", text: ":" });
+    this.makePropertyPillForFolder(chip, lexer.valueProperty, "word", outFolder, pipelineIndex, editable, (chosen) => {
       lexer.valueProperty = chosen;
       this.commitStructuralChange();
     });
@@ -1818,7 +2602,7 @@ export class LashVisualBuilder {
       title: t("lash.visual.chooseFolder"),
       placeholder: t("lash.visual.chooseFolder"),
       allowCustom,
-      initialValue: isEmpty || isRoot ? "" : current,
+      initialValue: allowCustom && !isEmpty && !isRoot ? current : "",
       getOptions: (data) => [
         { path: "/", kind: "folder", icon: "folder", detail: t("lash.visual.vaultRoot") },
         ...data.folders.map((folder): PathOption => ({ path: folder, kind: "folder", icon: "folder" })),

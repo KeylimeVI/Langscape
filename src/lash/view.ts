@@ -80,6 +80,7 @@ export class LashView extends TextFileView {
       void this.plugin.saveSettings();
     }
     if (mode === "code") {
+      this.visual?.cancelGhostOrSelection();
       this.visualIncomplete = null;
       this.editor?.setDoc(this.source);
     }
@@ -118,8 +119,8 @@ export class LashView extends TextFileView {
   async onOpen(): Promise<void> {
     this.contentEl.addClass("langscape-lash-view");
     this.render();
-    this.contentEl.addEventListener("keydown", this.onVisualUndoKeyDown);
-    this.contentEl.ownerDocument.addEventListener("keydown", this.onVisualUndoKeyDown);
+    this.contentEl.addEventListener("keydown", this.onVisualKeyDown);
+    this.contentEl.ownerDocument.addEventListener("keydown", this.onVisualKeyDown);
     const { vault } = this.app;
     this.vaultEvents.push(
       vault.on("create", () => {
@@ -142,8 +143,8 @@ export class LashView extends TextFileView {
   }
 
   async onClose(): Promise<void> {
-    this.contentEl.removeEventListener("keydown", this.onVisualUndoKeyDown);
-    this.contentEl.ownerDocument.removeEventListener("keydown", this.onVisualUndoKeyDown);
+    this.contentEl.removeEventListener("keydown", this.onVisualKeyDown);
+    this.contentEl.ownerDocument.removeEventListener("keydown", this.onVisualKeyDown);
     for (const event of this.vaultEvents.splice(0)) this.app.vault.offref(event);
     this.editor?.destroy();
     this.editor = null;
@@ -357,17 +358,9 @@ export class LashView extends TextFileView {
     this.renderStatus();
   }
 
-  private readonly onVisualUndoKeyDown = (event: KeyboardEvent): void => {
+  private readonly onVisualKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || this.mode !== "visual" || !this.visual || !this.dom) return;
     if (this.visual.isReadOnly() || event.altKey) return;
-    const mod = event.ctrlKey || event.metaKey;
-    if (!mod) return;
-    const key = event.key.toLowerCase();
-    const isUndo = key === "z" && !event.shiftKey;
-    const isRedo =
-      (key === "z" && event.shiftKey) ||
-      (key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey);
-    if (!isUndo && !isRedo) return;
 
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
@@ -391,6 +384,39 @@ export class LashView extends TextFileView {
       const activeView = this.app.workspace?.getActiveViewOfType?.(LashView);
       if (activeView && activeView !== this) return;
     }
+
+    if (event.key === "Escape" && !event.ctrlKey && !event.metaKey) {
+      if (this.visual.cancelGhostOrSelection()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod) return;
+    const key = event.key.toLowerCase();
+
+    if (key === "c" && !event.shiftKey && this.visual.hasElementSelection()) {
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (this.visual.copySelection()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
+    const isUndo = key === "z" && !event.shiftKey;
+    const isRedo =
+      (key === "z" && event.shiftKey) ||
+      (key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey);
+    if (!isUndo && !isRedo) return;
 
     const handled = isUndo ? this.visual.undo() : this.visual.redo();
     if (handled) {

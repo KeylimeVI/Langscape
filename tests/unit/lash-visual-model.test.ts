@@ -20,6 +20,15 @@ import {
   type VisualPipeline,
   type VisualScript,
 } from "../../src/lash/visual-model";
+import {
+  applyDropToScript,
+  buildClipboardFromSelection,
+  canDropOnTarget,
+  innerStageSelectKey,
+  outerSourceSelectKey,
+  outerStepSelectKey,
+  pipelineSelectKey,
+} from "../../src/lash/visual-clipboard";
 import { vault } from "./memory-vault";
 
 const rules = "Shift:\na => e\n";
@@ -402,5 +411,92 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
     await plan.commit();
     expect(fields(v.values.get("Out1/a.md")!)).toMatchObject({ modern: "eme", backup: "eme" });
     expect(fields(v.values.get("Out2/b.md")!)).toMatchObject({ modern: "teke", backup: "teke" });
+  });
+
+  it("round-trips dual-folder lexer stages in both outer pipelines and inner C-blocks", () => {
+    const dualScript = `$1 > lexer(Protowords:gloss, Words:modern) > print\n\nProtowords/*.md > {\n  :gloss > lexer(Protowords:gloss, Words:modern) >> :translated\n} >> Out/*.md\n`;
+    const visual = lashToVisual(dualScript);
+    expect(visual.pipelines[0].steps[0]).toMatchObject({
+      kind: "lexer",
+      folder: "Protowords",
+      keyProperty: "gloss",
+      valueFolder: "Words",
+      valueProperty: "modern",
+    });
+    const cStep = visual.pipelines[1].steps[0];
+    expect(cStep.kind === "update-properties" && cStep.flows[0].stages[0]).toMatchObject({
+      kind: "lexer",
+      folder: "Protowords",
+      keyProperty: "gloss",
+      valueFolder: "Words",
+      valueProperty: "modern",
+    });
+    const recompiled = visualToLash(visual);
+    expect(recompiled.incomplete).toEqual([]);
+    expect(recompiled.source).toBe(dualScript);
+  });
+
+  it("copies and drops elements across outer pipelines and inner C-blocks with fresh cloned IDs", () => {
+    const script = lashToVisual(`
+$1 > lexer(Protowords:gloss, Words:word) > modern.lsc > print
+
+Protowords/*.md > {
+  :proto >> :modern
+} >> Words/*.md
+`);
+    const p0 = script.pipelines[0];
+    const p1 = script.pipelines[1];
+    const cStep = p1.steps[0];
+    if (cStep.kind !== "update-properties") throw new Error("Expected update-properties step");
+    const innerFlow = cStep.flows[0];
+
+    // Copy both outer stages (lexer + modern.lsc) from pipeline 0 and drop into pipeline 1's C-block row!
+    const selectedStages = new Set([
+      outerStepSelectKey(p0.id, 0),
+      outerStepSelectKey(p0.id, 1),
+    ]);
+    const payload = buildClipboardFromSelection(script, selectedStages);
+    expect(payload?.kind).toBe("outer-steps");
+
+    const innerTarget = {
+      kind: "inner-stages" as const,
+      pipelineId: p1.id,
+      stepIndex: 0,
+      flowId: innerFlow.id,
+      index: 0,
+    };
+    expect(canDropOnTarget(payload!, innerTarget, script)).toBe(true);
+    const res = applyDropToScript(script, payload!, innerTarget);
+    expect(res?.targetPipelineId).toBe(p1.id);
+    expect(innerFlow.stages.map((s) => s.kind)).toEqual(["lexer", "lsc"]);
+    expect(innerFlow.stages[0]).toMatchObject({
+      kind: "lexer",
+      folder: "Protowords",
+      valueFolder: "Words",
+    });
+
+    // Copy inner stage back out onto pipeline 0 at index 0
+    const innerPayload = buildClipboardFromSelection(
+      script,
+      new Set([innerStageSelectKey(p1.id, 0, innerFlow.id, 1)])
+    );
+    expect(innerPayload?.kind).toBe("inner-stages");
+    applyDropToScript(script, innerPayload!, {
+      kind: "outer-steps",
+      pipelineId: p0.id,
+      index: 0,
+    });
+    expect(p0.steps.map((s) => s.kind)).toEqual(["lsc", "lexer", "lsc"]);
+    expect(p0.steps[0].id).not.toBe(p0.steps[2].id);
+
+    // Selecting both a pipeline and one of its child chips deduplicates to just the pipeline
+    const dedupPayload = buildClipboardFromSelection(
+      script,
+      new Set([pipelineSelectKey(p0.id), outerSourceSelectKey(p0.id, 0)])
+    );
+    expect(dedupPayload?.kind).toBe("pipelines");
+    if (dedupPayload?.kind === "pipelines") {
+      expect(dedupPayload.items).toHaveLength(1);
+    }
   });
 });

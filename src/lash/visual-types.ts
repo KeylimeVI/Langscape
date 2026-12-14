@@ -10,7 +10,14 @@ export type VisualMiniSource =
 
 export type VisualMiniStage =
   | { id: string; kind: "lsc"; file: string }
-  | { id: string; kind: "lexer"; folder: string; keyProperty: string; valueProperty: string }
+  | {
+      id: string;
+      kind: "lexer";
+      folder: string;
+      keyProperty: string;
+      valueFolder?: string;
+      valueProperty: string;
+    }
   | { id: string; kind: "lash"; script: string }
   | { id: string; kind: "print" }
   | { id: string; kind: "raw"; code: string };
@@ -66,7 +73,14 @@ export type VisualStep =
       binding: string;
     }
   | { id: string; kind: "lsc"; file: string }
-  | { id: string; kind: "lexer"; folder: string; keyProperty: string; valueProperty: string }
+  | {
+      id: string;
+      kind: "lexer";
+      folder: string;
+      keyProperty: string;
+      valueFolder?: string;
+      valueProperty: string;
+    }
   | { id: string; kind: "lash"; script: string; args: VisualMiniExpr[] }
   | { id: string; kind: "print" }
   | { id: string; kind: "raw-stage"; op: ">" | "+"; code: string };

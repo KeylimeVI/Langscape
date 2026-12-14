@@ -245,21 +245,72 @@ export async function evaluateLash(
     return readNote(ownerPath(owner, row, getArgString));
   }
 
-  async function buildFolderLexer(folder: string, keyField: string, valueField: string) {
-    const prefix = folder === "/" ? "" : `${folder}/`;
+  async function buildFolderLexer(
+    keyFolder: string,
+    keyField: string,
+    valueFolder: string,
+    valueField: string
+  ) {
+    const keyPrefix = keyFolder === "/" ? "" : `${keyFolder}/`;
     const entries = new Map<string, string>();
+    if (keyFolder === valueFolder) {
+      for (const path of virtualFiles) {
+        if (
+          !path.startsWith(keyPrefix) ||
+          path.slice(keyPrefix.length).includes("/") ||
+          !/\.md$/i.test(path)
+        ) {
+          continue;
+        }
+        const item = await readNote(path);
+        const key = item.get(keyField);
+        if (!key.trim() || entries.has(key)) {
+          throw new Error(`${path}: empty or duplicate lexer key '${key}'.`);
+        }
+        entries.set(key, item.get(valueField));
+      }
+      if (!entries.size) throw new Error(`No dictionary entries in ${keyFolder}.`);
+      return makeLexer(entries);
+    }
+
+    const valuePrefix = valueFolder === "/" ? "" : `${valueFolder}/`;
+    const valueByName = new Map<string, string>();
     for (const path of virtualFiles) {
-      if (!path.startsWith(prefix) || path.slice(prefix.length).includes("/") || !/\.md$/i.test(path)) {
+      if (
+        !path.startsWith(valuePrefix) ||
+        path.slice(valuePrefix.length).includes("/") ||
+        !/\.md$/i.test(path)
+      ) {
         continue;
       }
-      const item = await readNote(path);
-      const key = item.get(keyField);
+      valueByName.set(path.slice(valuePrefix.length), path);
+    }
+    if (!valueByName.size) throw new Error(`No dictionary entries in ${valueFolder}.`);
+
+    let sawKeyNote = false;
+    for (const path of virtualFiles) {
+      if (
+        !path.startsWith(keyPrefix) ||
+        path.slice(keyPrefix.length).includes("/") ||
+        !/\.md$/i.test(path)
+      ) {
+        continue;
+      }
+      sawKeyNote = true;
+      const valPath = valueByName.get(path.slice(keyPrefix.length));
+      if (!valPath) continue;
+      const keyItem = await readNote(path);
+      const valItem = await readNote(valPath);
+      const key = keyItem.get(keyField);
       if (!key.trim() || entries.has(key)) {
         throw new Error(`${path}: empty or duplicate lexer key '${key}'.`);
       }
-      entries.set(key, item.get(valueField));
+      entries.set(key, valItem.get(valueField));
     }
-    if (!entries.size) throw new Error(`No dictionary entries in ${folder}.`);
+    if (!sawKeyNote) throw new Error(`No dictionary entries in ${keyFolder}.`);
+    if (!entries.size) {
+      throw new Error(`No matching dictionary entries between ${keyFolder} and ${valueFolder}.`);
+    }
     return makeLexer(entries);
   }
 
@@ -270,23 +321,24 @@ export async function evaluateLash(
     ctx: EvalContext
   ): Promise<string[]> {
     const { getArgString } = makeArgLookup(ctx.argColumns);
-    const groups = new Map<string, number[]>();
+    const groups = new Map<string, { kFolder: string; vFolder: string; indices: number[] }>();
     ctx.rows.forEach((row, index) => {
       const kFolder = keys.owner ? pathFor(keys.owner, row.bindings, row.callId, getArgString) : "";
       const vFolder = values.owner ? pathFor(values.owner, row.bindings, row.callId, getArgString) : "";
-      if (!kFolder || kFolder !== vFolder) {
-        throw new Error("Both lexer fields must use the same folder.");
+      if (!kFolder || !vFolder) {
+        throw new Error("Both lexer fields must name a folder.");
       }
-      let bucket = groups.get(kFolder);
+      const groupKey = `${kFolder}\0${vFolder}`;
+      let bucket = groups.get(groupKey);
       if (!bucket) {
-        bucket = [];
-        groups.set(kFolder, bucket);
+        bucket = { kFolder, vFolder, indices: [] };
+        groups.set(groupKey, bucket);
       }
-      bucket.push(index);
+      bucket.indices.push(index);
     });
     const results: string[] = new Array(input.length);
-    for (const [folder, indices] of groups) {
-      const lex = await buildFolderLexer(folder, keys.key, values.key);
+    for (const { kFolder, vFolder, indices } of groups.values()) {
+      const lex = await buildFolderLexer(kFolder, keys.key, vFolder, values.key);
       for (const idx of indices) results[idx] = lex(text(input[idx]));
     }
     return results;

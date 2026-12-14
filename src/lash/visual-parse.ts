@@ -74,6 +74,7 @@ function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
         kind: "lexer",
         folder: st.keys.owner,
         keyProperty: st.keys.key,
+        valueFolder: st.values.owner,
         valueProperty: st.values.key,
       });
     } else {
@@ -355,6 +356,7 @@ function parseStepChain(
         kind: "lexer",
         folder: stage.keys.owner,
         keyProperty: stage.keys.key,
+        valueFolder: stage.values.owner,
         valueProperty: stage.values.key,
       });
     } else if (stage.kind === "ref" && stage.name === "print") {

@@ -17,15 +17,18 @@ import {
 function compileLexerStage(
   folder: string,
   keyProperty: string,
+  valueFolder: string | undefined,
   valueProperty: string
 ): { code: string; incomplete: string | null } {
-  const cleanFolder = folder.trim();
+  const cleanKeyFolder = folder.trim();
+  const cleanValFolder = (valueFolder ?? folder).trim();
   const k = keyProperty.trim();
   const v = valueProperty.trim();
-  if (!cleanFolder) return { code: "", incomplete: "Choose a dictionary folder." };
+  if (!cleanKeyFolder) return { code: "", incomplete: "Choose a dictionary input folder." };
+  if (!cleanValFolder) return { code: "", incomplete: "Choose a dictionary output folder." };
   if (!k || !v) return { code: "", incomplete: "Choose dictionary key and value properties." };
   return {
-    code: `lexer(${formatLashToken(cleanFolder)}:${formatLashToken(k)}, ${formatLashToken(cleanFolder)}:${formatLashToken(v)})`,
+    code: `lexer(${formatLashToken(cleanKeyFolder)}:${formatLashToken(k)}, ${formatLashToken(cleanValFolder)}:${formatLashToken(v)})`,
     incomplete: null,
   };
 }
@@ -79,7 +82,12 @@ function compileMiniStages(
         break;
       }
       case "lexer": {
-        const compiled = compileLexerStage(stage.folder, stage.keyProperty, stage.valueProperty);
+        const compiled = compileLexerStage(
+          stage.folder,
+          stage.keyProperty,
+          stage.valueFolder,
+          stage.valueProperty
+        );
         if (compiled.incomplete) return { codes: [], incomplete: compiled.incomplete };
         codes.push(compiled.code);
         break;
@@ -405,7 +413,12 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
         break;
       }
       case "lexer": {
-        const compiled = compileLexerStage(step.folder, step.keyProperty, step.valueProperty);
+        const compiled = compileLexerStage(
+          step.folder,
+          step.keyProperty,
+          step.valueFolder,
+          step.valueProperty
+        );
         if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
         compiledSteps.push({ op: ">", code: compiled.code });
         break;

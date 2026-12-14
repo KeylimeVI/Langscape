@@ -435,6 +435,7 @@ export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
               kind: "lexer",
               folder,
               keyProperty: "gloss",
+              valueFolder: folder,
               valueProperty: property,
             },
             ...(lscFile ? [{ id: nextVisualId("s"), kind: "lsc" as const, file: lscFile }] : []),
