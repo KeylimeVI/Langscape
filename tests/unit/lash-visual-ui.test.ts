@@ -526,7 +526,7 @@ describe("Lash visual automation builder UI", () => {
     expect(ui.view.getViewData()).toBe("$1 > lexer(Words:gloss, Words:word)\n");
   });
 
-  it("supports right-click multi-select, copy with cursor ghost, visual drop indicator, placement, and Ctrl+Z undo", async () => {
+  it("supports double-click selection with per-element check circles, floating cursor circular copy & delete buttons, and Ctrl+Z undo", async () => {
     const script = `$1 > modern.lsc > helper.lash > print\n\n$2 > print\n`;
     const ui = await openVisual(script, "visual");
     document.body.appendChild(ui.root);
@@ -536,77 +536,203 @@ describe("Lash visual automation builder UI", () => {
     const stepChips = [...cards[0].querySelectorAll<HTMLElement>(".langscape-f-chip-action")];
     expect(stepChips).toHaveLength(2);
 
-    // Right-click both purple action chips in Step 1 (even while Step 1 is unselected!)
+    // No check circles or floating actions before selection; right-click no longer selects
+    expect(ui.visualHost.querySelector(".langscape-v-select-circle")).toBeNull();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).toBeNull();
     stepChips[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    stepChips[1].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(stepChips[0].classList.contains("is-element-selected")).toBe(false);
+    expect(ui.visualHost.querySelector(".langscape-v-select-circle")).toBeNull();
+
+    // Double-click modern.lsc chip -> selects it, shows check circles on every element, and anchors circular Copy + Delete buttons near cursor
+    stepChips[0].dispatchEvent(
+      new MouseEvent("dblclick", { clientX: 210, clientY: 140, bubbles: true, cancelable: true })
+    );
     expect(stepChips[0].classList.contains("is-element-selected")).toBe(true);
+    const circles = [...ui.visualHost.querySelectorAll<HTMLButtonElement>(".langscape-v-select-circle")];
+    expect(circles.length).toBeGreaterThanOrEqual(6);
+    expect(stepChips[0].querySelector(".langscape-v-select-circle")?.classList.contains("is-checked")).toBe(true);
+    expect(stepChips[1].querySelector(".langscape-v-select-circle")?.classList.contains("is-checked")).toBe(false);
+
+    const actions = document.body.querySelector<HTMLElement>(".langscape-v-selection-actions")!;
+    expect(actions).not.toBeNull();
+    expect(actions.style.transform).toContain("translate3d(224px, 120px, 0)");
+    const copyFab = actions.querySelector<HTMLButtonElement>(".langscape-v-fab-copy")!;
+    const deleteFab = actions.querySelector<HTMLButtonElement>(".langscape-v-fab-delete")!;
+    expect(copyFab).not.toBeNull();
+    expect(deleteFab).not.toBeNull();
+    expect(copyFab.getAttribute("aria-label")).toBe("Copy");
+    expect(deleteFab.getAttribute("aria-label")).toBe("Delete");
+
+    // Click the check circle on helper.lash -> selects both elements and updates count badge to 2
+    stepChips[1].querySelector<HTMLButtonElement>(".langscape-v-select-circle")!.click();
     expect(stepChips[1].classList.contains("is-element-selected")).toBe(true);
+    expect(stepChips[1].querySelector(".langscape-v-select-circle")?.classList.contains("is-checked")).toBe(true);
+    expect(document.body.querySelector(".langscape-v-fab-badge")?.textContent).toBe("2");
 
-    // Floating selection bar appears with count and Copy button
-    const selBar = ui.visualHost.querySelector<HTMLElement>(".langscape-v-selection-bar");
-    expect(selBar?.textContent).toContain("2 selected");
-
-    // Copy via the floating Copy button -> spawns mini ghost on document.body + drop slots in Step 2
-    selBar!.querySelector<HTMLButtonElement>('[data-action="copy-selection"]')!.click();
+    // Click circular Copy button -> removes floating buttons & circles, spawns mini ghost under cursor + legal drop slots
+    document.body.querySelector<HTMLButtonElement>('[data-action="copy-selection"]')!.click();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).toBeNull();
+    expect(ui.visualHost.querySelector(".langscape-v-select-circle")).toBeNull();
     const ghost = document.body.querySelector<HTMLElement>(".langscape-v-ghost");
     expect(ghost).not.toBeNull();
     expect(ghost!.textContent).toContain("modern.lsc");
     expect(ghost!.textContent).toContain("helper.lash");
 
-    // Moving mouse updates ghost transform and activates hovered drop slot
-    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 220, clientY: 160, bubbles: true }));
-    expect(ghost!.style.transform).toContain("translate3d(");
-
+    // Hover and click Step 2's drop slot -> inserts both actions and clears ghost
     const card2 = ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")[1];
     const dropSlot = card2.querySelector<HTMLElement>('[data-drop-kind="outer-steps"]')!;
-    expect(dropSlot).not.toBeNull();
     dropSlot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
     expect(dropSlot.classList.contains("is-active")).toBe(true);
-
-    // Click the drop slot -> inserts both copied actions into Step 2 and clears ghost!
     dropSlot.click();
     expect(document.body.querySelector(".langscape-v-ghost")).toBeNull();
     expect(ui.view.getViewData()).toBe(
       `$1 > modern.lsc > helper.lash > print\n\n$2 > modern.lsc > helper.lash > print\n`
     );
 
-    // Ctrl+Z cleanly undoes the drop
+    // Undo copy drop, then double-click + select both actions and delete via circular Delete button
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe(script);
+
+    const freshChips = [
+      ...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")[0].querySelectorAll<HTMLElement>(".langscape-f-chip-action"),
+    ];
+    freshChips[0].dispatchEvent(new MouseEvent("dblclick", { clientX: 180, clientY: 130, bubbles: true, cancelable: true }));
+    freshChips[1].querySelector<HTMLButtonElement>(".langscape-v-select-circle")!.click();
+    document.body.querySelector<HTMLButtonElement>('[data-action="delete-selection"]')!.click();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).toBeNull();
+    expect(ui.view.getViewData()).toBe(`$1 > print\n\n$2 > print\n`);
+
+    // Ctrl+Z restores both deleted actions cleanly
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     expect(ui.view.getViewData()).toBe(script);
   });
 
-  it("supports left-click marquee drag selection, Ctrl+C copy, Shift+click multi-stamp, and Escape/right-click cancel", async () => {
+  it("handles two rapid clicks on an unselected card as double-click selection without opening a path picker", async () => {
+    const ui = await openVisual(`$1 > modern.lsc > print\n`, "visual");
+    document.body.appendChild(ui.root);
+
+    const card = ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!;
+    expect(card.classList.contains("is-selected")).toBe(false);
+    const chip1 = card.querySelector<HTMLElement>(".langscape-f-chip-action")!;
+
+    // First click selects the card (rebuilding DOM); immediate second click on the rebuilt chip enters multi-select
+    chip1.dispatchEvent(new MouseEvent("click", { clientX: 160, clientY: 120, bubbles: true, cancelable: true }));
+    const chip2 = ui.visualHost.querySelector<HTMLElement>(".langscape-f-chip-action")!;
+    chip2.dispatchEvent(new MouseEvent("click", { clientX: 161, clientY: 120, bubbles: true, cancelable: true }));
+
+    expect(chip2.classList.contains("is-element-selected")).toBe(true);
+    expect(document.body.querySelector(".langscape-path-popover")).toBeNull();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).not.toBeNull();
+
+    // Unchecking the sole circle exits selection mode cleanly
+    chip2.querySelector<HTMLButtonElement>(".langscape-v-select-circle")!.click();
+    expect(ui.visualHost.querySelector(".langscape-v-select-circle")).toBeNull();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).toBeNull();
+  });
+
+  it("supports direct drag-and-drop moving single or multiple elements only into legal pipeline spots", async () => {
+    const script = `$1 > modern.lsc > helper.lash > print\n\nProtowords/*.md >> Words/*.md\n\n$2 > print\n`;
+    const ui = await openVisual(script, "visual");
+    document.body.appendChild(ui.root);
+
+    const getCards = () => [...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")];
+    const lscChip = getCards()[0].querySelectorAll<HTMLElement>(".langscape-f-chip-action")[0];
+
+    // Start dragging modern.lsc chip past threshold -> spawns move ghost + dims source + shows ONLY legal drop spots
+    lscChip.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 100, clientY: 100, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 112, bubbles: true }));
+
+    const ghost = document.body.querySelector<HTMLElement>(".langscape-v-ghost");
+    expect(ghost).not.toBeNull();
+    expect(ghost!.classList.contains("is-move")).toBe(true);
+    expect(getCards()[0].querySelectorAll<HTMLElement>(".langscape-f-chip-action")[0].classList.contains("is-being-dragged")).toBe(true);
+
+    // Step 2 (Protowords/*.md >> Words/*.md, note flow) must NOT expose an illegal outer-steps drop slot for .lsc!
+    expect(getCards()[1].querySelector('[data-drop-kind="outer-steps"]')).toBeNull();
+    // Step 3 ($2 > print, text flow) MUST expose a legal outer-steps drop slot!
+    const legalSlot = getCards()[2].querySelector<HTMLElement>('[data-drop-kind="outer-steps"]')!;
+    expect(legalSlot).not.toBeNull();
+
+    // Hover and release mouse -> moves modern.lsc out of Step 1 and into Step 3!
+    legalSlot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 200, clientY: 300, bubbles: true }));
+    expect(document.body.querySelector(".langscape-v-ghost")).toBeNull();
+    expect(ui.view.getViewData()).toBe(
+      `$1 > helper.lash > print\n\nProtowords/*.md >> Words/*.md\n\n$2 > modern.lsc > print\n`
+    );
+
+    // Ctrl+Z undoes drag-and-drop move cleanly
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe(script);
+
+    // Multi-element drag: double-click modern.lsc, check helper.lash circle, drag modern.lsc -> moves BOTH to Step 3!
+    const step1Chips = [...getCards()[0].querySelectorAll<HTMLElement>(".langscape-f-chip-action")];
+    step1Chips[0].dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 100, bubbles: true, cancelable: true }));
+    step1Chips[1].querySelector<HTMLButtonElement>(".langscape-v-select-circle")!.click();
+
+    step1Chips[0].dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 100, clientY: 100, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 118, bubbles: true }));
+    const multiSlot = getCards()[2].querySelector<HTMLElement>('[data-drop-kind="outer-steps"]')!;
+    expect(multiSlot).not.toBeNull();
+    multiSlot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 200, clientY: 300, bubbles: true }));
+
+    expect(ui.view.getViewData()).toBe(
+      `$1 > print\n\nProtowords/*.md >> Words/*.md\n\n$2 > modern.lsc > helper.lash > print\n`
+    );
+
+    // Drag-reorder within Step 3: drag helper.lash before modern.lsc
+    const step3Chips = [...getCards()[2].querySelectorAll<HTMLElement>(".langscape-f-chip-action")];
+    step3Chips[1].dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 180, clientY: 300, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 140, clientY: 300, bubbles: true }));
+    const reorderSlot = getCards()[2].querySelector<HTMLElement>('[data-drop-kind="outer-steps"]')!;
+    expect(reorderSlot).not.toBeNull();
+    reorderSlot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 120, clientY: 300, bubbles: true }));
+    expect(ui.view.getViewData()).toBe(
+      `$1 > print\n\nProtowords/*.md >> Words/*.md\n\n$2 > helper.lash > modern.lsc > print\n`
+    );
+
+    // Pressing Escape during an active drag cancels without modifying the script
+    const dragged = getCards()[2].querySelectorAll<HTMLElement>(".langscape-f-chip-action")[0];
+    dragged.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 120, clientY: 300, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 150, clientY: 300, bubbles: true }));
+    expect(document.body.querySelector(".langscape-v-ghost.is-move")).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(document.body.querySelector(".langscape-v-ghost")).toBeNull();
+    expect(ui.view.getViewData()).toBe(
+      `$1 > print\n\nProtowords/*.md >> Words/*.md\n\n$2 > helper.lash > modern.lsc > print\n`
+    );
+  });
+
+  it("supports Ctrl+C copy, Shift+click multi-stamp, Delete key, and Escape cancel", async () => {
     const script = `$1 > modern.lsc > print\n\n$2 > print\n`;
     const ui = await openVisual(script, "visual");
     document.body.appendChild(ui.root);
-    const scroll = ui.visualHost.querySelector<HTMLElement>(".langscape-lash-visual-scroll")!;
-    const cards = [...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")];
-    const actionChip = cards[0].querySelector<HTMLElement>(".langscape-f-chip-action")!;
+    const actionChip = ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")[0]
+      .querySelector<HTMLElement>(".langscape-f-chip-action")!;
 
-    // Give the action chip a real bounding rect so marquee intersection hits it
-    vi.spyOn(actionChip, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 100, 120, 32));
-
-    // Left-click drag marquee over (90, 90) -> (230, 140)
-    scroll.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 90, clientY: 90, bubbles: true }));
-    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 230, clientY: 140, bubbles: true }));
-    expect(document.body.querySelector(".langscape-v-marquee")).not.toBeNull();
-    expect(actionChip.classList.contains("is-element-selected")).toBe(true);
-    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 230, clientY: 140, bubbles: true }));
-    expect(document.body.querySelector(".langscape-v-marquee")).toBeNull();
-
-    // Press Ctrl+C -> enters ghost mode
+    // Double-click to select, then Ctrl+C to enter copy ghost mode
+    actionChip.dispatchEvent(new MouseEvent("dblclick", { clientX: 140, clientY: 110, bubbles: true, cancelable: true }));
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
     expect(document.body.querySelector(".langscape-v-ghost")).not.toBeNull();
 
-    // Shift+click on Step 2's drop slot stamps a copy AND keeps the ghost alive!
+    // Shift+click on Step 2's drop slot stamps a copy AND keeps the ghost alive
     const card2 = ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")[1];
     const slot = card2.querySelector<HTMLElement>('[data-drop-kind="outer-steps"]')!;
     slot.dispatchEvent(new MouseEvent("click", { shiftKey: true, bubbles: true, cancelable: true }));
     expect(ui.view.getViewData()).toBe(`$1 > modern.lsc > print\n\n$2 > modern.lsc > print\n`);
     expect(document.body.querySelector(".langscape-v-ghost")).not.toBeNull();
 
-    // Escape cancels the active ghost
+    // Escape cancels active ghost
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(document.body.querySelector(".langscape-v-ghost")).toBeNull();
+
+    // Select Step 2's action chip and press Delete key -> removes it
+    const card2Chip = ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")[1]
+      .querySelector<HTMLElement>(".langscape-f-chip-action")!;
+    card2Chip.dispatchEvent(new MouseEvent("dblclick", { clientX: 140, clientY: 220, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe(script);
   });
 });

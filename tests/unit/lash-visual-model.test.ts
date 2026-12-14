@@ -22,8 +22,11 @@ import {
 } from "../../src/lash/visual-model";
 import {
   applyDropToScript,
+  applyMoveToScript,
   buildClipboardFromSelection,
   canDropOnTarget,
+  canMoveToTarget,
+  deleteSelectedFromScript,
   innerStageSelectKey,
   outerSourceSelectKey,
   outerStepSelectKey,
@@ -498,5 +501,76 @@ Protowords/*.md > {
     if (dedupPayload?.kind === "pipelines") {
       expect(dedupPayload.items).toHaveLength(1);
     }
+  });
+
+  it("enforces legal pipeline drop/move targets, reorders steps, and deletes selected elements cleanly", () => {
+    const script = lashToVisual(`
+$1 > modern.lsc > helper.lash > print
+
+Protowords/*.md > {
+  :proto ><< modern.lsc
+} >> Words/*.md
+`);
+    const p0 = script.pipelines[0];
+    const p1 = script.pipelines[1];
+    const cStep = p1.steps[0];
+    if (cStep.kind !== "update-properties") throw new Error("Expected update-properties step");
+    const flow = cStep.flows[0];
+
+    const lscKey = new Set([outerStepSelectKey(p0.id, 0)]);
+    const lscPayload = buildClipboardFromSelection(script, lscKey)!;
+
+    // Legal move: reorder modern.lsc after helper.lash in p0 (index 2), while adjacent no-op slots 0/1 are rejected
+    expect(canMoveToTarget(script, lscKey, lscPayload, { kind: "outer-steps", pipelineId: p0.id, index: 0 })).toBe(false);
+    expect(canMoveToTarget(script, lscKey, lscPayload, { kind: "outer-steps", pipelineId: p0.id, index: 1 })).toBe(false);
+    expect(canMoveToTarget(script, lscKey, lscPayload, { kind: "outer-steps", pipelineId: p0.id, index: 2 })).toBe(true);
+
+    // Illegal move: cannot drop a text-only .lsc stage onto a note-flow pipeline (Protowords/*.md)
+    expect(canMoveToTarget(script, lscKey, lscPayload, { kind: "outer-steps", pipelineId: p1.id, index: 0 })).toBe(false);
+    expect(canMoveToTarget(script, lscKey, lscPayload, { kind: "outer-steps", pipelineId: p1.id, index: 1 })).toBe(false);
+    // Legal move: CAN drop .lsc stage inside the C-block's property flow!
+    expect(
+      canMoveToTarget(script, lscKey, lscPayload, {
+        kind: "inner-stages",
+        pipelineId: p1.id,
+        stepIndex: 0,
+        flowId: flow.id,
+        index: 1,
+      })
+    ).toBe(true);
+
+    // Cannot drop a container (C-block) into its own inner mouth
+    const cBlockKey = new Set([outerStepSelectKey(p1.id, 0)]);
+    const cBlockPayload = buildClipboardFromSelection(script, cBlockKey)!;
+    expect(
+      canMoveToTarget(script, cBlockKey, cBlockPayload, {
+        kind: "inner-flows",
+        pipelineId: p1.id,
+        stepIndex: 0,
+        index: 0,
+      })
+    ).toBe(false);
+
+    // Apply reorder of modern.lsc after helper.lash
+    const moved = applyMoveToScript(script, lscKey, lscPayload, {
+      kind: "outer-steps",
+      pipelineId: p0.id,
+      index: 2,
+    });
+    expect(moved?.targetPipelineId).toBe(p0.id);
+    expect(p0.steps.map((s) => s.kind)).toEqual(["lash", "lsc"]);
+
+    // Deleting the inner .lsc stage removes the dependent "same" (><<) destination cleanly
+    expect(deleteSelectedFromScript(script, new Set([innerStageSelectKey(p1.id, 0, flow.id, 0)]))).toBe(true);
+    expect(flow.stages).toHaveLength(0);
+    expect(flow.destinations).toEqual([]);
+
+    // Deleting both pipelines resets script cleanly to a single blank pipeline
+    expect(
+      deleteSelectedFromScript(script, new Set([pipelineSelectKey(p0.id), pipelineSelectKey(p1.id)]))
+    ).toBe(true);
+    expect(script.pipelines).toHaveLength(1);
+    expect(script.pipelines[0].sources).toEqual([]);
+    expect(script.pipelines[0].steps).toEqual([]);
   });
 });

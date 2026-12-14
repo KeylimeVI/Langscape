@@ -393,6 +393,27 @@ export class LashView extends TextFileView {
       return;
     }
 
+    if (
+      (event.key === "Delete" || event.key === "Backspace") &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      this.visual.hasElementSelection()
+    ) {
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (this.visual.deleteSelection()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
     const mod = event.ctrlKey || event.metaKey;
     if (!mod) return;
     const key = event.key.toLowerCase();

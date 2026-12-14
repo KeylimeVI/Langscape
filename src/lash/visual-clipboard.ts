@@ -2,6 +2,15 @@ import { setIcon } from "obsidian";
 import { t } from "../i18n";
 import { deepClonePipeline } from "./visual-controls";
 import {
+  canUpdateInPlace,
+  getAvailableBindingsForPipeline,
+  getDeclaredBindingsBefore,
+  getPipelineFlowType,
+  isFolderBatchPipeline,
+} from "./visual-model";
+import {
+  createEmptyPipeline,
+  createEmptyPropertyFlow,
   nextVisualId,
   type VisualDestination,
   type VisualMiniSource,
@@ -408,8 +417,136 @@ export function countClipboardItems(payload: VisualClipboardPayload): number {
 }
 
 // ============================================================================
-// Drop Compatibility & Application
+// Drop Compatibility, Deletion, Move, & Application
 // ============================================================================
+
+function getSourceFlow(source: VisualSource): "note" | "text" | "any" {
+  switch (source.kind) {
+    case "folder-notes":
+    case "file":
+    case "binding":
+    case "new-note":
+      return "note";
+    case "property":
+    case "text":
+    case "arg":
+      return "text";
+    case "lash-call":
+    case "raw":
+      return "any";
+  }
+}
+
+function stepOutputFlow(
+  step: VisualStep,
+  flowBefore: "none" | "note" | "text" | "any"
+): "none" | "note" | "text" | "any" {
+  switch (step.kind) {
+    case "select-property":
+    case "lsc":
+    case "lexer":
+      return "text";
+    case "update-properties":
+    case "merge-note":
+      return "note";
+    case "lash":
+    case "raw-stage":
+      return "any";
+    case "print":
+      return flowBefore;
+  }
+}
+
+function isPipelineStateLegal(
+  pipeline: VisualPipeline,
+  script: VisualScript,
+  pipelineIndex: number
+): boolean {
+  if (pipeline.sources.some((s) => s.kind === "new-note") && pipeline.sources.length > 1) {
+    return false;
+  }
+
+  const empty = pipeline.sources.length === 0 && pipeline.steps.length === 0;
+  if (empty) return pipeline.destinations.length === 0;
+
+  let flow: "none" | "note" | "text" | "any";
+  const sourceHasNote = pipeline.sources.some((s) => getSourceFlow(s) === "note");
+  const sourceHasText = pipeline.sources.some((s) => getSourceFlow(s) === "text");
+  if (pipeline.sources.length === 0) {
+    flow = "none";
+  } else {
+    flow = getPipelineFlowType({ ...pipeline, steps: [] }, 0);
+  }
+
+  for (let i = 0; i < pipeline.steps.length; i++) {
+    const step = pipeline.steps[i];
+    if (flow === "none") {
+      if (!isStandaloneStep(step)) return false;
+      flow = "any";
+      continue;
+    }
+    switch (step.kind) {
+      case "select-property":
+        if (
+          i !== 0 ||
+          pipeline.sources.length === 0 ||
+          sourceHasText ||
+          !pipeline.sources.every(
+            (s) => s.kind === "folder-notes" || s.kind === "file" || s.kind === "binding"
+          )
+        ) {
+          return false;
+        }
+        break;
+      case "update-properties":
+      case "merge-note":
+        if (i === 0 && pipeline.sources.length > 0 && sourceHasText) return false;
+        if (flow !== "note" && flow !== "any") return false;
+        break;
+      case "lsc":
+      case "lexer":
+        if (i === 0 && pipeline.sources.length > 0 && sourceHasNote) return false;
+        if (flow !== "text" && flow !== "any") return false;
+        break;
+      case "lash":
+      case "print":
+      case "raw-stage":
+        break;
+    }
+    flow = stepOutputFlow(step, flow);
+  }
+
+  const priorBindings = getDeclaredBindingsBefore(script, pipelineIndex);
+  const bindings = getAvailableBindingsForPipeline(pipeline, priorBindings);
+  const isBatch = isFolderBatchPipeline(pipeline);
+  let seenInPlace = false;
+  let seenPrint = false;
+
+  for (const dest of pipeline.destinations) {
+    switch (dest.kind) {
+      case "in-place":
+        if (seenInPlace || !canUpdateInPlace(pipeline)) return false;
+        seenInPlace = true;
+        break;
+      case "folder-notes":
+        if (bindings.length === 0) return false;
+        break;
+      case "file":
+        if (isBatch) return false;
+        break;
+      case "property":
+        if (flow !== "text" && flow !== "any") return false;
+        break;
+      case "print":
+        if (seenPrint) return false;
+        seenPrint = true;
+        break;
+      case "raw":
+        break;
+    }
+  }
+  return true;
+}
 
 export function canDropOnTarget(
   payload: VisualClipboardPayload,
@@ -437,38 +574,75 @@ export function canDropOnTarget(
         payload.outerSteps.length > 0 ||
         payload.outerDests.length > 0;
       if (!hasOuterParts) return false;
-      const pipeline = script.pipelines.find((p) => p.id === target.pipelineId);
-      if (!pipeline) return false;
-      const empty = pipeline.sources.length === 0 && pipeline.steps.length === 0;
-      if (empty && payload.outerSources.length === 0) {
-        return payload.outerSteps.length > 0 && isStandaloneStep(payload.outerSteps[0]);
-      }
-      return true;
+      const pipelineIndex = script.pipelines.findIndex((p) => p.id === target.pipelineId);
+      if (pipelineIndex < 0) return false;
+      const pipeline = script.pipelines[pipelineIndex];
+      const mergedDests = [...pipeline.destinations];
+      insertOuterDestsDeduplicated(mergedDests, mergedDests.length, payload.outerDests);
+      const candidate: VisualPipeline = {
+        ...pipeline,
+        sources: [...pipeline.sources, ...payload.outerSources],
+        steps: [...pipeline.steps, ...payload.outerSteps],
+        destinations: mergedDests,
+      };
+      return isPipelineStateLegal(candidate, script, pipelineIndex);
     }
     case "outer-sources": {
-      if (payload.kind === "outer-sources") return true;
-      if (payload.kind === "inner-sources") {
-        return payload.items.every((src) => miniSourceToOuterSource(src) !== null);
+      const pipelineIndex = script.pipelines.findIndex((p) => p.id === target.pipelineId);
+      if (pipelineIndex < 0) return false;
+      const pipeline = script.pipelines[pipelineIndex];
+      let incoming: VisualSource[];
+      if (payload.kind === "outer-sources") {
+        incoming = payload.items;
+      } else if (payload.kind === "inner-sources") {
+        const converted = payload.items.map(miniSourceToOuterSource);
+        if (converted.some((s) => s === null)) return false;
+        incoming = converted as VisualSource[];
+      } else {
+        return false;
       }
-      return false;
+      if (!incoming.length) return false;
+      const idx = Math.max(0, Math.min(target.index, pipeline.sources.length));
+      const candidate: VisualPipeline = {
+        ...pipeline,
+        sources: [...pipeline.sources.slice(0, idx), ...incoming, ...pipeline.sources.slice(idx)],
+      };
+      return isPipelineStateLegal(candidate, script, pipelineIndex);
     }
     case "outer-steps": {
-      const pipeline = script.pipelines.find((p) => p.id === target.pipelineId);
-      if (!pipeline) return false;
-      const empty = pipeline.sources.length === 0 && pipeline.steps.length === 0;
-      if (payload.kind === "outer-steps") {
-        return !empty || (payload.items.length > 0 && isStandaloneStep(payload.items[0]));
-      }
-      if (payload.kind === "inner-stages") {
-        return !empty || payload.items.every((st) => st.kind === "lash");
-      }
-      return false;
+      const pipelineIndex = script.pipelines.findIndex((p) => p.id === target.pipelineId);
+      if (pipelineIndex < 0) return false;
+      const pipeline = script.pipelines[pipelineIndex];
+      const incoming =
+        payload.kind === "outer-steps"
+          ? payload.items
+          : payload.kind === "inner-stages"
+            ? payload.items.map(miniStageToStep)
+            : null;
+      if (!incoming?.length) return false;
+      const idx = Math.max(0, Math.min(target.index, pipeline.steps.length));
+      const candidate: VisualPipeline = {
+        ...pipeline,
+        steps: [...pipeline.steps.slice(0, idx), ...incoming, ...pipeline.steps.slice(idx)],
+      };
+      return isPipelineStateLegal(candidate, script, pipelineIndex);
     }
     case "outer-dests": {
-      if (payload.kind !== "outer-dests") return false;
-      const pipeline = script.pipelines.find((p) => p.id === target.pipelineId);
-      if (!pipeline) return false;
-      return pipeline.sources.length > 0 || pipeline.steps.length > 0;
+      if (payload.kind !== "outer-dests" || !payload.items.length) return false;
+      const pipelineIndex = script.pipelines.findIndex((p) => p.id === target.pipelineId);
+      if (pipelineIndex < 0) return false;
+      const pipeline = script.pipelines[pipelineIndex];
+      if (pipeline.sources.length === 0 && pipeline.steps.length === 0) return false;
+      const idx = Math.max(0, Math.min(target.index, pipeline.destinations.length));
+      const candidate: VisualPipeline = {
+        ...pipeline,
+        destinations: [
+          ...pipeline.destinations.slice(0, idx),
+          ...payload.items,
+          ...pipeline.destinations.slice(idx),
+        ],
+      };
+      return isPipelineStateLegal(candidate, script, pipelineIndex);
     }
     case "inner-flows": {
       const flows = findFlowsOwner(script, target.pipelineId, target.stepIndex);
@@ -499,12 +673,524 @@ export function canDropOnTarget(
       return false;
     }
     case "inner-dests": {
-      if (payload.kind !== "inner-dests") return false;
+      if (payload.kind !== "inner-dests" || !payload.items.length) return false;
       const flows = findFlowsOwner(script, target.pipelineId, target.stepIndex);
       const flow = flows?.find((f) => f.id === target.flowId);
-      return !!flow?.source;
+      if (!flow?.source) return false;
+      const canUseSame = flow.source.kind === "base-property" && flow.stages.length > 0;
+      let seenSame = flow.destinations.some((d) => d.kind === "same");
+      for (const dest of payload.items) {
+        if (dest.kind === "same") {
+          if (!canUseSame || seenSame) return false;
+          seenSame = true;
+        }
+      }
+      return true;
     }
   }
+}
+
+export function dedupeSelectedKeys(selectedKeys: ReadonlySet<string>): Set<string> {
+  const deduped = new Set(selectedKeys);
+  const selectedPipelineIds = new Set<string>();
+  const selectedCBlocks = new Set<string>();
+  const selectedFlows = new Set<string>();
+
+  for (const key of deduped) {
+    if (key.startsWith("p:")) selectedPipelineIds.add(key.slice(2));
+    else if (key.startsWith("ost:")) {
+      const [, pid, stepIdx] = key.split(":");
+      selectedCBlocks.add(`${pid}:${stepIdx}`);
+    } else if (key.startsWith("os:")) {
+      const [, pid, srcIdx] = key.split(":");
+      if (srcIdx === "0") selectedCBlocks.add(`${pid}:-1`);
+    } else if (key.startsWith("if:")) {
+      selectedFlows.add(key.slice(3));
+    }
+  }
+
+  for (const key of [...deduped]) {
+    const parts = key.split(":");
+    if (parts[0] !== "p" && selectedPipelineIds.has(parts[1])) {
+      deduped.delete(key);
+      continue;
+    }
+    if (parts[0] === "if" || parts[0] === "is" || parts[0] === "ist" || parts[0] === "id") {
+      if (selectedCBlocks.has(`${parts[1]}:${parts[2]}`)) {
+        deduped.delete(key);
+        continue;
+      }
+      if (parts[0] !== "if" && selectedFlows.has(`${parts[1]}:${parts[2]}:${parts[3]}`)) {
+        deduped.delete(key);
+      }
+    }
+  }
+  return deduped;
+}
+
+function isContiguousNoOp(indices: number[], targetIndex: number): boolean {
+  if (!indices.length) return false;
+  indices.sort((a, b) => a - b);
+  const first = indices[0];
+  const last = indices[indices.length - 1];
+  return last - first === indices.length - 1 && targetIndex >= first && targetIndex <= last + 1;
+}
+
+function isNoOpMove(
+  script: VisualScript,
+  deduped: ReadonlySet<string>,
+  target: VisualDropTarget
+): boolean {
+  const keys = [...deduped];
+  switch (target.kind) {
+    case "pipeline-list": {
+      if (!keys.every((k) => k.startsWith("p:"))) return false;
+      const indices = keys
+        .map((k) => script.pipelines.findIndex((p) => p.id === k.slice(2)))
+        .filter((i) => i >= 0);
+      return indices.length === keys.length && isContiguousNoOp(indices, target.index);
+    }
+    case "pipeline-merge":
+      return keys.every((k) => k.split(":")[1] === target.pipelineId);
+    case "outer-sources": {
+      const prefix = `os:${target.pipelineId}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      return isContiguousNoOp(
+        keys.map((k) => Number(k.slice(prefix.length))),
+        target.index
+      );
+    }
+    case "outer-steps": {
+      const prefix = `ost:${target.pipelineId}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      return isContiguousNoOp(
+        keys.map((k) => Number(k.slice(prefix.length))),
+        target.index
+      );
+    }
+    case "outer-dests": {
+      const prefix = `od:${target.pipelineId}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      return isContiguousNoOp(
+        keys.map((k) => Number(k.slice(prefix.length))),
+        target.index
+      );
+    }
+    case "inner-flows": {
+      const prefix = `if:${target.pipelineId}:${target.stepIndex}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      const flows = findFlowsOwner(script, target.pipelineId, target.stepIndex);
+      if (!flows) return false;
+      const indices = keys
+        .map((k) => flows.findIndex((f) => f.id === k.slice(prefix.length)))
+        .filter((i) => i >= 0);
+      return indices.length === keys.length && isContiguousNoOp(indices, target.index);
+    }
+    case "inner-source":
+      return (
+        keys.length === 1 &&
+        keys[0] === innerSourceSelectKey(target.pipelineId, target.stepIndex, target.flowId)
+      );
+    case "inner-stages": {
+      const prefix = `ist:${target.pipelineId}:${target.stepIndex}:${target.flowId}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      return isContiguousNoOp(
+        keys.map((k) => Number(k.slice(prefix.length))),
+        target.index
+      );
+    }
+    case "inner-dests": {
+      const prefix = `id:${target.pipelineId}:${target.stepIndex}:${target.flowId}:`;
+      if (!keys.every((k) => k.startsWith(prefix))) return false;
+      return isContiguousNoOp(
+        keys.map((k) => Number(k.slice(prefix.length))),
+        target.index
+      );
+    }
+  }
+}
+
+export function canMoveToTarget(
+  script: VisualScript,
+  sourceKeys: ReadonlySet<string>,
+  payload: VisualClipboardPayload,
+  target: VisualDropTarget
+): boolean {
+  const deduped = dedupeSelectedKeys(sourceKeys);
+  if (!deduped.size) return false;
+
+  // Forbid dropping a container into itself or its own descendants
+  for (const key of deduped) {
+    const parts = key.split(":");
+    if (parts[0] === "p") {
+      const pid = parts[1];
+      if (target.kind !== "pipeline-list" && target.pipelineId === pid) return false;
+    } else if (parts[0] === "ost") {
+      const [, pid, stepIdxStr] = parts;
+      if (
+        (target.kind === "inner-flows" ||
+          target.kind === "inner-source" ||
+          target.kind === "inner-stages" ||
+          target.kind === "inner-dests") &&
+        target.pipelineId === pid &&
+        String(target.stepIndex) === stepIdxStr
+      ) {
+        return false;
+      }
+    } else if (parts[0] === "os" && parts[2] === "0") {
+      const pid = parts[1];
+      if (
+        (target.kind === "inner-flows" ||
+          target.kind === "inner-source" ||
+          target.kind === "inner-stages" ||
+          target.kind === "inner-dests") &&
+        target.pipelineId === pid &&
+        target.stepIndex === -1
+      ) {
+        return false;
+      }
+    } else if (parts[0] === "if") {
+      const [, pid, stepIdxStr, flowId] = parts;
+      if (
+        (target.kind === "inner-source" ||
+          target.kind === "inner-stages" ||
+          target.kind === "inner-dests") &&
+        target.pipelineId === pid &&
+        String(target.stepIndex) === stepIdxStr &&
+        target.flowId === flowId
+      ) {
+        return false;
+      }
+    }
+  }
+
+  if (isNoOpMove(script, deduped, target)) return false;
+
+  const preview = cloneJson(script);
+  const adjustedTarget = adjustTargetForRemoval(script, deduped, target);
+  const preserveTargetPipelineId =
+    adjustedTarget.kind === "pipeline-list" ? "__list__" : adjustedTarget.pipelineId;
+  const preserveTargetFlowOwner =
+    adjustedTarget.kind === "inner-flows"
+      ? `${adjustedTarget.pipelineId}:${adjustedTarget.stepIndex}`
+      : undefined;
+  removeKeysFromScript(preview, deduped, {
+    clearDependentOnLastSource: false,
+    preserveTargetPipelineId,
+    preserveTargetFlowOwner,
+  });
+
+  return canDropOnTarget(payload, adjustedTarget, preview);
+}
+
+function removeKeysFromScript(
+  script: VisualScript,
+  keys: ReadonlySet<string>,
+  options: {
+    clearDependentOnLastSource: boolean;
+    preserveTargetPipelineId?: string;
+    preserveTargetFlowOwner?: string;
+  }
+): boolean {
+  const deduped = dedupeSelectedKeys(keys);
+  if (!deduped.size) return false;
+
+  let changed = false;
+  const removePipelineIds = new Set<string>();
+  const outerSourceIdxByPipe = new Map<string, number[]>();
+  const outerStepIdxByPipe = new Map<string, number[]>();
+  const outerDestIdxByPipe = new Map<string, number[]>();
+  const innerFlowIdsByOwner = new Map<string, Set<string>>();
+  const innerSourceKeys = new Set<string>();
+  const innerStageIdxByFlow = new Map<string, number[]>();
+  const innerDestIdxByFlow = new Map<string, number[]>();
+
+  const pushMap = (map: Map<string, number[]>, k: string, v: number) => {
+    const arr = map.get(k) ?? [];
+    arr.push(v);
+    map.set(k, arr);
+  };
+
+  for (const key of deduped) {
+    const parts = key.split(":");
+    switch (parts[0]) {
+      case "p":
+        removePipelineIds.add(parts[1]);
+        break;
+      case "os":
+        pushMap(outerSourceIdxByPipe, parts[1], Number(parts[2]));
+        break;
+      case "ost":
+        pushMap(outerStepIdxByPipe, parts[1], Number(parts[2]));
+        break;
+      case "od":
+        pushMap(outerDestIdxByPipe, parts[1], Number(parts[2]));
+        break;
+      case "if": {
+        const ownerKey = `${parts[1]}:${parts[2]}`;
+        const set = innerFlowIdsByOwner.get(ownerKey) ?? new Set<string>();
+        set.add(parts[3]);
+        innerFlowIdsByOwner.set(ownerKey, set);
+        break;
+      }
+      case "is":
+        innerSourceKeys.add(`${parts[1]}:${parts[2]}:${parts[3]}`);
+        break;
+      case "ist":
+        pushMap(innerStageIdxByFlow, `${parts[1]}:${parts[2]}:${parts[3]}`, Number(parts[4]));
+        break;
+      case "id":
+        pushMap(innerDestIdxByFlow, `${parts[1]}:${parts[2]}:${parts[3]}`, Number(parts[4]));
+        break;
+    }
+  }
+
+  // 1. Inner edits first (before outer indices shift)
+  for (const [flowKey, indices] of innerDestIdxByFlow.entries()) {
+    const [pid, stepIdxStr, flowId] = flowKey.split(":");
+    const flows = findFlowsOwner(script, pid, Number(stepIdxStr));
+    const flow = flows?.find((f) => f.id === flowId);
+    if (!flow) continue;
+    for (const idx of [...indices].sort((a, b) => b - a)) {
+      if (idx >= 0 && idx < flow.destinations.length) {
+        flow.destinations.splice(idx, 1);
+        changed = true;
+      }
+    }
+  }
+
+  for (const [flowKey, indices] of innerStageIdxByFlow.entries()) {
+    const [pid, stepIdxStr, flowId] = flowKey.split(":");
+    const flows = findFlowsOwner(script, pid, Number(stepIdxStr));
+    const flow = flows?.find((f) => f.id === flowId);
+    if (!flow) continue;
+    for (const idx of [...indices].sort((a, b) => b - a)) {
+      if (idx >= 0 && idx < flow.stages.length) {
+        flow.stages.splice(idx, 1);
+        changed = true;
+      }
+    }
+    if (flow.stages.length === 0) {
+      flow.destinations = flow.destinations.filter((d) => d.kind !== "same");
+    }
+  }
+
+  for (const srcKey of innerSourceKeys) {
+    const [pid, stepIdxStr, flowId] = srcKey.split(":");
+    const flows = findFlowsOwner(script, pid, Number(stepIdxStr));
+    const flow = flows?.find((f) => f.id === flowId);
+    if (!flow || !flow.source) continue;
+    flow.source = null;
+    flow.stages = [];
+    flow.destinations = [];
+    changed = true;
+  }
+
+  for (const [ownerKey, flowIds] of innerFlowIdsByOwner.entries()) {
+    const [pid, stepIdxStr] = ownerKey.split(":");
+    const flows = findFlowsOwner(script, pid, Number(stepIdxStr));
+    if (!flows) continue;
+    for (let i = flows.length - 1; i >= 0; i--) {
+      if (flowIds.has(flows[i].id)) {
+        flows.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (flows.length === 0 && ownerKey !== options.preserveTargetFlowOwner) {
+      flows.push(createEmptyPropertyFlow());
+    }
+  }
+
+  // 2. Outer dests, steps, sources
+  for (const [pid, indices] of outerDestIdxByPipe.entries()) {
+    const pipeline = script.pipelines.find((p) => p.id === pid);
+    if (!pipeline) continue;
+    for (const idx of [...indices].sort((a, b) => b - a)) {
+      if (idx >= 0 && idx < pipeline.destinations.length) {
+        pipeline.destinations.splice(idx, 1);
+        changed = true;
+      }
+    }
+  }
+
+  for (const [pid, indices] of outerStepIdxByPipe.entries()) {
+    const pipeline = script.pipelines.find((p) => p.id === pid);
+    if (!pipeline) continue;
+    for (const idx of [...indices].sort((a, b) => b - a)) {
+      if (idx >= 0 && idx < pipeline.steps.length) {
+        pipeline.steps.splice(idx, 1);
+        changed = true;
+      }
+    }
+    if (
+      pipeline.sources.length === 0 &&
+      pipeline.steps.length === 0 &&
+      pipeline.id !== options.preserveTargetPipelineId
+    ) {
+      pipeline.destinations = [];
+    }
+  }
+
+  for (const [pid, indices] of outerSourceIdxByPipe.entries()) {
+    const pipeline = script.pipelines.find((p) => p.id === pid);
+    if (!pipeline) continue;
+    for (const idx of [...indices].sort((a, b) => b - a)) {
+      if (idx >= 0 && idx < pipeline.sources.length) {
+        pipeline.sources.splice(idx, 1);
+        changed = true;
+      }
+    }
+    if (pipeline.sources.length === 0 && pipeline.id !== options.preserveTargetPipelineId) {
+      if (options.clearDependentOnLastSource) {
+        pipeline.steps = [];
+        pipeline.destinations = [];
+      } else if (pipeline.steps.length === 0 || !isStandaloneStep(pipeline.steps[0])) {
+        pipeline.steps = [];
+        pipeline.destinations = [];
+      }
+    }
+  }
+
+  // 3. Whole pipelines
+  if (removePipelineIds.size > 0) {
+    for (let i = script.pipelines.length - 1; i >= 0; i--) {
+      if (removePipelineIds.has(script.pipelines[i].id)) {
+        script.pipelines.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (script.pipelines.length === 0 && !options.preserveTargetPipelineId) {
+      script.pipelines.push(createEmptyPipeline());
+    }
+  }
+
+  return changed;
+}
+
+export function deleteSelectedFromScript(
+  script: VisualScript,
+  selectedKeys: ReadonlySet<string>
+): boolean {
+  return removeKeysFromScript(script, selectedKeys, { clearDependentOnLastSource: true });
+}
+
+function adjustTargetForRemoval(
+  script: VisualScript,
+  deduped: ReadonlySet<string>,
+  target: VisualDropTarget
+): VisualDropTarget {
+  const countRemovedBefore = (prefix: string, beforeIdx: number): number => {
+    let count = 0;
+    for (const key of deduped) {
+      if (!key.startsWith(prefix)) continue;
+      const idx = Number(key.slice(prefix.length));
+      if (!Number.isNaN(idx) && idx < beforeIdx) count++;
+    }
+    return count;
+  };
+
+  if (target.kind === "pipeline-list") {
+    let removedBefore = 0;
+    script.pipelines.forEach((p, idx) => {
+      if (idx < target.index && deduped.has(pipelineSelectKey(p.id))) removedBefore++;
+    });
+    return { ...target, index: Math.max(0, target.index - removedBefore) };
+  }
+
+  if (target.kind === "outer-sources") {
+    const removed = countRemovedBefore(`os:${target.pipelineId}:`, target.index);
+    return { ...target, index: Math.max(0, target.index - removed) };
+  }
+
+  if (target.kind === "outer-steps") {
+    const removed = countRemovedBefore(`ost:${target.pipelineId}:`, target.index);
+    return { ...target, index: Math.max(0, target.index - removed) };
+  }
+
+  if (target.kind === "outer-dests") {
+    const removed = countRemovedBefore(`od:${target.pipelineId}:`, target.index);
+    return { ...target, index: Math.max(0, target.index - removed) };
+  }
+
+  if (target.kind === "pipeline-merge") {
+    return target;
+  }
+
+  // Inner targets: adjust stepIndex if an outer step before it in the same pipeline was removed
+  const adjustedStepIndex =
+    target.stepIndex >= 0
+      ? Math.max(0, target.stepIndex - countRemovedBefore(`ost:${target.pipelineId}:`, target.stepIndex))
+      : -1;
+
+  if (target.kind === "inner-flows") {
+    const flows = findFlowsOwner(script, target.pipelineId, target.stepIndex);
+    let removedBefore = 0;
+    flows?.forEach((f, idx) => {
+      if (idx < target.index && deduped.has(innerFlowSelectKey(target.pipelineId, target.stepIndex, f.id))) {
+        removedBefore++;
+      }
+    });
+    return {
+      ...target,
+      stepIndex: adjustedStepIndex,
+      index: Math.max(0, target.index - removedBefore),
+    };
+  }
+
+  if (target.kind === "inner-source") {
+    return { ...target, stepIndex: adjustedStepIndex };
+  }
+
+  if (target.kind === "inner-stages") {
+    const removed = countRemovedBefore(
+      `ist:${target.pipelineId}:${target.stepIndex}:${target.flowId}:`,
+      target.index
+    );
+    return {
+      ...target,
+      stepIndex: adjustedStepIndex,
+      index: Math.max(0, target.index - removed),
+    };
+  }
+
+  const removed = countRemovedBefore(
+    `id:${target.pipelineId}:${target.stepIndex}:${target.flowId}:`,
+    target.index
+  );
+  return {
+    ...target,
+    stepIndex: adjustedStepIndex,
+    index: Math.max(0, target.index - removed),
+  };
+}
+
+export function applyMoveToScript(
+  script: VisualScript,
+  sourceKeys: ReadonlySet<string>,
+  payload: VisualClipboardPayload,
+  target: VisualDropTarget
+): { targetPipelineId: string | null } | null {
+  if (!canMoveToTarget(script, sourceKeys, payload, target)) return null;
+  const deduped = dedupeSelectedKeys(sourceKeys);
+  const adjustedTarget = adjustTargetForRemoval(script, deduped, target);
+  const preserveTargetPipelineId =
+    adjustedTarget.kind === "pipeline-list" ? "__list__" : adjustedTarget.pipelineId;
+  const preserveTargetFlowOwner =
+    adjustedTarget.kind === "inner-flows"
+      ? `${adjustedTarget.pipelineId}:${adjustedTarget.stepIndex}`
+      : undefined;
+
+  removeKeysFromScript(script, deduped, {
+    clearDependentOnLastSource: false,
+    preserveTargetPipelineId,
+    preserveTargetFlowOwner,
+  });
+
+  const result = insertPayloadAtTarget(script, payload, adjustedTarget);
+  if (script.pipelines.length === 0) {
+    script.pipelines.push(createEmptyPipeline());
+  }
+  return result;
 }
 
 function insertOuterDestsDeduplicated(
@@ -548,7 +1234,14 @@ export function applyDropToScript(
   target: VisualDropTarget
 ): { targetPipelineId: string | null } | null {
   if (!canDropOnTarget(payload, target, script)) return null;
+  return insertPayloadAtTarget(script, payload, target);
+}
 
+function insertPayloadAtTarget(
+  script: VisualScript,
+  payload: VisualClipboardPayload,
+  target: VisualDropTarget
+): { targetPipelineId: string | null } | null {
   switch (target.kind) {
     case "pipeline-list": {
       const insertAt = Math.max(0, Math.min(target.index, script.pipelines.length));
@@ -936,8 +1629,13 @@ function collectGhostBadges(payload: VisualClipboardPayload): GhostBadge[] {
   }
 }
 
-export function renderGhostPreview(container: HTMLElement, payload: VisualClipboardPayload): void {
+export function renderGhostPreview(
+  container: HTMLElement,
+  payload: VisualClipboardPayload,
+  mode: "copy" | "move" = "copy"
+): void {
   container.empty();
+  container.classList.toggle("is-move", mode === "move");
   const chipsRow = container.createDiv({ cls: "langscape-v-ghost-chips" });
   const badges = collectGhostBadges(payload);
   const maxShown = 4;
@@ -974,6 +1672,6 @@ export function renderGhostPreview(container: HTMLElement, payload: VisualClipbo
 
   container.createDiv({
     cls: "langscape-v-ghost-hint",
-    text: t("lash.visual.ghostHint"),
+    text: t(mode === "move" ? "lash.visual.moveGhostHint" : "lash.visual.ghostHint"),
   });
 }
