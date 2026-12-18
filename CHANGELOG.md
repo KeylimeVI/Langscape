@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+- Add a `...` options menu to each font in **Settings → Langscape → Fonts** with a **Disable bolding in headers** toggle so single-weight custom fonts render at normal weight in Markdown headings across Reading View and Live Preview.
+
 ## 1.0.7
 
 - Address Obsidian store automated review findings: move syntax tree feature subtext input height into CSS, remove the deprecated settings `display()` override in favor of `getSettingDefinitions()`, use Obsidian DOM helpers for the floating Bases font preview, replace regex lookbehind in Markdown table cell escaping for older iOS compatibility, bind patched table widget methods, guard desktop `node:*` imports with `Platform.isDesktop`, and tighten TypeScript type checks.
