@@ -1,6 +1,7 @@
-import { setIcon, TextFileView, TFile, type WorkspaceLeaf } from "obsidian";
+import { Notice, setIcon, TextFileView, TFile, type WorkspaceLeaf } from "obsidian";
 import type { LexurgyService } from "../lexurgy/service";
 import { pickPath, type PathOption } from "../ui/path-picker";
+import { convertRecipeToLash, nextLashPathForRecipe } from "./convert";
 import { readRecipe, serializeRecipe, type Recipe } from "./model";
 import { listRecipeFolders, listRecipeSoundChanges } from "./paths";
 import { listRecipeRules } from "./rules";
@@ -46,6 +47,9 @@ export class RecipeView extends TextFileView {
   private parseError: string | null = null;
   private propertyQuery: PropertyQuery | null = null;
   private runningFor: number | null = null;
+  private converting = false;
+  private convertedPath: string | null = null;
+  private conversionWarnings: string[] = [];
   private result: Result | null = null;
   private card: Card | null = null;
   private rows: ChangeRow[] = [];
@@ -81,6 +85,9 @@ export class RecipeView extends TextFileView {
     this.isOpen = false;
     this.revision++;
     this.propertyQuery = null;
+    this.converting = false;
+    this.convertedPath = null;
+    this.conversionWarnings = [];
     this.card = null;
     this.rows = [];
     this.contentEl.empty();
@@ -95,6 +102,8 @@ export class RecipeView extends TextFileView {
     this.source = data;
     this.revision++;
     this.result = null;
+    this.convertedPath = null;
+    this.conversionWarnings = [];
     this.propertyQuery = null;
     this.parseError = null;
     this.recipe = null;
@@ -116,6 +125,8 @@ export class RecipeView extends TextFileView {
     this.parseError = null;
     this.propertyQuery = null;
     this.result = null;
+    this.convertedPath = null;
+    this.conversionWarnings = [];
     if (this.isOpen) this.render();
   }
 
@@ -131,6 +142,8 @@ export class RecipeView extends TextFileView {
     const heading = header.createDiv();
     heading.createEl("h2", { text: t("recipe.title") });
     heading.createEl("p", { text: t("recipe.subtitle") });
+
+    this.renderDeprecationBanner(card, Boolean(this.recipe));
 
     const recipe = this.recipe;
     if (!recipe) {
@@ -192,7 +205,6 @@ export class RecipeView extends TextFileView {
 
     const footer = card.createEl("footer", { cls: "langscape-recipe-footer" });
     const run = button(footer, t("recipe.runButton"), "run", "play");
-    run.addClass("mod-cta");
     run.addEventListener("click", () => void this.run());
     const result = footer.createDiv({
       cls: "langscape-recipe-result",
@@ -201,6 +213,100 @@ export class RecipeView extends TextFileView {
     this.card = { fields, property, propertyHint, changes, changeHint, run, result };
     this.renderChanges();
     this.renderProperty();
+  }
+
+  private renderDeprecationBanner(card: HTMLElement, canConvert: boolean): void {
+    const banner = card.createEl("section", {
+      cls: "langscape-recipe-deprecated",
+      attr: { role: "note" },
+    });
+    const icon = banner.createSpan({
+      cls: "langscape-recipe-deprecated-icon",
+      attr: { "aria-hidden": "true" },
+    });
+    setIcon(icon, "alert-triangle");
+    const body = banner.createDiv({ cls: "langscape-recipe-deprecated-body" });
+    body.createEl("h3", { text: t("recipe.deprecated.title") });
+    body.createEl("p", { text: t("recipe.deprecated.desc") });
+
+    if (canConvert) {
+      const actions = body.createDiv({ cls: "langscape-recipe-deprecated-actions" });
+      const convert = button(
+        actions,
+        this.converting
+          ? t("recipe.deprecated.converting")
+          : t("recipe.deprecated.convertButton"),
+        "convert",
+        "terminal"
+      );
+      convert.addClass("mod-cta");
+      convert.disabled = this.converting || this.runningFor !== null;
+      convert.addEventListener("click", () => void this.convertToLash());
+
+      if (this.convertedPath) {
+        const open = button(
+          actions,
+          t("recipe.deprecated.openConverted"),
+          "open-converted",
+          "arrow-up-right"
+        );
+        open.addEventListener("click", () => void this.openConvertedScript());
+      }
+    }
+
+    if (this.convertedPath) {
+      body.createDiv({
+        cls: "langscape-recipe-converted-status",
+        text: t("recipe.deprecated.convertedStatus", { path: this.convertedPath }),
+      });
+      if (this.conversionWarnings.length > 0) {
+        const list = body.createEl("ul", { cls: "langscape-recipe-converted-warnings" });
+        for (const warning of this.conversionWarnings) {
+          list.createEl("li", { text: warning });
+        }
+      }
+    }
+  }
+
+  private async convertToLash(): Promise<void> {
+    const recipe = this.recipe;
+    if (!recipe || this.converting) return;
+    const revision = this.revision;
+    this.converting = true;
+    this.render();
+    try {
+      await this.save();
+      const { source, warnings } = convertRecipeToLash(recipe);
+      const targetPath = nextLashPathForRecipe(this.file?.path, (vaultPath) =>
+        Boolean(this.app.vault.getAbstractFileByPath(vaultPath))
+      );
+      const created = await this.app.vault.create(targetPath, source);
+      if (this.revision === revision) {
+        this.convertedPath = created.path;
+        this.conversionWarnings = warnings;
+      }
+      await this.app.workspace.getLeaf("tab").openFile(created);
+      new Notice(
+        warnings.length
+          ? t("recipe.deprecated.convertedWithNotesNotice", { path: created.path })
+          : t("recipe.deprecated.convertedNotice", { path: created.path })
+      );
+    } catch (error) {
+      new Notice(t("recipe.deprecated.convertFailed", { error: describeError(error) }));
+    } finally {
+      this.converting = false;
+      if (this.isOpen && this.revision === revision) {
+        this.render();
+      }
+    }
+  }
+
+  private async openConvertedScript(): Promise<void> {
+    if (!this.convertedPath) return;
+    const file = this.app.vault.getAbstractFileByPath(this.convertedPath);
+    if (file instanceof TFile) {
+      await this.app.workspace.getLeaf("tab").openFile(file);
+    }
   }
 
   private renderRecovery(card: HTMLElement): void {

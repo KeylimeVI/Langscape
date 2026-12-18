@@ -2,7 +2,7 @@ import { App, Notice, Platform, TFile, normalizePath } from "obsidian";
 import { ensureVaultFolder } from "./utils/vault";
 import { NOTO_GOTHIC_BASE64, NOTO_GOTHIC_LICENSE_BASE64 } from "./assets/noto-gothic";
 import { EXAMPLE_LSC } from "./soundchange/template";
-import { serializeRecipe } from "./recipes/model";
+import { convertRecipeToLash } from "./recipes/convert";
 import { t } from "./i18n";
 
 export async function createStarterVault(
@@ -64,7 +64,7 @@ export async function createStarterVault(
     ].join("\n")
   );
 
-  const recipePath = `${folder}/Recipes/Demo.recipe`;
+  const lashPath = `${folder}/Scripts/Demo.lash`;
   if (desktop) {
     await writeIfMissing(app, `${folder}/Changes/Demo.lsc`, EXAMPLE_LSC);
 
@@ -93,12 +93,13 @@ export async function createStarterVault(
       ["---", "word: pataka", "gloss: plateau", "---", "# pataka", ""].join("\n")
     );
 
-    await writeIfMissing(app, recipePath, serializeRecipe({
+    const demoLash = convertRecipeToLash({
       inputFolder: `${folder}/Words/Proto`,
       property: "word",
       changes: [{ path: `${folder}/Changes/Demo.lsc`, disabledRules: [] }],
       outputFolder: `${folder}/Words/Modern`,
-    }));
+    }).source;
+    await writeIfMissing(app, lashPath, demoLash);
 
     await ensureVaultFolder(app, `${folder}/Words/Modern`);
   }
@@ -113,7 +114,7 @@ export async function createStarterVault(
       "",
       ...(desktop
         ? [
-            t("demo.readme.recipeItem"),
+            t("demo.readme.lashItem"),
             t("demo.readme.protoItem"),
             t("demo.readme.changesItem"),
           ]
@@ -124,7 +125,10 @@ export async function createStarterVault(
       "",
       ...(desktop
         ? [
-            t("demo.readme.runTip", { runButton: t("recipe.runButton") }),
+            t("demo.readme.lashRunTip", {
+              previewButton: t("lash.preview"),
+              applyButton: t("lash.apply"),
+            }),
             "",
             t("demo.readme.installTip"),
           ]
@@ -133,7 +137,7 @@ export async function createStarterVault(
     ].join("\n")
   );
 
-  const entry = app.vault.getAbstractFileByPath(desktop ? recipePath : `${folder}/README.md`);
+  const entry = app.vault.getAbstractFileByPath(desktop ? lashPath : `${folder}/README.md`);
   if (entry instanceof TFile) await app.workspace.getLeaf("tab").openFile(entry);
   new Notice(desktop ? t("demo.noticeDesktop") : t("demo.noticeMobile"));
 }

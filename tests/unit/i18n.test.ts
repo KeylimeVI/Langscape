@@ -251,12 +251,10 @@ describe("localized plugin UI surfaces", () => {
     const fileMenu = new Menu();
     addLangscapeFileMenu(fileMenu, {
       onNewLexurgyFile: vi.fn(),
-      onNewRecipe: vi.fn(),
       onNewLashFile: vi.fn(),
     });
     expect((fileMenu as any).items[0].submenu.items.map((item: any) => item.title)).toEqual([
       getCatalog("fr")["menus.newLexurgyFile"],
-      getCatalog("fr")["menus.newRecipe"],
       en["lash.newScript"],
     ]);
 

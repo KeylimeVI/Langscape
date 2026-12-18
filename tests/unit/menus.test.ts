@@ -224,10 +224,9 @@ describe("Langscape context submenus", () => {
   it("groups folder-tree file creation items inside a Langscape submenu", () => {
     const menu = new Menu();
     const onNewLexurgyFile = vi.fn();
-    const onNewRecipe = vi.fn();
     const onNewLashFile = vi.fn();
 
-    addLangscapeFileMenu(menu, { onNewLexurgyFile, onNewRecipe, onNewLashFile });
+    addLangscapeFileMenu(menu, { onNewLexurgyFile, onNewLashFile });
 
     const topItems = (menu as any).items;
     expect(topItems).toHaveLength(1);
@@ -238,7 +237,6 @@ describe("Langscape context submenus", () => {
     const subItems = topItems[0].submenu.items;
     expect(subItems.map((entry: any) => entry.title)).toEqual([
       "New Lexurgy file",
-      "New recipe",
       "New Lash script",
     ]);
 
@@ -246,9 +244,6 @@ describe("Langscape context submenus", () => {
     expect(onNewLexurgyFile).toHaveBeenCalledTimes(1);
 
     subItems[1].handler();
-    expect(onNewRecipe).toHaveBeenCalledTimes(1);
-
-    subItems[2].handler();
     expect(onNewLashFile).toHaveBeenCalledTimes(1);
   });
 

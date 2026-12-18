@@ -136,6 +136,27 @@ export const lashEn = {
   "fonts.directionBadge.rtlNative": "RTL (native)",
   "fonts.directionBadge.verticalRl": "Vertical R→L",
   "fonts.directionBadge.verticalLr": "Vertical L→R",
+  "recipe.deprecated.title": "Recipes are deprecated",
+  "recipe.deprecated.desc":
+    "Lash scripts have replaced recipes with visual and code editing, preview diffs, and undo. Existing recipes still work, or you can convert this recipe into a Lash script automatically.",
+  "recipe.deprecated.convertButton": "Convert to Lash script",
+  "recipe.deprecated.converting": "Converting…",
+  "recipe.deprecated.openConverted": "Open Lash script",
+  "recipe.deprecated.convertedStatus": 'Converted to "{path}".',
+  "recipe.deprecated.convertedNotice": 'Converted recipe to "{path}".',
+  "recipe.deprecated.convertedWithNotesNotice":
+    'Converted recipe to "{path}". Review the notes at the top of the script.',
+  "recipe.deprecated.convertFailed": "Could not convert recipe: {error}",
+  "recipe.convert.warnDisabledRules":
+    "Skipped rules in {path} ({rules}) are not individually disabled in Lash; comment out or split those rules in the .lsc file if needed.",
+  "recipe.convert.warnTitleTarget":
+    'This recipe evolved note titles (filenames). Lash transforms note properties rather than renaming files; replace ":word" with the property you want to evolve.',
+  "recipe.convert.warnMissingProperty": "No property was selected in the recipe; review the generated script before running.",
+  "recipe.convert.warnMissingInput": "No input folder was set in the recipe.",
+  "recipe.convert.warnMissingChanges": "No .lsc sound-change files were added to the recipe.",
+  "recipe.convert.warnMissingOutput": "No output folder was set in the recipe.",
+  "demo.readme.lashItem": "- `Scripts/Demo.lash` — a Lash script that applies `Changes/Demo.lsc` to `Words/Proto` and writes evolved copies to `Words/Modern`.",
+  "demo.readme.lashRunTip": "Open `Scripts/Demo.lash` and click **{previewButton}** (then **{applyButton}**) to evolve the starter words.",
 } as const;
 
 export const en = {

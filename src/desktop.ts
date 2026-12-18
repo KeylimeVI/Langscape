@@ -4,7 +4,6 @@ import { LASH_VIEW_TYPE, LashView, NEW_LASH_TEMPLATE } from "./lash/view";
 import { LEXURGY_DOCS_VIEW_TYPE, LexurgyDocsView } from "./lexurgy/docs-view";
 import { LexurgyService } from "./lexurgy/service";
 import type LangscapePlugin from "./main";
-import { EMPTY_RECIPE, serializeRecipe } from "./recipes/model";
 import { RECIPE_VIEW_TYPE, RecipeView } from "./recipes/view";
 import { NEW_LSC_TEMPLATE } from "./soundchange/template";
 import { SOUNDCHANGE_VIEW_TYPE, SoundChangeView } from "./soundchange/view";
@@ -42,8 +41,6 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
   };
   const createSoundChangeFile = (folder = workspace.getActiveFile()?.parent) =>
     createFile(folder, t("desktop.defaultSoundChangeFileName"), "lsc", NEW_LSC_TEMPLATE);
-  const createRecipeFile = (folder = workspace.getActiveFile()?.parent) =>
-    createFile(folder, t("desktop.defaultRecipeFileName"), "recipe", serializeRecipe(EMPTY_RECIPE));
   const createLashFile = (folder = workspace.getActiveFile()?.parent) =>
     createFile(folder, t("lash.newScript"), "lash", NEW_LASH_TEMPLATE);
 
@@ -51,11 +48,6 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     id: "create-sound-change-file",
     name: t("commands.createSoundChangeFile"),
     callback: () => void createSoundChangeFile(),
-  });
-  plugin.addCommand({
-    id: "create-recipe",
-    name: t("commands.createRecipe"),
-    callback: () => void createRecipeFile(),
   });
   plugin.addCommand({
     id: "create-lash-file",
@@ -77,7 +69,6 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     if (source !== "file-explorer-context-menu" || !(file instanceof TFolder)) return;
     addLangscapeFileMenu(menu, {
       onNewLexurgyFile: () => void createSoundChangeFile(file),
-      onNewRecipe: () => void createRecipeFile(file),
       onNewLashFile: () => void createLashFile(file),
     });
   }));

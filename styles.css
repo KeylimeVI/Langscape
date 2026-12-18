@@ -2136,8 +2136,66 @@ body .langscape-merged-table th.langscape-table-anchor,
 
 .langscape-recipe-section,
 .langscape-recipe-footer,
-.langscape-recipe-recovery {
+.langscape-recipe-recovery,
+.langscape-recipe-deprecated {
   border-top: 1px solid var(--background-modifier-border);
+}
+
+.langscape-recipe-deprecated {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(12px, 3%, 18px) clamp(14px, 4%, 26px);
+  background: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.1);
+}
+
+.langscape-recipe-deprecated-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin-top: 2px;
+  color: var(--text-warning, var(--color-orange));
+}
+
+.langscape-recipe-deprecated-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.langscape-recipe-deprecated-body h3 {
+  margin: 0;
+  font-size: var(--font-ui-medium);
+  color: var(--text-normal);
+  line-height: 1.3;
+}
+
+.langscape-recipe-deprecated-body p {
+  margin: 4px 0 0;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.langscape-recipe-deprecated-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.langscape-recipe-converted-status {
+  margin-top: 8px;
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  color: var(--text-success, var(--color-green));
+}
+
+.langscape-recipe-converted-warnings {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .langscape-recipe-section-heading {

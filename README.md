@@ -15,14 +15,14 @@
 | ![Tengwar rendered directly in an Obsidian note](docs/screenshots/writing-systems.webp) | ![The Lexurgy test bench showing input, output, and a rule-by-rule trace](docs/screenshots/lexurgy.webp) |
 | Drop a font into your vault, configure its writing direction (LTR, RTL, or top-to-bottom), and apply it inline, across multi-line paragraphs with `{nickname: text}` (`Shift+Enter` for newlines), or to the whole note with `langscape-font`. | Edit `.lsc` files with syntax highlighting and live validation. Test words and see which rules changed them. Lexurgy runs locally. |
 
-| Sound change automations | Syntax trees |
+| Lash automations | Syntax trees |
 | --- | --- |
 | ![A recipe and the note it generated in the Later forms folder](docs/screenshots/automations.webp) | ![A Quenya sentence tree with four Tengwar leaves](docs/screenshots/syntax-trees.webp) |
-| Batch-apply sound changes to note titles or properties. Recipes leave the source notes alone and create or refresh copies in a separate folder. | Create and edit syntax trees directly in your notes with `{tree: S(NP, VP)}`. Labels can use custom fonts too. |
+| Build [Lash scripts](docs/automation-language.md) visually or in code to batch-run Lexurgy, copy or update notes, and look up glosses—with preview diffs and undo. Existing `.recipe` files still work and offer one-click conversion to `.lash`. | Create and edit syntax trees directly in your notes with `{tree: S(NP, VP)}`. Labels can use custom fonts too. |
 
 You can also **merge and split cells in Markdown tables** without converting the table to HTML.
 
-On desktop, use **Langscape: Create Lash script** to [automate work across notes](docs/automation-language.md). Lash can copy and merge notes, derive properties with Lexurgy, and look up glosses. Preview all file changes before applying them.
+On desktop, use **Langscape: Create Lash script** (or right-click a folder → **Langscape → New Lash script**) to create a `.lash` automation script.
 
 ## Get started
 
