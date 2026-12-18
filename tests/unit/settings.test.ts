@@ -10,10 +10,22 @@ describe("settings", () => {
     const settings = mergeSettings({
       fontNicknames: { "Fonts/a.ttf": "a" },
       fontAliases: { "Fonts/a.ttf": "A" },
+      fontDirections: {
+        "Fonts/a.ttf": "rtl",
+        "Fonts/b.ttf": "vertical-rl",
+        "Fonts/c.ttf": "vertical-lr",
+        "Fonts/d.ttf": "ltr",
+        "Fonts/e.ttf": "upside-down",
+      },
       testWords: { "Changes/a.lsc": "apa" },
     });
     expect(settings.fontNicknames["Fonts/a.ttf"]).toBe("a");
     expect(settings.fontAliases["Fonts/a.ttf"]).toBe("A");
+    expect(settings.fontDirections).toEqual({
+      "Fonts/a.ttf": "rtl",
+      "Fonts/b.ttf": "vertical-rl",
+      "Fonts/c.ttf": "vertical-lr",
+    });
     expect(settings.testWords["Changes/a.lsc"]).toBe("apa");
     expect(settings.traceByDefault).toBe(DEFAULT_SETTINGS.traceByDefault);
   });

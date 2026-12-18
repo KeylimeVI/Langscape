@@ -149,4 +149,12 @@ describe("font-aware clipboard text", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", "{gothic: 𐌰}");
     expect(event.defaultPrevented).toBe(true);
   });
+
+  it("preserves newlines as a single multi-line font block when copying", () => {
+    const root = rootHtml(
+      '<p><span class="langscape-font langscape-font-gothic" data-langscape-font="Noto Sans Gothic">𐌰<br>\n𐍆𐌰</span></p>'
+    );
+    selectContents(root.querySelector("span.langscape-font")!);
+    expect(fontMarkupForSelection(window.getSelection(), manager)).toBe("{gothic: 𐌰\n𐍆𐌰}");
+  });
 });

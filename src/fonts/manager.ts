@@ -8,6 +8,8 @@ import {
   fontFormatFromPath,
   isFontFile,
   makeFontId,
+  normalizeFontDirection,
+  type FontDirection,
   type FontLoadStatus,
   type FontRecord,
 } from "./css";
@@ -24,6 +26,7 @@ export interface CustomFontConfig {
 export interface FontManagerSettings {
   fontNicknames: Record<string, string>;
   fontAliases: Record<string, string>;
+  fontDirections?: Record<string, FontDirection>;
   customFonts: CustomFontConfig[];
 }
 
@@ -185,6 +188,8 @@ export class FontManager {
       if (config.url) {
         const displayName = sanitizeFamilyName(config.name) || humanizeFontFilename(config.url);
         const id = makeFontId(config.url, displayName);
+        const rawDirection = settings.fontDirections?.[config.id];
+        const direction = rawDirection ? normalizeFontDirection(rawDirection) : undefined;
         addRecord(
           {
             id,
@@ -195,6 +200,7 @@ export class FontManager {
             url: config.url,
             format: fontFormatFromPath(config.url),
             nickname: settings.fontNicknames[config.id]?.trim() || undefined,
+            direction: direction && direction !== "ltr" ? direction : undefined,
             customId: config.id,
             loadStatus: "unloaded",
           },
@@ -456,6 +462,8 @@ export class FontManager {
     );
     if (!resolvedFamily) return undefined;
     const id = makeFontId(file.path, resolvedFamily);
+    const rawDirection = settings.fontDirections?.[file.path];
+    const direction = rawDirection ? normalizeFontDirection(rawDirection) : undefined;
     const record: FontRecord = {
       id,
       family: resolvedFamily,
@@ -465,6 +473,7 @@ export class FontManager {
       path: file.path,
       format: entry.detectedFormat ?? fontFormatFromPath(file.path),
       nickname: settings.fontNicknames[file.path]?.trim() || undefined,
+      direction: direction && direction !== "ltr" ? direction : undefined,
       customId,
       autoSample: entry.autoSample,
       loadStatus: entry.error ? "error" : "unloaded",

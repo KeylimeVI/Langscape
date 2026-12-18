@@ -13,7 +13,7 @@
 | Writing systems | Lexurgy workbench |
 | --- | --- |
 | ![Tengwar rendered directly in an Obsidian note](docs/screenshots/writing-systems.webp) | ![The Lexurgy test bench showing input, output, and a rule-by-rule trace](docs/screenshots/lexurgy.webp) |
-| Drop a font into your vault and apply it to part of a note with `{nickname: text}` or to the whole note with the `langscape-font` property. | Edit `.lsc` files with syntax highlighting and live validation. Test words and see which rules changed them. Lexurgy runs locally. |
+| Drop a font into your vault, configure its writing direction (LTR, RTL, or top-to-bottom), and apply it inline, across multi-line paragraphs with `{nickname: text}` (`Shift+Enter` for newlines), or to the whole note with `langscape-font`. | Edit `.lsc` files with syntax highlighting and live validation. Test words and see which rules changed them. Lexurgy runs locally. |
 
 | Sound change automations | Syntax trees |
 | --- | --- |

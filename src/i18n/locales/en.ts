@@ -126,6 +126,14 @@ export const lashEn = {
   "propertyModal.emptyName": "Enter a property name.",
   "propertyModal.noActiveNote": "Open a Markdown note to add a property.",
   "propertyModal.failed": "Could not add property: {error}",
+  "settings.fonts.directionAria": "Writing direction for {name}",
+  "settings.fonts.directionLtr": "Left to right",
+  "settings.fonts.directionRtl": "Right to left",
+  "settings.fonts.directionVerticalRl": "Top to bottom (R→L)",
+  "settings.fonts.directionVerticalLr": "Top to bottom (L→R)",
+  "fonts.directionBadge.rtl": "RTL",
+  "fonts.directionBadge.verticalRl": "Vertical R→L",
+  "fonts.directionBadge.verticalLr": "Vertical L→R",
 } as const;
 
 export const en = {

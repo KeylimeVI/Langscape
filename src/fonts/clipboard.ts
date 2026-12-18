@@ -99,23 +99,29 @@ function formatWithFont(text: string, record: FontRecord): string {
     .replace(/[{}|'":\r\n]/g, "");
   if (!name || !text) return text;
 
-  // Font spans cannot cross a line break. Wrap each line independently and
-  // preserve surrounding whitespace outside the markup.
-  return text
-    .split("\n")
-    .map((line) => {
-      if (!line) return "";
-      const lead = /^\s*/.exec(line)?.[0] ?? "";
-      const trail = /\s*$/.exec(line)?.[0] ?? "";
-      const core = line.slice(lead.length, line.length - trail.length);
-      if (!core) return line;
-      const wrapped = core
-        .split("}")
-        .map((part) => (part ? `{${name}: ${part}}` : ""))
-        .join("}");
-      return `${lead}${wrapped}${trail}`;
-    })
-    .join("\n");
+  const lead = /^\s*/.exec(text)?.[0] ?? "";
+  const trail = /\s*$/.exec(text)?.[0] ?? "";
+  const core = text.slice(lead.length, text.length - trail.length);
+  if (!core) return text;
+  const wrapped = core
+    .split("}")
+    .map((part) => (part ? `{${name}: ${part}}` : ""))
+    .join("}");
+  return `${lead}${wrapped}${trail}`;
+}
+
+function coalesceSegments(segments: Segment[]): Segment[] {
+  const merged: Segment[] = [];
+  for (const segment of segments) {
+    if (!segment.text) continue;
+    const prev = merged[merged.length - 1];
+    if (prev && prev.font?.id === segment.font?.id) {
+      prev.text += segment.text;
+    } else {
+      merged.push({ ...segment });
+    }
+  }
+  return merged;
 }
 
 /**
@@ -140,6 +146,7 @@ export function fontMarkupForSelection(
   const range = selection.getRangeAt(0);
   const segments: Segment[] = [];
   let sawFont = false;
+  let afterBr = false;
 
   const pushText = (text: string, font?: FontRecord): void => {
     if (!text) return;
@@ -155,14 +162,20 @@ export function fontMarkupForSelection(
       const end =
         node === range.endContainer ? Math.min(data.length, range.endOffset) : data.length;
       if (end <= start) return;
+      let slice = data.slice(start, end);
+      if (afterBr) {
+        slice = slice.replace(/^\r?\n/, "");
+        afterBr = false;
+        if (!slice) return;
+      }
       const parent = (node as Text).parentElement;
       // Note-level fonts apply to code too; copying code should stay code.
       if (parent?.closest("code, pre, textarea")) {
-        pushText(data.slice(start, end));
+        pushText(slice);
         return;
       }
       const font = fontRecordForElement(parent, fonts) ?? inherited;
-      pushText(data.slice(start, end), font);
+      pushText(slice, font);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -176,21 +189,24 @@ export function fontMarkupForSelection(
       return;
     }
     if (!range.intersectsNode(element)) return;
-    const font = fontRecordForElement(element, fonts) ?? inherited;
+    const inCode = Boolean(element.closest("code, pre, textarea"));
+    const font = inCode ? undefined : (fontRecordForElement(element, fonts) ?? inherited);
     if (element.tagName === "BR") {
-      segments.push({ text: "\n" });
+      segments.push({ text: "\n", font });
+      afterBr = true;
       return;
     }
+    afterBr = false;
     const block = BLOCK_TAGS.has(element.tagName);
-    if (block && !endsWithNewline(segments)) segments.push({ text: "\n" });
+    if (block && !endsWithNewline(segments)) segments.push({ text: "\n", font });
     for (const child of element.childNodes) walk(child, font);
-    if (block && !endsWithNewline(segments)) segments.push({ text: "\n" });
+    if (block && !endsWithNewline(segments)) segments.push({ text: "\n", font });
   };
 
   walk(range.commonAncestorContainer);
   if (!sawFont) return null;
 
-  const result = segments
+  const result = coalesceSegments(segments)
     .map((segment) => (segment.font ? formatWithFont(segment.text, segment.font) : segment.text))
     .join("")
     .replace(/^\n+|\n+$/g, "");

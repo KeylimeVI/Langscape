@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { TFile, TFolder } from "obsidian";
 import { FontManager } from "../../src/fonts/manager";
-import { DEFAULT_SETTINGS } from "../../src/settings";
+import { DEFAULT_SETTINGS, type LangscapeSettings } from "../../src/settings";
 import { LangscapeSettingTab } from "../../src/settings-ui";
 import * as modals from "../../src/ui/modals";
 
@@ -91,10 +91,11 @@ describe("LangscapeSettingTab fonts UI", () => {
       fileManager: { trashFile },
     };
 
-    const settings = {
+    const settings: LangscapeSettings = {
       ...DEFAULT_SETTINGS,
       fontNicknames: { [fontFile.path]: "rl" },
       fontAliases: { [fontFile.path]: "Reedline" },
+      fontDirections: {},
       customFonts: [],
     };
     const fontManager = new FontManager(app, () => settings);
@@ -129,6 +130,23 @@ describe("LangscapeSettingTab fonts UI", () => {
     const preview = tab.containerEl.querySelector(".langscape-font-setting-preview") as HTMLElement;
     expect(preview).toBeTruthy();
     expect(preview.style.getPropertyValue("--langscape-font-family")).toBe('"Reedline"');
+    expect(preview.getAttribute("data-langscape-dir")).toBeNull();
+
+    // Changing the per-font writing direction updates settings, refreshes fonts, and styles the preview.
+    const directionSelect = tab.containerEl.querySelector(
+      ".langscape-font-direction-select"
+    ) as HTMLSelectElement;
+    expect(directionSelect).toBeTruthy();
+    expect(directionSelect.value).toBe("ltr");
+    directionSelect.value = "vertical-rl";
+    directionSelect.dispatchEvent(new settingsDoc.defaultView!.Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      const updatedPreview = tab.containerEl.querySelector(
+        ".langscape-font-setting-preview"
+      ) as HTMLElement | null;
+      expect(updatedPreview?.getAttribute("data-langscape-dir")).toBe("vertical-rl");
+    });
+    expect(settings.fontDirections[fontFile.path]).toBe("vertical-rl");
 
     const deleteButton = tab.containerEl.querySelector(
       'button[aria-label="Delete font"]'
@@ -141,6 +159,7 @@ describe("LangscapeSettingTab fonts UI", () => {
     await vi.waitFor(() => expect(trashFile).toHaveBeenCalledWith(fontFile));
     expect(settings.fontNicknames[fontFile.path]).toBeUndefined();
     expect(settings.fontAliases[fontFile.path]).toBeUndefined();
+    expect(settings.fontDirections[fontFile.path]).toBeUndefined();
     expect(plugin.saveSettings).toHaveBeenCalled();
     expect(plugin.refreshFonts).toHaveBeenCalled();
     expect(fontManager.list()).toHaveLength(0);

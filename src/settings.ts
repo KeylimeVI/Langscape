@@ -1,10 +1,12 @@
 import type { TreeAlignment } from "./trees/render";
 import type { CustomFontConfig } from "./fonts/manager";
+import { FONT_DIRECTIONS, type FontDirection } from "./fonts/css";
 
 export interface LangscapeSettings {
   // Fonts
   fontNicknames: Record<string, string>;
   fontAliases: Record<string, string>;
+  fontDirections: Record<string, FontDirection>;
   customFonts: CustomFontConfig[];
 
   treeAlignment: TreeAlignment;
@@ -26,6 +28,7 @@ export interface LangscapeSettings {
 export const DEFAULT_SETTINGS: LangscapeSettings = {
   fontNicknames: {},
   fontAliases: {},
+  fontDirections: {},
   customFonts: [],
 
   treeAlignment: "center",
@@ -50,6 +53,18 @@ function stringMap(value: unknown): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === "string") result[key] = entry;
+  }
+  return result;
+}
+
+function fontDirectionMap(value: unknown): Record<string, FontDirection> {
+  if (!isRecord(value)) return {};
+  const valid = new Set<string>(FONT_DIRECTIONS);
+  const result: Record<string, FontDirection> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string" && valid.has(entry) && entry !== "ltr") {
+      result[key] = entry as FontDirection;
+    }
   }
   return result;
 }
@@ -90,6 +105,10 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
       : [],
     fontNicknames: { ...DEFAULT_SETTINGS.fontNicknames, ...stringMap(loaded?.fontNicknames) },
     fontAliases: { ...DEFAULT_SETTINGS.fontAliases, ...stringMap(loaded?.fontAliases) },
+    fontDirections: {
+      ...DEFAULT_SETTINGS.fontDirections,
+      ...fontDirectionMap(loaded?.fontDirections),
+    },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },
     customFonts: Array.isArray(loaded?.customFonts)
       ? loaded.customFonts

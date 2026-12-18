@@ -1,5 +1,13 @@
 export type FontSourceKind = "vault" | "url";
 export type FontLoadStatus = "unloaded" | "loading" | "loaded" | "error";
+export type FontDirection = "ltr" | "rtl" | "vertical-rl" | "vertical-lr";
+
+export const FONT_DIRECTIONS: readonly FontDirection[] = [
+  "ltr",
+  "rtl",
+  "vertical-rl",
+  "vertical-lr",
+] as const;
 
 export interface FontRecord {
   id: string;
@@ -9,6 +17,8 @@ export interface FontRecord {
   displayName: string;
   /** Optional short code used by the inline font syntax. */
   nickname?: string;
+  /** Per-font writing direction (defaults to `"ltr"`). */
+  direction?: FontDirection;
   /** Generated CSS class carrying the font-family rule. */
   className: string;
   source: FontSourceKind;
@@ -79,6 +89,44 @@ export function fontFamilyValue(record: FontRecord): string {
 
 export function fontFamilyAttribute(record: FontRecord): string {
   return `--langscape-font-family: ${fontFamilyValue(record)}`;
+}
+
+export function normalizeFontDirection(value: unknown): FontDirection {
+  switch (value) {
+    case "rtl":
+    case "vertical-rl":
+    case "vertical-lr":
+      return value;
+    default:
+      return "ltr";
+  }
+}
+
+export function fontDirection(record: Pick<FontRecord, "direction">): FontDirection {
+  return normalizeFontDirection(record.direction);
+}
+
+export function isVerticalDirection(direction: FontDirection): boolean {
+  return direction === "vertical-rl" || direction === "vertical-lr";
+}
+
+export function fontDirectionAttributes(
+  record: Pick<FontRecord, "direction">
+): Record<string, string> {
+  const dir = fontDirection(record);
+  return dir === "ltr" ? {} : { "data-langscape-dir": dir };
+}
+
+export function applyFontDirectionAttribute(
+  el: HTMLElement,
+  record: Pick<FontRecord, "direction">
+): void {
+  const dir = fontDirection(record);
+  if (dir === "ltr") {
+    el.removeAttribute("data-langscape-dir");
+  } else {
+    el.setAttribute("data-langscape-dir", dir);
+  }
 }
 
 export function makeFontId(pathOrUrl: string, family: string): string {

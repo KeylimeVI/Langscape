@@ -1,4 +1,11 @@
-import { fontFamilyValue, type FontRecord } from "./fonts/css";
+import {
+  applyFontDirectionAttribute,
+  fontDirection,
+  fontFamilyValue,
+  normalizeFontDirection,
+  type FontDirection,
+  type FontRecord,
+} from "./fonts/css";
 import type { CustomFontConfig } from "./fonts/manager";
 import {
   Notice,
@@ -36,7 +43,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
           {
             name: t("settings.fonts.vaultFontsName"),
             desc: t("settings.fonts.vaultFontsDesc"),
-            aliases: ["fonts", "rescan", "writing system", "nickname"],
+            aliases: ["fonts", "rescan", "writing system", "nickname", "direction", "rtl", "vertical"],
             render: (setting) => {
               this.containerEl.addClass("langscape-settings");
               // Obsidian 1.15+ renders Settings in its own window/Document, which does not
@@ -238,6 +245,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
         cls: `langscape-font-setting-preview ${font.className}`,
       });
       preview.setCssProps({ "--langscape-font-family": fontFamilyValue(font) });
+      applyFontDirectionAttribute(preview, font);
       preview.setText(this.plugin.fontManager.sampleFor(font));
       const info = row.createDiv({ cls: "langscape-font-setting-info" });
       info.createDiv({ cls: "langscape-font-setting-name", text: font.displayName });
@@ -260,6 +268,26 @@ export class LangscapeSettingTab extends PluginSettingTab {
         });
       }
       const actions = row.createDiv({ cls: "langscape-font-setting-actions" });
+      const directionSelect = actions.createEl("select", {
+        cls: "dropdown langscape-font-direction-select",
+        attr: {
+          "aria-label": t("settings.fonts.directionAria", { name: font.displayName }),
+        },
+      });
+      const directionOptions: Array<[FontDirection, string]> = [
+        ["ltr", t("settings.fonts.directionLtr")],
+        ["rtl", t("settings.fonts.directionRtl")],
+        ["vertical-rl", t("settings.fonts.directionVerticalRl")],
+        ["vertical-lr", t("settings.fonts.directionVerticalLr")],
+      ];
+      for (const [value, label] of directionOptions) {
+        directionSelect.createEl("option", { value, text: label });
+      }
+      directionSelect.value = fontDirection(font);
+      directionSelect.addEventListener("change", () => {
+        void this.updateFontDirection(font, normalizeFontDirection(directionSelect.value));
+      });
+
       const nickname = actions.createEl("button", {
         cls: "clickable-icon",
         attr: { "aria-label": t("settings.fonts.setNicknameAria") },
@@ -321,6 +349,21 @@ export class LangscapeSettingTab extends PluginSettingTab {
     if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
   }
 
+  private async updateFontDirection(font: FontRecord, direction: FontDirection): Promise<void> {
+    const key = font.path ?? font.customId ?? font.id;
+    if (!this.plugin.settings.fontDirections) {
+      this.plugin.settings.fontDirections = {};
+    }
+    if (direction === "ltr") {
+      delete this.plugin.settings.fontDirections[key];
+    } else {
+      this.plugin.settings.fontDirections[key] = direction;
+    }
+    await this.plugin.saveSettings();
+    await this.plugin.refreshFonts();
+    if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
+  }
+
   private async deleteFont(
     font: FontRecord,
     isVaultFont: boolean,
@@ -346,6 +389,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
         }
         delete this.plugin.settings.fontNicknames[font.path];
         delete this.plugin.settings.fontAliases[font.path];
+        delete this.plugin.settings.fontDirections?.[font.path];
         this.plugin.settings.customFonts = this.plugin.settings.customFonts.filter(
           (entry) => entry.path !== font.path && entry.id !== custom?.id
         );
@@ -354,6 +398,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
           (entry) => entry.id !== custom.id
         );
         delete this.plugin.settings.fontNicknames[custom.id];
+        delete this.plugin.settings.fontDirections?.[custom.id];
       }
       await this.plugin.saveSettings();
       await this.plugin.refreshFonts();

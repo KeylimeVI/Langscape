@@ -34,11 +34,24 @@ describe("FontPickerModal", () => {
     const onChoose = vi.fn();
     const modal = new FontPickerModal({} as any, {
       manager,
-      initialText: "hello",
+      initialText: "hello\nworld",
       onChoose,
     });
     modal.open();
     (modal.contentEl.querySelector(".langscape-font-row button") as HTMLButtonElement).click();
-    expect(onChoose).toHaveBeenCalledWith("{gothic: hello}", record);
+    expect(onChoose).toHaveBeenCalledWith("{gothic: hello\nworld}", record);
+  });
+
+  it("applies direction attributes and badges on non-LTR font previews", () => {
+    const rtlRecord: FontRecord = { ...record, id: "rtl", direction: "rtl" };
+    const rtlManager = { list: () => [rtlRecord], sampleFor: () => "abc" } as any;
+    const modal = new FontPickerModal({} as any, { manager: rtlManager, onChoose: vi.fn() });
+    modal.open();
+    expect(
+      modal.contentEl.querySelector(".langscape-font-preview")?.getAttribute("data-langscape-dir")
+    ).toBe("rtl");
+    expect(modal.contentEl.querySelector(".langscape-font-direction-badge")?.textContent).toBe(
+      "RTL"
+    );
   });
 });
