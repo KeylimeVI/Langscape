@@ -15,7 +15,6 @@ import {
   getVirtualPropertiesBefore,
   lashToVisual,
   nextVisualId,
-  VISUAL_TEMPLATES,
   visualToLash,
   type VisualPipeline,
   type VisualScript,
@@ -348,20 +347,6 @@ describe("Lash visual model: end-to-end execution on the Lash backend", () => {
     await plan.undo();
     expect(v.values.has("Words/a.md")).toBe(false);
     expect(v.values.has("Words/b.md")).toBe(false);
-  });
-
-  it("produces runnable Lash from built-in starter templates", async () => {
-    const v = vault({
-      "Protowords/a.md": "---\nproto: ama\ngloss: love\nword: ama\n---\n",
-      "modern.lsc": rules,
-    });
-    for (const tpl of VISUAL_TEMPLATES) {
-      const script = tpl.create({ folder: "Protowords", lscFile: "modern.lsc", property: "proto" });
-      const compiled = visualToLash(script);
-      expect(compiled.incomplete).toEqual([]);
-      const plan = await previewLash(v.app, compiled.source, ["love"], apply);
-      expect(plan).toBeDefined();
-    }
   });
 
   it("compiles and executes multi-load + multi-save + Print visually end to end", async () => {

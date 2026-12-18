@@ -166,24 +166,6 @@ export interface VisualCompileResult {
   pipelineSources: Array<{ code: string; incomplete: string | null }>;
 }
 
-export interface VisualTemplate {
-  id: string;
-  titleKey:
-    | "lash.visual.template.evolveFolder"
-    | "lash.visual.template.transformProperty"
-    | "lash.visual.template.glossLexer";
-  descKey:
-    | "lash.visual.template.evolveFolderDesc"
-    | "lash.visual.template.transformPropertyDesc"
-    | "lash.visual.template.glossLexerDesc";
-  icon: string;
-  create: (defaults: {
-    folder?: string;
-    lscFile?: string;
-    property?: string;
-  }) => VisualScript;
-}
-
 const FOLDER_NOTE_PATTERN = /^(?:(.+)\/)?(\*|\$[a-zA-Z_][a-zA-Z_0-9]*)\.md$/i;
 export const NAMED_VAR_EXACT = /^\$[a-zA-Z_][a-zA-Z_0-9]*$/;
 export const POSITIONAL_ARG_EXACT = /^\$(\d+)$/;

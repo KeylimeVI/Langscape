@@ -209,13 +209,13 @@ describe("Lash visual automation builder UI", () => {
 
   it("builds a recursive left-to-right C-block (Protowords -> Edit each note { proto -> modern.lsc -> new } -> Save in place)", async () => {
     const ui = await openVisual("", "visual");
-    // Blank state shows 4 blue input choices (Folder, Note, Property, Argument), 1 purple standalone Script (.lash) action, and 3 templates
+    // Blank state shows 4 blue input choices (Folder, Note, Property, Argument) and 1 purple standalone Script (.lash) action
     const inputKinds = [...ui.visualHost.querySelectorAll<HTMLElement>("[data-source-kind]")].map(
       (el) => el.dataset.sourceKind
     );
     expect(inputKinds).toEqual(["folder-notes", "file", "property", "arg"]);
     expect(ui.visualHost.querySelector('[data-start-action="lash"]')).not.toBeNull();
-    expect(ui.visualHost.querySelectorAll(".langscape-v-template-card")).toHaveLength(3);
+    expect(ui.visualHost.querySelectorAll(".langscape-v-template-card")).toHaveLength(0);
 
     // 1. Outer input: Folder -> Protowords
     ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();

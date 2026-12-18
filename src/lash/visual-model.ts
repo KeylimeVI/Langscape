@@ -1,5 +1,4 @@
 import {
-  nextVisualId,
   normalizeBindingName,
   type FlowType,
   type NextPropertyOption,
@@ -8,7 +7,6 @@ import {
   type VisualPropertyFlow,
   type VisualScript,
   type VisualSource,
-  type VisualTemplate,
 } from "./visual-types";
 
 export * from "./visual-types";
@@ -359,90 +357,3 @@ export function getNextPropertyStepOptions(flow: VisualPropertyFlow): NextProper
     ...getInnerSaveDestinationOptions(flow),
   ];
 }
-
-export const VISUAL_TEMPLATES: readonly VisualTemplate[] = [
-  {
-    id: "evolve-folder",
-    titleKey: "lash.visual.template.evolveFolder",
-    descKey: "lash.visual.template.evolveFolderDesc",
-    icon: "folders",
-    create: ({ folder = "Protowords", lscFile = "", property = "proto" }) => ({
-      pipelines: [
-        {
-          id: nextVisualId("p"),
-          sources: [{ kind: "folder-notes", folder, binding: "*" }],
-          steps: [
-            {
-              id: nextVisualId("s"),
-              kind: "update-properties",
-              mode: "pipe",
-              flows: [
-                {
-                  id: nextVisualId("pf"),
-                  source: { kind: "base-property", property },
-                  stages: [{ id: nextVisualId("ms"), kind: "lsc", file: lscFile }],
-                  destinations: [{ kind: "property", property: "modern" }],
-                },
-              ],
-            },
-          ],
-          destinations: [
-            folder === "Words"
-              ? { kind: "in-place" }
-              : { kind: "folder-notes", folder: "Words", binding: "*" },
-          ],
-        },
-      ],
-    }),
-  },
-  {
-    id: "transform-property",
-    titleKey: "lash.visual.template.transformProperty",
-    descKey: "lash.visual.template.transformPropertyDesc",
-    icon: "refresh-cw",
-    create: ({ folder = "Words", lscFile = "", property = "proto" }) => ({
-      pipelines: [
-        {
-          id: nextVisualId("p"),
-          sources: [
-            {
-              kind: "property",
-              targetKind: "folder",
-              target: folder,
-              binding: "*",
-              property,
-            },
-          ],
-          steps: [{ id: nextVisualId("s"), kind: "lsc", file: lscFile }],
-          destinations: [{ kind: "in-place" }],
-        },
-      ],
-    }),
-  },
-  {
-    id: "gloss-lexer",
-    titleKey: "lash.visual.template.glossLexer",
-    descKey: "lash.visual.template.glossLexerDesc",
-    icon: "book-open",
-    create: ({ folder = "Protowords", lscFile = "", property = "word" }) => ({
-      pipelines: [
-        {
-          id: nextVisualId("p"),
-          sources: [{ kind: "arg", index: 1 }],
-          steps: [
-            {
-              id: nextVisualId("s"),
-              kind: "lexer",
-              folder,
-              keyProperty: "gloss",
-              valueFolder: folder,
-              valueProperty: property,
-            },
-            ...(lscFile ? [{ id: nextVisualId("s"), kind: "lsc" as const, file: lscFile }] : []),
-          ],
-          destinations: [{ kind: "print" }],
-        },
-      ],
-    }),
-  },
-];

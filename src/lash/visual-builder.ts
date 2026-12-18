@@ -53,7 +53,6 @@ import {
   getTransformStepOptions,
   lashToVisual,
   nextVisualId,
-  VISUAL_TEMPLATES,
   visualToLash,
   type NextPropertyActionId,
   type NextStepActionId,
@@ -101,7 +100,6 @@ const INTERACTIVE_CONTROL_SELECTOR = [
   ".langscape-f-option-btn",
   ".langscape-v-inline-add-btn",
   ".langscape-v-add-pipeline-btn",
-  ".langscape-v-template-card",
   ".langscape-v-selection-actions",
   ".langscape-path-popover",
 ].join(", ");
@@ -1428,7 +1426,6 @@ export class LashVisualBuilder {
       const pasteBar = this.root.createDiv({ cls: "langscape-v-add-pipeline-row" });
       this.bottomActionsBar = pasteBar;
       this.syncPasteStepButton();
-      this.renderTemplates(list);
     } else {
       const addBar = this.root.createDiv({ cls: "langscape-v-add-pipeline-row" });
       this.bottomActionsBar = addBar;
@@ -1475,36 +1472,6 @@ export class LashVisualBuilder {
       attr: { type: "button" },
     });
     btn.addEventListener("click", () => this.options.onSwitchToCode());
-  }
-
-  private renderTemplates(parent: HTMLElement): void {
-    const section = parent.createDiv({ cls: "langscape-v-templates" });
-    section.createDiv({ cls: "langscape-v-templates-title", text: t("lash.visual.templatesTitle") });
-    const grid = section.createDiv({ cls: "langscape-v-templates-grid" });
-    for (const tpl of VISUAL_TEMPLATES) {
-      const btn = grid.createEl("button", {
-        cls: "langscape-v-template-card",
-        attr: { type: "button" },
-      });
-      btn.disabled = this.readOnly;
-      const top = btn.createDiv({ cls: "langscape-v-template-top" });
-      setIcon(
-        top.createSpan({ cls: "langscape-v-template-icon", attr: { "aria-hidden": "true" } }),
-        tpl.icon
-      );
-      top.createSpan({ cls: "langscape-v-template-name", text: t(tpl.titleKey) });
-      btn.createDiv({ cls: "langscape-v-template-desc", text: t(tpl.descKey) });
-      btn.addEventListener("click", async (event) => {
-        event.stopPropagation();
-        const data = await this.loadVaultData();
-        const folder = data.folders[0] ?? "Protowords";
-        const lscFile = data.lscFiles[0] ?? "";
-        const property = data.allProperties[0] ?? "proto";
-        this.script = tpl.create({ folder, lscFile, property });
-        this.selectedPipelineId = this.script.pipelines[0]?.id ?? null;
-        this.commitStructuralChange();
-      });
-    }
   }
 
   // --------------------------------------------------------------------------
