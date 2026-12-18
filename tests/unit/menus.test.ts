@@ -360,4 +360,114 @@ describe("Langscape context submenus", () => {
     expect(await modal.save()).toBe(true);
     expect(frontmatter).toEqual({ proto: "ama" });
   });
+
+  it("adds Insert > Audio > New recording and Select file submenu and rebinds menu parent after sort", () => {
+    const menu = new Menu();
+    (menu as any).sections = [
+      "selection.insert.basic",
+      "selection.insert.advanced",
+      "insert",
+    ];
+    const hideSpy = vi.spyOn(menu, "hide");
+    const onRecordAudio = vi.fn();
+    const onSelectAudioFile = vi.fn();
+
+    // Simulate Obsidian's Menu.sort() moving selection.insert.* items into an Insert submenu
+    let insertSubmenu: any = null;
+    const closeSubmenu = vi.fn();
+    const selectOriginal = vi.fn();
+    (menu as any).sort = function () {
+      insertSubmenu = new Menu();
+      insertSubmenu.items = [...this.items];
+      insertSubmenu.select = selectOriginal;
+      insertSubmenu.closeSubmenu = closeSubmenu;
+      this.items = [{ title: "Insert", submenu: insertSubmenu }];
+    };
+
+    addLangscapeNoteMenu(menu, {
+      fonts: [],
+      onInsertSyntaxTree: vi.fn(),
+      onRecordAudio,
+      onSelectAudioFile,
+      onAddProperty: vi.fn(),
+      onInsertFont: vi.fn(),
+    });
+
+    const audioItem = (menu as any).items.find((entry: any) => entry.title === "Audio");
+    expect(audioItem).toBeDefined();
+    expect(audioItem.section).toBe(NOTE_INSERT_SECTION);
+    expect(audioItem.icon).toBe("audio-lines");
+    expect(audioItem.submenu.items.map((entry: any) => ({ title: entry.title, icon: entry.icon }))).toEqual([
+      { title: "New recording", icon: "mic" },
+      { title: "Select file", icon: "file-audio" },
+    ]);
+
+    // Trigger sort and verify nested item menu rebinding and sibling selection closing
+    (menu as any).sort();
+    expect(audioItem.menu).toBe(insertSubmenu);
+    insertSubmenu.currentSubmenu = audioItem.submenu;
+    insertSubmenu.select(0); // select Syntax tree (non-Audio sibling)
+    expect(selectOriginal).toHaveBeenCalledWith(0);
+    expect(closeSubmenu).toHaveBeenCalledTimes(1);
+
+    // Clicking submenu actions hides the menu and runs the callback
+    audioItem.submenu.items[0].handler();
+    expect(hideSpy).toHaveBeenCalledTimes(1);
+    expect(onRecordAudio).toHaveBeenCalledTimes(1);
+
+    audioItem.submenu.items[1].handler();
+    expect(hideSpy).toHaveBeenCalledTimes(2);
+    expect(onSelectAudioFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Audio enabled inside a table cell while disabling block-level inserts", () => {
+    const menu = new Menu();
+    (menu as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    (menu as any).submenuConfigs = {
+      [NOTE_INSERT_PREFIX]: { title: "Insert", disabled: true, icon: "lucide-list-plus" },
+    };
+
+    addLangscapeNoteMenu(menu, {
+      fonts: [],
+      inTableCell: true,
+      onInsertSyntaxTree: vi.fn(),
+      onRecordAudio: vi.fn(),
+      onSelectAudioFile: vi.fn(),
+      onInsertFont: vi.fn(),
+    });
+
+    expect((menu as any).submenuConfigs[NOTE_INSERT_PREFIX].disabled).toBe(false);
+    const items = (menu as any).items;
+    expect(items.map((entry: any) => ({ title: entry.title, disabled: Boolean(entry.disabled) }))).toEqual([
+      { title: "Syntax tree", disabled: true },
+      { title: "Audio", disabled: false },
+    ]);
+  });
+
+  it("falls back to direct Audio items when MenuItem.setSubmenu is unavailable", () => {
+    const menu = new Menu();
+    const originalAddItem = menu.addItem.bind(menu);
+    menu.addItem = (cb) =>
+      originalAddItem((item) => {
+        delete (item as any).setSubmenu;
+        return cb(item);
+      });
+    const onRecordAudio = vi.fn();
+    const onSelectAudioFile = vi.fn();
+
+    addLangscapeNoteMenu(menu, {
+      fonts: [],
+      onInsertSyntaxTree: vi.fn(),
+      onRecordAudio,
+      onSelectAudioFile,
+      onInsertFont: vi.fn(),
+    });
+
+    const titles = (menu as any).items.map((entry: any) => entry.title);
+    expect(titles).toEqual(["Syntax tree", "Insert audio recording", "Insert audio file"]);
+    (menu as any).items[1].handler();
+    (menu as any).items[2].handler();
+    expect(onRecordAudio).toHaveBeenCalledTimes(1);
+    expect(onSelectAudioFile).toHaveBeenCalledTimes(1);
+  });
 });

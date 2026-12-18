@@ -7,7 +7,6 @@ Persistent backlog of future goals and planned features for Langscape.
 ## Backlog
 
 - [ ] Built-in Aligner
-- [ ] Quick audio recorder
 - [ ] Automatically pull IPA audio from Wikipedia
 - [ ] Lisc sound change applier (Rust WASM)
 - [ ] Built-in word generator
@@ -21,4 +20,5 @@ Persistent backlog of future goals and planned features for Langscape.
 
 ## Done
 
+- [x] Quick audio recorder & audio file insert — **Insert → Audio → New recording** (simple microphone recorder popup with playback preview and one-click insert) and **Insert → Audio → Select file** (search/preview vault audio files or import from device), plus matching commands.
 - [x] [Lash scripting language](docs/automation-language.md) — desktop Code editor (syntax highlighting, IDE autocomplete) + recursive Visual builder (multi-load/multi-save, per-block code view, undo/redo), batch bindings, `><<` in-place transforms, Markdown constructors and merges, dictionary lexer, Lexurgy and callable `.lash` script stages, sequential pipelines, file-explorer Run button, and preview/apply/undo.

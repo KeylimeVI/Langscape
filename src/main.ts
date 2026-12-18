@@ -40,6 +40,9 @@ import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import { addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { AddPropertyModal } from "./ui/property-modal";
+import { insertAudioEmbed } from "./audio/media";
+import { AudioRecorderModal } from "./audio/recorder-modal";
+import { AudioFilePickerModal } from "./audio/select-modal";
 import { t } from "./i18n";
 
 export default class LangscapePlugin extends Plugin {
@@ -110,6 +113,8 @@ export default class LangscapePlugin extends Plugin {
           fonts: this.fontManager.list(),
           inTableCell: isEditorInTableCell(editor),
           onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
+          onRecordAudio: () => this.openAudioRecorder(editor),
+          onSelectAudioFile: () => this.openAudioFilePicker(editor),
           onAddProperty: () => this.addNoteProperty(),
           onInsertFont: (font) => this.insertFontSpanForRecord(editor, font),
         });
@@ -283,6 +288,38 @@ export default class LangscapePlugin extends Plugin {
     target.focus();
   }
 
+  openAudioRecorder(editor?: Editor): void {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const target = editor ?? view?.editor;
+    if (!target) {
+      new Notice(t("notices.openMarkdownForAudio"));
+      return;
+    }
+    const sourcePath = view?.file?.path ?? this.app.workspace.getActiveFile?.()?.path ?? "";
+    new AudioRecorderModal(this.app, {
+      sourcePath,
+      onInserted: (file) => {
+        insertAudioEmbed(this.app, target, file, sourcePath);
+      },
+    }).open();
+  }
+
+  openAudioFilePicker(editor?: Editor): void {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const target = editor ?? view?.editor;
+    if (!target) {
+      new Notice(t("notices.openMarkdownForAudio"));
+      return;
+    }
+    const sourcePath = view?.file?.path ?? this.app.workspace.getActiveFile?.()?.path ?? "";
+    new AudioFilePickerModal(this.app, {
+      sourcePath,
+      onSelect: (file) => {
+        insertAudioEmbed(this.app, target, file, sourcePath);
+      },
+    }).open();
+  }
+
   addNoteProperty(): void {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view?.file) {
@@ -365,6 +402,30 @@ export default class LangscapePlugin extends Plugin {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
         if (checking) return true;
         this.insertSyntaxTree();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "record-audio",
+      name: t("commands.recordAudio"),
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view || view.getMode?.() === "preview") return false;
+        if (checking) return true;
+        this.openAudioRecorder(view.editor);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "select-audio-file",
+      name: t("commands.selectAudioFile"),
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view || view.getMode?.() === "preview") return false;
+        if (checking) return true;
+        this.openAudioFilePicker(view.editor);
         return true;
       },
     });

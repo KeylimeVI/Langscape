@@ -4115,7 +4115,7 @@ body.langscape-v-dragging * {
   line-height: 1.1;
 }
 
-.langscape-audio-record-btn {
+.langscape-audio-recorder-modal button.langscape-audio-record-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4131,22 +4131,23 @@ body.langscape-v-dragging * {
   transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.12s ease;
 }
 
-.langscape-audio-record-btn:hover:not(:disabled) {
+.langscape-audio-recorder-modal button.langscape-audio-record-btn:hover:not(:disabled) {
   transform: scale(1.04);
   background: var(--color-red);
+  color: #fff;
   box-shadow: 0 3px 14px rgba(var(--color-red-rgb), 0.35);
 }
 
-.langscape-audio-record-btn:active:not(:disabled) {
+.langscape-audio-recorder-modal button.langscape-audio-record-btn:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-.langscape-audio-record-btn:disabled {
+.langscape-audio-recorder-modal button.langscape-audio-record-btn:disabled {
   opacity: 0.55;
   cursor: wait;
 }
 
-.langscape-audio-record-btn.is-recording {
+.langscape-audio-recorder-modal button.langscape-audio-record-btn.is-recording {
   box-shadow: 0 0 0 6px rgba(var(--color-red-rgb), 0.2);
   animation: langscape-audio-ring 1.3s ease-in-out infinite;
 }
@@ -4279,7 +4280,7 @@ body.langscape-v-dragging * {
   background: var(--background-modifier-hover);
 }
 
-.langscape-audio-preview-btn {
+.langscape-audio-picker-modal button.langscape-audio-preview-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4292,12 +4293,14 @@ body.langscape-v-dragging * {
   background: var(--background-primary);
   color: var(--text-muted);
   cursor: pointer;
+  box-shadow: none;
 }
 
-.langscape-audio-preview-btn:hover,
-.langscape-audio-preview-btn.is-playing {
+.langscape-audio-picker-modal button.langscape-audio-preview-btn:hover,
+.langscape-audio-picker-modal button.langscape-audio-preview-btn.is-playing {
   color: var(--interactive-accent);
   border-color: var(--interactive-accent);
+  background: var(--background-primary);
 }
 
 .langscape-audio-preview-btn svg {

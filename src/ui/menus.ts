@@ -25,6 +25,8 @@ interface SubmenuConfig {
 
 interface InternalMenuItem extends MenuItem {
   section?: unknown;
+  menu?: InternalMenu;
+  submenu?: InternalMenu;
 }
 
 interface InternalMenu extends Menu {
@@ -32,9 +34,18 @@ interface InternalMenu extends Menu {
   items?: unknown;
   submenuConfigs?: Record<string, SubmenuConfig | undefined>;
   sort?: () => void;
+  select?: (index: number) => void;
+  currentSubmenu?: InternalMenu | null;
+  closeSubmenu?: () => void;
 }
 
-const wrappedTableInsertMenus = new WeakSet<Menu>();
+interface MenuSortHooks {
+  disableTableBuiltins: boolean;
+  nestedSubmenuItems: InternalMenuItem[];
+}
+
+const menuSortHooks = new WeakMap<Menu, MenuSortHooks>();
+const wrappedSubmenuSelects = new WeakSet<Menu>();
 
 export function isEditorInTableCell(editor: Editor): boolean {
   return Boolean((editor as Editor & { inTableCell?: unknown }).inTableCell);
@@ -95,6 +106,72 @@ function disableTableIncompatibleInsertItems(menu: Menu): void {
  * those incompatible built-in items so font spans can be inserted in table
  * cells just like anywhere else in a note.
  */
+function registerMenuSortHook(menu: Menu): MenuSortHooks {
+  let hooks = menuSortHooks.get(menu);
+  if (hooks) return hooks;
+  hooks = { disableTableBuiltins: false, nestedSubmenuItems: [] };
+  menuSortHooks.set(menu, hooks);
+
+  const internal = menu as InternalMenu;
+  if (typeof internal.sort === "function") {
+    const originalSort = internal.sort;
+    internal.sort = function (this: Menu): void {
+      const active = menuSortHooks.get(this);
+      if (active?.disableTableBuiltins) {
+        disableTableIncompatibleInsertItems(this);
+      }
+      originalSort.call(this);
+      if (active && active.nestedSubmenuItems.length > 0) {
+        rebindNestedSubmenuItems(this, active.nestedSubmenuItems);
+      }
+    };
+  }
+  return hooks;
+}
+
+/**
+ * When Obsidian groups section-prefixed items (like `selection.insert.langscape`)
+ * into a generated parent submenu (`Insert`), it moves the `MenuItem` into the
+ * submenu's `items` array without updating `item.menu`. Rebinding `item.menu`
+ * lets clicking (desktop) or tapping (mobile sheet) a nested submenu item open
+ * its submenu normally, and closing it when another sibling is selected.
+ */
+function rebindNestedSubmenuItems(menu: Menu, nestedItems: readonly InternalMenuItem[]): void {
+  const topItems = (menu as InternalMenu).items;
+  if (!Array.isArray(topItems)) return;
+
+  for (const topEntry of topItems) {
+    if (!topEntry || typeof topEntry !== "object") continue;
+    const parentSubmenu = (topEntry as InternalMenuItem).submenu;
+    if (!parentSubmenu || !Array.isArray(parentSubmenu.items)) continue;
+    const childItems = parentSubmenu.items as unknown[];
+    let reboundAny = false;
+    for (const nested of nestedItems) {
+      if (childItems.includes(nested)) {
+        nested.menu = parentSubmenu;
+        reboundAny = true;
+      }
+    }
+    if (
+      reboundAny &&
+      typeof parentSubmenu.select === "function" &&
+      !wrappedSubmenuSelects.has(parentSubmenu)
+    ) {
+      wrappedSubmenuSelects.add(parentSubmenu);
+      const originalSelect = parentSubmenu.select;
+      parentSubmenu.select = function (this: InternalMenu, index: number): void {
+        originalSelect.call(this, index);
+        const openSubmenu = this.currentSubmenu;
+        if (!openSubmenu || !Array.isArray(this.items)) return;
+        const selectedItem = this.items[index] as InternalMenuItem | undefined;
+        if (selectedItem?.submenu !== openSubmenu) {
+          this.closeSubmenu?.();
+        }
+      };
+    }
+  }
+}
+
 function enableInsertSubmenuForTableCell(menu: Menu): void {
   const internal = menu as InternalMenu;
   const configs = internal.submenuConfigs;
@@ -107,14 +184,7 @@ function enableInsertSubmenuForTableCell(menu: Menu): void {
   // Core plugins (e.g. Bases) or other listeners registered after Langscape
   // may still append to `selection.insert.basic` / `selection.insert.advanced`
   // before Obsidian sorts the menu on show.
-  if (typeof internal.sort === "function" && !wrappedTableInsertMenus.has(menu)) {
-    wrappedTableInsertMenus.add(menu);
-    const originalSort = internal.sort;
-    internal.sort = function (this: Menu): void {
-      disableTableIncompatibleInsertItems(this);
-      return originalSort.call(this);
-    };
-  }
+  registerMenuSortHook(menu).disableTableBuiltins = true;
 }
 
 export function formatFontMenuTitle(font: FontRecord): string {
@@ -129,6 +199,8 @@ export interface NoteMenuActions {
   fonts: readonly FontRecord[];
   inTableCell?: boolean;
   onInsertSyntaxTree: () => void;
+  onRecordAudio?: () => void;
+  onSelectAudioFile?: () => void;
   onAddProperty?: () => void;
   onInsertFont: (font: FontRecord) => void;
 }
@@ -141,13 +213,17 @@ export interface NoteMenuActions {
  */
 export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void {
   const inTableCell = Boolean(actions.inTableCell);
+  const hasAudioActions = Boolean(actions.onRecordAudio || actions.onSelectAudioFile);
   const sectionsToRegister =
     actions.fonts.length > 0
       ? [NOTE_INSERT_SECTION, NOTE_INSERT_FONTS_SECTION]
       : [NOTE_INSERT_SECTION];
   insertSectionsAfter(menu, NOTE_INSERT_PREFIX, sectionsToRegister);
 
-  if (inTableCell && (actions.fonts.length > 0 || Boolean(actions.onAddProperty))) {
+  if (
+    inTableCell &&
+    (actions.fonts.length > 0 || Boolean(actions.onAddProperty) || hasAudioActions)
+  ) {
     enableInsertSubmenuForTableCell(menu);
   }
 
@@ -159,6 +235,66 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       .onClick(() => actions.onInsertSyntaxTree());
     if (inTableCell) item.setDisabled(true);
   });
+
+  if (hasAudioActions) {
+    let needsSelectFallback = false;
+    menu.addItem((item) => {
+      item.setSection(NOTE_INSERT_SECTION);
+      const submenu = getItemSubmenu(item);
+      if (submenu) {
+        item.setTitle(t("menus.audio")).setIcon("audio-lines");
+        registerMenuSortHook(menu).nestedSubmenuItems.push(item as InternalMenuItem);
+        const closeAndRun = (callback: () => void) => {
+          menu.hide?.();
+          callback();
+        };
+        if (actions.onRecordAudio) {
+          const onRecordAudio = actions.onRecordAudio;
+          submenu.addItem((sub) => {
+            sub
+              .setTitle(t("menus.audioNewRecording"))
+              .setIcon("mic")
+              .onClick(() => closeAndRun(onRecordAudio));
+          });
+        }
+        if (actions.onSelectAudioFile) {
+          const onSelectAudioFile = actions.onSelectAudioFile;
+          submenu.addItem((sub) => {
+            sub
+              .setTitle(t("menus.audioSelectFile"))
+              .setIcon("file-audio")
+              .onClick(() => closeAndRun(onSelectAudioFile));
+          });
+        }
+        return;
+      }
+
+      if (actions.onRecordAudio) {
+        const onRecordAudio = actions.onRecordAudio;
+        item
+          .setTitle(t("commands.recordAudio"))
+          .setIcon("mic")
+          .onClick(() => onRecordAudio());
+        needsSelectFallback = Boolean(actions.onSelectAudioFile);
+      } else if (actions.onSelectAudioFile) {
+        const onSelectAudioFile = actions.onSelectAudioFile;
+        item
+          .setTitle(t("commands.selectAudioFile"))
+          .setIcon("file-audio")
+          .onClick(() => onSelectAudioFile());
+      }
+    });
+    if (needsSelectFallback && actions.onSelectAudioFile) {
+      const onSelectAudioFile = actions.onSelectAudioFile;
+      menu.addItem((item) => {
+        item
+          .setTitle(t("commands.selectAudioFile"))
+          .setIcon("file-audio")
+          .setSection(NOTE_INSERT_SECTION)
+          .onClick(() => onSelectAudioFile());
+      });
+    }
+  }
 
   if (actions.onAddProperty) {
     const onAddProperty = actions.onAddProperty;
