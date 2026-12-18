@@ -1,4 +1,39 @@
-import type { LexurgyDiacritic } from "./lexurgy";
+import type { LexurgyPhonology } from "./lexurgy";
+import type { PhonemeGroup } from "./model";
+
+export const PHONSTATS_PALETTE = [
+  "#4f8ff7",
+  "#e06c55",
+  "#34b38a",
+  "#d99b26",
+  "#9b72f2",
+  "#df6297",
+  "#2fa6c4",
+  "#7eb842",
+  "#6675e8",
+  "#e6833c",
+  "#c461cf",
+  "#5aa173",
+] as const;
+
+export const UNGROUPED_COLOR = "var(--langscape-ps-bar-neutral, #7c8ea6)";
+export const UNGROUPED_KEY = "__other__";
+
+export function getGroupPaletteColor(index: number): string {
+  if (index >= 0 && index < PHONSTATS_PALETTE.length) {
+    return PHONSTATS_PALETTE[index];
+  }
+  const hue = Math.round((Math.abs(index) * 137.508) % 360);
+  return `hsl(${hue}, 62%, 54%)`;
+}
+
+export interface GroupLegendEntry {
+  key: string;
+  label: string;
+  color: string;
+  /** Number of distinct phoneme types in this group. */
+  phonemeCount: number;
+}
 
 export interface PhonemeRow {
   phoneme: string;
@@ -12,7 +47,9 @@ export interface PhonemeRow {
   initial: number;
   medial: number;
   final: number;
-  category?: string;
+  groupKey?: string;
+  groupLabel?: string;
+  color?: string;
 }
 
 export interface BigramRow {
@@ -45,6 +82,7 @@ export interface PhonemeStatsReport {
   phonemes: PhonemeRow[];
   bigrams: BigramRow[];
   lengths: LengthBucket[];
+  legend: GroupLegendEntry[];
   unusedPhonemes: string[];
   unmatched: UnmatchedEntry[];
 }
@@ -53,10 +91,12 @@ export interface AnalyzeWordsOptions {
   inventoryMode: "custom" | "lexurgy";
   /** Explicit phonemes/digraphs/trigraphs (empty in custom mode enables automatic grapheme mode). */
   phonemes: readonly string[];
-  /** Optional Lexurgy diacritics (segmental diacritics bind to host phonemes; syllable ones are skipped). */
-  diacritics?: readonly LexurgyDiacritic[];
-  /** Optional category tags per phoneme (e.g. "vowel", "consonant"). */
-  categories?: ReadonlyMap<string, string>;
+  /** Custom user-defined phoneme groups (used for coloring/filtering in custom mode). */
+  customGroups?: readonly PhonemeGroup[];
+  /** Extracted Lexurgy phonology (supplies diacritics, features, and classes in Lexurgy mode). */
+  lexurgy?: LexurgyPhonology | null;
+  /** Active Lexurgy selectors affecting chart grouping/colors (`feature:<name>` or `class:<name>`). */
+  lexurgySelectors?: readonly string[];
   caseSensitive?: boolean;
 }
 
@@ -86,7 +126,6 @@ function splitGraphemes(text: string): string[] {
   if (seg) {
     return [...seg.segment(text)].map((entry) => entry.segment);
   }
-  // Fallback: group base code point + following combining marks.
   const out: string[] = [];
   for (const ch of text) {
     if (out.length > 0 && /\p{M}/u.test(ch)) {
@@ -135,8 +174,11 @@ export function analyzeWords(
   options: AnalyzeWordsOptions
 ): PhonemeStatsReport {
   const caseSensitive = options.caseSensitive !== false;
-  const hasCombiningDiacritic = (options.diacritics ?? []).some((d) => /\p{M}/u.test(d.symbol));
+  const lexurgy = options.inventoryMode === "lexurgy" ? (options.lexurgy ?? null) : null;
+  const diacritics = lexurgy?.diacritics ?? [];
+  const hasCombiningDiacritic = diacritics.some((d) => /\p{M}/u.test(d.symbol));
   const matchForm: "NFC" | "NFD" = hasCombiningDiacritic ? "NFD" : "NFC";
+
   const normalize = (s: string) => {
     const nfc = s.normalize("NFC");
     return caseSensitive ? nfc : nfc.toLocaleLowerCase();
@@ -175,19 +217,27 @@ export function analyzeWords(
     (a, b) => b.matchKey.length - a.matchKey.length || a.matchKey.localeCompare(b.matchKey)
   );
 
-  const beforeDiacritics: Array<{ key: string; display: string }> = [];
-  const afterDiacritics: Array<{ key: string; display: string }> = [];
+  const beforeDiacritics: Array<{
+    key: string;
+    display: string;
+    features: Record<string, string>;
+  }> = [];
+  const afterDiacritics: Array<{
+    key: string;
+    display: string;
+    features: Record<string, string>;
+  }> = [];
   const syllableDiacritics: string[] = [];
-  for (const d of options.diacritics ?? []) {
+  for (const d of diacritics) {
     const display = d.symbol.normalize("NFC");
     const key = normalizeMatch(display);
     if (!key) continue;
     if (d.isSyllable) {
       syllableDiacritics.push(key);
     } else if (d.position === "before") {
-      beforeDiacritics.push({ key, display });
+      beforeDiacritics.push({ key, display, features: d.features });
     } else {
-      afterDiacritics.push({ key, display });
+      afterDiacritics.push({ key, display, features: d.features });
     }
   }
   beforeDiacritics.sort((a, b) => b.key.length - a.key.length);
@@ -204,23 +254,28 @@ export function analyzeWords(
     beforeDiacritics.some((d) => d.key.includes("-")) ||
     afterDiacritics.some((d) => d.key.includes("-"));
 
-  const categoryByKey = new Map<string, string>();
-  if (options.categories) {
-    for (const [sym, cat] of options.categories) {
-      categoryByKey.set(normalize(sym), cat);
+  // Normalized symbol -> feature map for Lexurgy mode.
+  const symbolFeaturesByKey = new Map<string, Record<string, string>>();
+  if (lexurgy) {
+    for (const [sym, feats] of lexurgy.symbolFeatures) {
+      symbolFeaturesByKey.set(normalize(sym), feats);
     }
   }
-  const inferredCategories = new Map<string, string>();
+
+  const tokenFeatures = new Map<string, Record<string, string>>();
+  const tokenBaseKey = new Map<string, string>();
 
   const tryMatchEntry = (
     norm: string,
     startPos: number,
-    leadDisplay: string
+    leadDisplay: string,
+    leadFeatures: Record<string, string>
   ): { display: string; nextPos: number } | null => {
     for (const entry of matchEntries) {
       if (!norm.startsWith(entry.matchKey, startPos)) continue;
       let endPos = startPos + entry.matchKey.length;
       let display = leadDisplay + entry.display;
+      const trailingFeatures: Record<string, string> = {};
 
       // Greedily bind trailing segmental diacritics and skip trailing syllable diacritics.
       if (afterDiacritics.length > 0 || syllableDiacritics.length > 0) {
@@ -231,6 +286,9 @@ export function analyzeWords(
             if (norm.startsWith(d.key, endPos)) {
               display += d.display;
               endPos += d.key.length;
+              if (Object.keys(d.features).length > 0) {
+                Object.assign(trailingFeatures, d.features);
+              }
               attached = true;
               break;
             }
@@ -255,10 +313,17 @@ export function analyzeWords(
       }
 
       const finalDisplay = display.normalize("NFC");
-      if (categoryByKey.size > 0 && !inferredCategories.has(finalDisplay)) {
-        const cat =
-          categoryByKey.get(normalize(finalDisplay)) ?? categoryByKey.get(entry.displayKey);
-        if (cat) inferredCategories.set(finalDisplay, cat);
+      if (!tokenBaseKey.has(finalDisplay)) {
+        tokenBaseKey.set(finalDisplay, entry.displayKey);
+      }
+      if (lexurgy && !tokenFeatures.has(finalDisplay)) {
+        const directFeats = symbolFeaturesByKey.get(normalize(finalDisplay));
+        tokenFeatures.set(finalDisplay, {
+          ...(symbolFeaturesByKey.get(entry.displayKey) ?? {}),
+          ...(directFeats ?? {}),
+          ...leadFeatures,
+          ...trailingFeatures,
+        });
       }
       return { display: finalDisplay, nextPos: endPos };
     }
@@ -272,7 +337,6 @@ export function analyzeWords(
     let pos = 0;
 
     while (pos < norm.length) {
-      // Skip declared syllable diacritics (e.g. primary stress ˈ).
       let skipped = false;
       for (const syl of syllableDiacritics) {
         if (norm.startsWith(syl, pos)) {
@@ -289,8 +353,8 @@ export function analyzeWords(
         continue;
       }
 
-      // Check optional leading (before) segmental diacritics + base symbol.
       let leadDisplay = "";
+      const leadFeatures: Record<string, string> = {};
       let afterLead = pos;
       if (beforeDiacritics.length > 0) {
         let matchedLead = true;
@@ -299,6 +363,7 @@ export function analyzeWords(
           for (const d of beforeDiacritics) {
             if (norm.startsWith(d.key, afterLead)) {
               leadDisplay += d.display;
+              Object.assign(leadFeatures, d.features);
               afterLead += d.key.length;
               matchedLead = true;
               break;
@@ -307,11 +372,9 @@ export function analyzeWords(
         }
       }
 
-      // First try matching directly from `pos` (in case a symbol itself starts with the same char
-      // as a before-diacritic), then from `afterLead` if leading diacritics were consumed.
       const matched =
-        tryMatchEntry(norm, pos, "") ??
-        (afterLead > pos ? tryMatchEntry(norm, afterLead, leadDisplay) : null);
+        tryMatchEntry(norm, pos, "", {}) ??
+        (afterLead > pos ? tryMatchEntry(norm, afterLead, leadDisplay, leadFeatures) : null);
 
       if (matched) {
         tokens.push(matched.display);
@@ -319,7 +382,6 @@ export function analyzeWords(
         continue;
       }
 
-      // No inventory match at `pos`: advance one grapheme cluster and record as unmatched.
       const step = nextGraphemeLength(norm, pos);
       const piece = norm.slice(pos, pos + step).normalize("NFC");
       if (piece.trim() && !/^\p{P}$/u.test(piece)) {
@@ -347,7 +409,10 @@ export function analyzeWords(
     return { tokens, unmatched: [] };
   };
 
-  const counts = new Map<string, { count: number; words: number; initial: number; medial: number; final: number }>();
+  const counts = new Map<
+    string,
+    { count: number; words: number; initial: number; medial: number; final: number }
+  >();
   const bigramCounts = new Map<string, { first: string; second: string; count: number }>();
   const lengthCounts = new Map<number, number>();
   const unmatchedCounts = new Map<string, number>();
@@ -392,7 +457,6 @@ export function analyzeWords(
       else bucket.medial++;
     }
 
-    // Count adjacent bigrams only when no unmatched gap sat between them.
     for (let i = 0; i + 1 < tokens.length; i++) {
       const a = tokens[i];
       const b = tokens[i + 1];
@@ -409,22 +473,27 @@ export function analyzeWords(
   }
 
   const phonemes: PhonemeRow[] = [...counts.entries()]
-    .map(([phoneme, stat]) => {
-      const category =
-        inferredCategories.get(phoneme) ?? categoryByKey.get(normalize(phoneme));
-      return {
-        phoneme,
-        count: stat.count,
-        share: totalTokens > 0 ? stat.count / totalTokens : 0,
-        wordCount: stat.words,
-        wordShare: analyzedWords > 0 ? stat.words / analyzedWords : 0,
-        initial: stat.initial,
-        medial: stat.medial,
-        final: stat.final,
-        category,
-      };
-    })
+    .map(([phoneme, stat]) => ({
+      phoneme,
+      count: stat.count,
+      share: totalTokens > 0 ? stat.count / totalTokens : 0,
+      wordCount: stat.words,
+      wordShare: analyzedWords > 0 ? stat.words / analyzedWords : 0,
+      initial: stat.initial,
+      medial: stat.medial,
+      final: stat.final,
+    }))
     .sort((a, b) => b.count - a.count || a.phoneme.localeCompare(b.phoneme));
+
+  const legend = assignGroupColors(phonemes, {
+    inventoryMode: effectiveMode,
+    customGroups: options.customGroups,
+    lexurgy,
+    lexurgySelectors: options.lexurgySelectors,
+    normalize,
+    tokenFeatures,
+    tokenBaseKey,
+  });
 
   const usedNormalized = new Set(phonemes.map((row) => normalize(row.phoneme)));
   const unusedPhonemes = useAuto
@@ -466,9 +535,280 @@ export function analyzeWords(
     phonemes,
     bigrams,
     lengths,
+    legend,
     unusedPhonemes,
     unmatched,
   };
+}
+
+interface AssignGroupColorsContext {
+  inventoryMode: "custom" | "lexurgy" | "auto";
+  customGroups?: readonly PhonemeGroup[];
+  lexurgy: LexurgyPhonology | null;
+  lexurgySelectors?: readonly string[];
+  normalize: (s: string) => string;
+  tokenFeatures: ReadonlyMap<string, Record<string, string>>;
+  tokenBaseKey: ReadonlyMap<string, string>;
+}
+
+/**
+ * Assign group labels and auto-assigned bar colors to phoneme rows.
+ * - Custom mode: active user groups get stable palette colors by group index; overlapping memberships
+ *   form distinct combination colors.
+ * - Lexurgy mode: active features and classes form a feature tensor where each distinct combination
+ *   gets its own auto-assigned color.
+ */
+function assignGroupColors(
+  rows: PhonemeRow[],
+  ctx: AssignGroupColorsContext
+): GroupLegendEntry[] {
+  if (rows.length === 0) return [];
+
+  if (ctx.inventoryMode === "custom" && ctx.customGroups && ctx.customGroups.length > 0) {
+    const activeGroups = ctx.customGroups
+      .map((group, index) => ({
+        group,
+        color: getGroupPaletteColor(index),
+        members: new Set(group.phonemes.map((p) => ctx.normalize(p))),
+      }))
+      .filter((entry) => entry.group.active && entry.members.size > 0);
+
+    if (activeGroups.length === 0) return [];
+
+    let nextComboColorIndex = ctx.customGroups.length;
+    const comboColorMap = new Map<string, { label: string; color: string; count: number; order: number }>();
+
+    let ungroupedCount = 0;
+    for (const row of rows) {
+      const key = ctx.normalize(row.phoneme);
+      const hits = activeGroups.filter((entry) => entry.members.has(key));
+      if (hits.length === 0) {
+        ungroupedCount++;
+        continue;
+      }
+      if (hits.length === 1) {
+        const hit = hits[0];
+        const gKey = hit.group.id;
+        row.groupKey = gKey;
+        row.groupLabel = hit.group.name;
+        row.color = hit.color;
+        const existing = comboColorMap.get(gKey);
+        if (existing) {
+          existing.count++;
+        } else {
+          comboColorMap.set(gKey, {
+            label: hit.group.name,
+            color: hit.color,
+            count: 1,
+            order: ctx.customGroups.indexOf(hit.group),
+          });
+        }
+      } else {
+        const gKey = hits.map((h) => h.group.id).join("+");
+        const label = hits.map((h) => h.group.name).join(" · ");
+        let existing = comboColorMap.get(gKey);
+        if (!existing) {
+          existing = {
+            label,
+            color: getGroupPaletteColor(nextComboColorIndex++),
+            count: 0,
+            order: 1000 + nextComboColorIndex,
+          };
+          comboColorMap.set(gKey, existing);
+        }
+        existing.count++;
+        row.groupKey = gKey;
+        row.groupLabel = label;
+        row.color = existing.color;
+      }
+    }
+
+    const legend: GroupLegendEntry[] = [...comboColorMap.entries()]
+      .sort((a, b) => a[1].order - b[1].order)
+      .map(([key, entry]) => ({
+        key,
+        label: entry.label,
+        color: entry.color,
+        phonemeCount: entry.count,
+      }));
+
+    if (ungroupedCount > 0 && legend.length > 0) {
+      for (const row of rows) {
+        if (!row.groupKey) {
+          row.groupKey = UNGROUPED_KEY;
+          row.groupLabel = "Other";
+          row.color = UNGROUPED_COLOR;
+        }
+      }
+      legend.push({
+        key: UNGROUPED_KEY,
+        label: "Other",
+        color: UNGROUPED_COLOR,
+        phonemeCount: ungroupedCount,
+      });
+    }
+    return legend;
+  }
+
+  if (
+    ctx.inventoryMode === "lexurgy" &&
+    ctx.lexurgy &&
+    ctx.lexurgySelectors &&
+    ctx.lexurgySelectors.length > 0
+  ) {
+    const lexurgy = ctx.lexurgy;
+    const featureMap = new Map(lexurgy.features.map((f) => [f.name, f]));
+    const classMemberSets = new Map<string, Set<string>>();
+    for (const [name, members] of lexurgy.classes) {
+      classMemberSets.set(name, new Set(members.map((m) => ctx.normalize(m))));
+    }
+
+    type ActiveSelector =
+      | { kind: "class"; name: string; members: Set<string> }
+      | { kind: "feature"; name: string; featKind: "binary" | "multivalued"; values: string[] };
+
+    const activeSelectors: ActiveSelector[] = [];
+    for (const rawSel of ctx.lexurgySelectors) {
+      if (rawSel.startsWith("class:")) {
+        const name = rawSel.slice("class:".length);
+        const members = classMemberSets.get(name);
+        if (members) activeSelectors.push({ kind: "class", name, members });
+      } else if (rawSel.startsWith("feature:")) {
+        const name = rawSel.slice("feature:".length);
+        const def = featureMap.get(name);
+        if (def) {
+          activeSelectors.push({
+            kind: "feature",
+            name: def.name,
+            featKind: def.kind,
+            values: def.values,
+          });
+        }
+      }
+    }
+
+    if (activeSelectors.length === 0) return [];
+
+    // Evaluate each row across the active selector dimensions (forming a feature tensor).
+    const rowCombos = new Map<PhonemeRow, { key: string; sortTuple: number[] }>();
+    const comboStats = new Map<string, { label: string; sortTuple: number[]; count: number }>();
+
+    for (const row of rows) {
+      const normP = ctx.normalize(row.phoneme);
+      const baseKey = ctx.tokenBaseKey.get(row.phoneme) ?? normP;
+      const feats = ctx.tokenFeatures.get(row.phoneme) ?? {};
+
+      // Check whether this phoneme matched any class or multivalued feature (used for implicit binary defaults).
+      const matchedNonBinary = activeSelectors.some((sel) => {
+        if (sel.kind === "class") return sel.members.has(normP) || sel.members.has(baseKey);
+        if (sel.featKind === "multivalued") return Boolean(feats[sel.name]);
+        return false;
+      });
+
+      const parts: string[] = [];
+      const sortTuple: number[] = [];
+
+      for (const sel of activeSelectors) {
+        if (sel.kind === "class") {
+          const hit = sel.members.has(normP) || sel.members.has(baseKey);
+          if (hit) {
+            parts.push(sel.name);
+            sortTuple.push(0);
+          } else {
+            sortTuple.push(999);
+          }
+        } else if (sel.featKind === "multivalued") {
+          const val = feats[sel.name];
+          if (val) {
+            parts.push(val);
+            const idx = sel.values.indexOf(val);
+            sortTuple.push(idx >= 0 ? idx : 500);
+          } else {
+            sortTuple.push(999);
+          }
+        } else {
+          // Binary feature
+          const explicit = feats[sel.name];
+          if (explicit) {
+            parts.push(explicit);
+            sortTuple.push(explicit.startsWith("+") ? 0 : 1);
+          } else if (
+            activeSelectors.length === 1 ||
+            lexurgy.diacriticFeatures.has(sel.name) ||
+            matchedNonBinary
+          ) {
+            parts.push(`-${sel.name}`);
+            sortTuple.push(1);
+          } else {
+            sortTuple.push(999);
+          }
+        }
+      }
+
+      if (parts.length === 0) continue;
+      const comboKey = parts.join(" · ");
+      rowCombos.set(row, { key: comboKey, sortTuple });
+      const existing = comboStats.get(comboKey);
+      if (existing) {
+        existing.count++;
+      } else {
+        comboStats.set(comboKey, { label: comboKey, sortTuple, count: 1 });
+      }
+    }
+
+    if (comboStats.size === 0) return [];
+
+    // Sort combinations deterministically by declaration/value order so colors stay stable.
+    const sortedCombos = [...comboStats.entries()].sort((a, b) => {
+      const ta = a[1].sortTuple;
+      const tb = b[1].sortTuple;
+      const len = Math.min(ta.length, tb.length);
+      for (let i = 0; i < len; i++) {
+        if (ta[i] !== tb[i]) return ta[i] - tb[i];
+      }
+      return a[0].localeCompare(b[0]);
+    });
+
+    const colorByCombo = new Map<string, string>();
+    const legend: GroupLegendEntry[] = sortedCombos.map(([key, info], idx) => {
+      const color = getGroupPaletteColor(idx);
+      colorByCombo.set(key, color);
+      return {
+        key,
+        label: info.label,
+        color,
+        phonemeCount: info.count,
+      };
+    });
+
+    let ungroupedCount = 0;
+    for (const row of rows) {
+      const combo = rowCombos.get(row);
+      if (combo) {
+        row.groupKey = combo.key;
+        row.groupLabel = combo.key;
+        row.color = colorByCombo.get(combo.key);
+      } else {
+        ungroupedCount++;
+        row.groupKey = UNGROUPED_KEY;
+        row.groupLabel = "Other";
+        row.color = UNGROUPED_COLOR;
+      }
+    }
+
+    if (ungroupedCount > 0) {
+      legend.push({
+        key: UNGROUPED_KEY,
+        label: "Other",
+        color: UNGROUPED_COLOR,
+        phonemeCount: ungroupedCount,
+      });
+    }
+
+    return legend;
+  }
+
+  return [];
 }
 
 function pct(value: number): string {

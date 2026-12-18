@@ -1,7 +1,7 @@
 import { TFile, normalizePath, parseYaml, type App } from "obsidian";
 import { listVaultFiles } from "../utils/vault";
 import { extractLexurgyPhonology, type LexurgyPhonology } from "./lexurgy";
-import type { PhonemeStatsDoc, PhonStatsInput } from "./model";
+import { collectCustomPhonemes, type PhonemeStatsDoc, type PhonStatsInput } from "./model";
 
 export interface ResolvedCorpus {
   words: string[];
@@ -202,7 +202,7 @@ export async function collectCorpus(
   }
 
   const preservedChars = collectPreservedChars(
-    doc.phonology.mode === "custom" ? doc.phonology.customPhonemes : [],
+    doc.phonology.mode === "custom" ? collectCustomPhonemes(doc.phonology.groups) : [],
     lexurgyPhonology
   );
 

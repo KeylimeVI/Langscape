@@ -1,7 +1,18 @@
+export interface LexurgyFeatureDef {
+  name: string;
+  kind: "binary" | "multivalued";
+  values: string[];
+  /** Default value marked with `*` in Lexurgy, if any. */
+  defaultValue?: string;
+  isSyllable: boolean;
+}
+
 export interface LexurgyDiacritic {
   symbol: string;
   position: "after" | "before";
   isSyllable: boolean;
+  /** Feature assignments applied when this diacritic attaches to a symbol. */
+  features: Record<string, string>;
 }
 
 export interface LexurgyPhonology {
@@ -9,10 +20,14 @@ export interface LexurgyPhonology {
   symbols: string[];
   /** Declared `Diacritic` entries (segmental and syllable-level). */
   diacritics: LexurgyDiacritic[];
+  /** Declared non-syllable `Feature` definitions (binary and multivalued). */
+  features: LexurgyFeatureDef[];
+  /** Resolved per-symbol feature assignments: symbol -> { featureName: value }. */
+  symbolFeatures: Map<string, Record<string, string>>;
   /** Resolved `Class` definitions mapping class name -> member symbols. */
   classes: Map<string, string[]>;
-  /** Coarse category inferred from features or classes (e.g. "vowel", "consonant"). */
-  categories: Map<string, string>;
+  /** Feature names set by at least one segmental `Diacritic` (e.g. aspirated, long, nasal). */
+  diacriticFeatures: Set<string>;
 }
 
 /** Strip unescaped `#` comments from a single Lexurgy line. */
@@ -35,7 +50,7 @@ function unescapeLexurgyToken(raw: string): string {
     .normalize("NFC");
 }
 
-/** Split a string on commas outside `[...]` brackets, respecting `\` escapes. */
+/** Split a string on commas outside `[...]` / `(...)` / `{...}` brackets, respecting `\` escapes. */
 function splitTopLevelCommas(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -66,9 +81,8 @@ function parseFeatureTokens(matrixContent: string): string[] {
 }
 
 /**
- * Extract phoneme symbols, diacritics, and classes from a Lexurgy `.lsc` file.
- * Supports `Feature (syllable)`, single and comma-separated `Symbol`,
- * `Diacritic`, and single- or multi-line `Class` declarations.
+ * Extract phoneme symbols, diacritics, features (binary & multivalued),
+ * per-symbol feature assignments, and classes from a Lexurgy `.lsc` file.
  */
 export function extractLexurgyPhonology(source: string): LexurgyPhonology {
   const rawLines = source.split(/\r?\n/);
@@ -77,36 +91,114 @@ export function extractLexurgyPhonology(source: string): LexurgyPhonology {
   const diacritics: LexurgyDiacritic[] = [];
   const seenDiacritics = new Set<string>();
   const rawClasses = new Map<string, string[]>();
-  const categories = new Map<string, string>();
+  const features: LexurgyFeatureDef[] = [];
+  const featureByLowerName = new Map<string, LexurgyFeatureDef>();
+  const valueToFeature = new Map<string, { featureName: string; value: string }>();
   const syllableFeatureTokens = new Set<string>();
+  const symbolFeatures = new Map<string, Record<string, string>>();
+  const diacriticFeatures = new Set<string>();
 
-const addSymbol = (sym: string, features?: readonly string[]) => {
+  const registerFeature = (def: LexurgyFeatureDef) => {
+    const lower = def.name.toLowerCase();
+    if (featureByLowerName.has(lower)) return;
+    featureByLowerName.set(lower, def);
+    if (!def.isSyllable) {
+      features.push(def);
+    }
+    for (const v of def.values) {
+      const vl = v.toLowerCase();
+      if (def.isSyllable) {
+        syllableFeatureTokens.add(vl);
+      } else {
+        valueToFeature.set(vl, { featureName: def.name, value: v });
+      }
+    }
+    if (def.isSyllable) {
+      syllableFeatureTokens.add(lower);
+    }
+  };
+
+  const resolveFeatureTokens = (tokens: readonly string[]): Record<string, string> => {
+    const resolved: Record<string, string> = {};
+    for (const rawTok of tokens) {
+      const tok = rawTok.trim();
+      if (!tok || tok === "!" || tok === "*") continue;
+      const lower = tok.toLowerCase();
+
+      // Exact value match (e.g. `labial`, `+voice`, `-voice`, `vowel`).
+      const mapped = valueToFeature.get(lower);
+      if (mapped) {
+        resolved[mapped.featureName] = mapped.value;
+        continue;
+      }
+
+      if (tok.startsWith("+") || tok.startsWith("-")) {
+        const sign = tok[0];
+        const base = tok.slice(1).trim();
+        if (!base) continue;
+        if (syllableFeatureTokens.has(lower) || syllableFeatureTokens.has(base.toLowerCase())) {
+          continue;
+        }
+        const existing = featureByLowerName.get(base.toLowerCase());
+        const featName = existing ? existing.name : base;
+        if (!existing) {
+          registerFeature({
+            name: featName,
+            kind: "binary",
+            values: [`+${featName}`, `-${featName}`],
+            isSyllable: false,
+          });
+        }
+        resolved[featName] = `${sign}${featName}`;
+        continue;
+      }
+
+      if (syllableFeatureTokens.has(lower)) continue;
+
+      // Bare undeclared feature token (treat as privative/binary feature).
+      const existing = featureByLowerName.get(lower);
+      const featName = existing ? existing.name : tok;
+      if (!existing) {
+        registerFeature({
+          name: featName,
+          kind: "binary",
+          values: [`+${featName}`, `-${featName}`],
+          isSyllable: false,
+        });
+      }
+      resolved[featName] = `+${featName}`;
+    }
+    return resolved;
+  };
+
+  const defaultMultivaluedFeatures = (): Record<string, string> => {
+    const defaults: Record<string, string> = {};
+    for (const def of features) {
+      if (def.defaultValue) {
+        defaults[def.name] = def.defaultValue;
+      }
+    }
+    return defaults;
+  };
+
+  const addSymbol = (sym: string, featTokens?: readonly string[]) => {
     const clean = unescapeLexurgyToken(sym);
     if (!clean) return;
     if (!seenSymbols.has(clean)) {
       seenSymbols.add(clean);
       symbols.push(clean);
     }
-    if (features && !categories.has(clean)) {
-      const lower = features.map((f) => f.toLowerCase());
-      const isExplicitConsonant =
-        lower.includes("+consonant") ||
-        lower.includes("consonant") ||
-        lower.includes("+cons") ||
-        lower.includes("-vowel") ||
-        lower.some((f) =>
-          /^(?:\+)?(?:stop|plosive|fricative|affricate|nasal|liquid|glide|approximant|obstruent|sibilant|lateral|rhotic|trill|tap|flap)$/.test(f)
-        );
-      if (
-        lower.includes("+vowel") ||
-        lower.includes("vowel") ||
-        lower.includes("+syl") ||
-        lower.includes("+syllabic") ||
-        (!isExplicitConsonant && (lower.includes("-consonant") || lower.includes("-cons")))
-      ) {
-        categories.set(clean, "vowel");
-      } else if (isExplicitConsonant) {
-        categories.set(clean, "consonant");
+    if (featTokens && featTokens.length > 0) {
+      const merged: Record<string, string> = {
+        ...defaultMultivaluedFeatures(),
+        ...(symbolFeatures.get(clean) ?? {}),
+        ...resolveFeatureTokens(featTokens),
+      };
+      symbolFeatures.set(clean, merged);
+    } else if (!symbolFeatures.has(clean)) {
+      const defaults = defaultMultivaluedFeatures();
+      if (Object.keys(defaults).length > 0) {
+        symbolFeatures.set(clean, defaults);
       }
     }
   };
@@ -121,26 +213,56 @@ const addSymbol = (sym: string, features?: readonly string[]) => {
     // Lexurgy declarations are top-level statements and never contain rule arrows (`=>`).
     if (/^[ \t]/.test(uncommented) || /=>/.test(stripped)) continue;
 
-    // Feature (syllable) +stress, tone(high, low)
-    const syllableFeatureMatch = /^Feature\s*\(\s*syllable\s*\)\s+(.+)$/i.exec(stripped);
-    if (syllableFeatureMatch) {
-      for (const part of splitTopLevelCommas(syllableFeatureMatch[1])) {
+    // Feature [(syllable)] ...
+    const featureMatch = /^Feature\s*(?:\(\s*([^)]+)\s*\))?\s+(.+)$/i.exec(stripped);
+    if (featureMatch) {
+      const mod = (featureMatch[1] ?? "").trim().toLowerCase();
+      const isSyllable = mod === "syllable";
+      for (const part of splitTopLevelCommas(featureMatch[2])) {
         const clean = part.trim();
         if (!clean) continue;
         const multi = /^([A-Za-z0-9_-]+)\s*\(([^)]+)\)/.exec(clean);
         if (multi) {
-          syllableFeatureTokens.add(multi[1].toLowerCase());
-          for (const val of multi[2].split(/[\s,]+/)) {
-            const v = val.replace(/^\*/, "").trim().toLowerCase();
-            if (v) syllableFeatureTokens.add(v);
+          const name = multi[1].trim();
+          const values: string[] = [];
+          let defaultValue: string | undefined;
+          for (const rawVal of multi[2].split(/[\s,]+/)) {
+            const trimmed = rawVal.trim();
+            if (!trimmed) continue;
+            const isDef = trimmed.startsWith("*");
+            const val = isDef ? trimmed.slice(1).trim() : trimmed;
+            if (!val) continue;
+            if (isDef && val.toLowerCase() !== "null") {
+              defaultValue = val;
+            }
+            if (val.toLowerCase() !== "null" && !values.includes(val)) {
+              values.push(val);
+            }
+          }
+          if (name && values.length > 0) {
+            registerFeature({
+              name,
+              kind: "multivalued",
+              values,
+              defaultValue,
+              isSyllable,
+            });
           }
         } else {
-          const base = clean.replace(/^[+-]/, "").trim().toLowerCase();
-          if (base) {
-            syllableFeatureTokens.add(base);
-            syllableFeatureTokens.add(`+${base}`);
-            syllableFeatureTokens.add(`-${base}`);
-          }
+          // Binary feature: `+voice`, `-voice`, `*+voice`, `*-voice`, or `voice`.
+          const isDef = clean.startsWith("*");
+          const withoutStar = isDef ? clean.slice(1).trim() : clean;
+          const sign = withoutStar.startsWith("+") || withoutStar.startsWith("-") ? withoutStar[0] : "";
+          const base = withoutStar.replace(/^[+-]/, "").trim();
+          if (!base) continue;
+          const defaultValue = isDef && sign ? `${sign}${base}` : undefined;
+          registerFeature({
+            name: base,
+            kind: "binary",
+            values: [`+${base}`, `-${base}`],
+            defaultValue,
+            isSyllable,
+          });
         }
       }
       continue;
@@ -162,7 +284,6 @@ const addSymbol = (sym: string, features?: readonly string[]) => {
               : [];
           addSymbol(sym, feats);
         } else if (bracketIdx < 0) {
-          // Could be space-separated? Lexurgy uses commas, so treat whole token as symbol.
           addSymbol(trimmed);
         }
       }
@@ -176,7 +297,7 @@ const addSymbol = (sym: string, features?: readonly string[]) => {
       const bracketIdx = rest.indexOf("[");
       const head = (bracketIdx >= 0 ? rest.slice(0, bracketIdx) : rest).trim();
       const closeIdx = bracketIdx >= 0 ? rest.indexOf("]", bracketIdx) : -1;
-      const feats =
+      const featTokens =
         bracketIdx >= 0 && closeIdx > bracketIdx
           ? parseFeatureTokens(rest.slice(bracketIdx + 1, closeIdx))
           : [];
@@ -193,15 +314,21 @@ const addSymbol = (sym: string, features?: readonly string[]) => {
         seenDiacritics.add(sym);
         const position: "after" | "before" = modifiers.includes("before") ? "before" : "after";
         const isSyllable =
-          feats.length > 0 &&
-          feats.every((f) => {
+          featTokens.length > 0 &&
+          featTokens.every((f) => {
             const lower = f.toLowerCase();
             return (
               syllableFeatureTokens.has(lower) ||
               syllableFeatureTokens.has(lower.replace(/^[+-]/, ""))
             );
           });
-        diacritics.push({ symbol: sym, position, isSyllable });
+        const resolved = isSyllable ? {} : resolveFeatureTokens(featTokens);
+        if (!isSyllable) {
+          for (const key of Object.keys(resolved)) {
+            diacriticFeatures.add(key);
+          }
+        }
+        diacritics.push({ symbol: sym, position, isSyllable, features: resolved });
       }
       continue;
     }
@@ -260,23 +387,32 @@ const addSymbol = (sym: string, features?: readonly string[]) => {
 
   for (const name of rawClasses.keys()) {
     const members = resolveClass(name);
-    const lowerName = name.toLowerCase();
-    const inferredCat =
-      lowerName === "v" || lowerName.includes("vowel")
-        ? "vowel"
-        : lowerName === "c" ||
-            /(?:consonant|cons|stop|plosive|fricative|affricate|nasal|liquid|glide|approximant|obstruent|sibilant|lateral|rhotic|trill|tap|flap)/.test(
-              lowerName
-            )
-          ? "consonant"
-          : undefined;
     for (const member of members) {
       addSymbol(member);
-      if (inferredCat && !categories.has(member)) {
-        categories.set(member, inferredCat);
-      }
     }
   }
 
-  return { symbols, diacritics, classes, categories };
+  return { symbols, diacritics, features, symbolFeatures, classes, diacriticFeatures };
+}
+
+/** Pick sensible default Lexurgy selectors (e.g. vowel/consonant split) when the user hasn't customized them yet. */
+export function suggestDefaultLexurgySelectors(phon: LexurgyPhonology): string[] {
+  const typeFeat = phon.features.find((f) => f.name.toLowerCase() === "type");
+  if (typeFeat) return [`feature:${typeFeat.name}`];
+
+  const classNames = [...phon.classes.keys()];
+  const vowelClass = classNames.find((c) => /^(?:v|vowels?)$/i.test(c));
+  const consClass = classNames.find((c) => /^(?:c|cons|consonants?)$/i.test(c));
+  if (vowelClass && consClass) {
+    return [`class:${consClass}`, `class:${vowelClass}`];
+  }
+
+  const vowelFeat = phon.features.find((f) => /^(?:vowel|syl|syllabic)$/i.test(f.name));
+  const consFeat = phon.features.find((f) => /^(?:consonant|cons)$/i.test(f.name));
+  if (vowelFeat && consFeat) {
+    return [`feature:${consFeat.name}`, `feature:${vowelFeat.name}`];
+  }
+  if (vowelFeat) return [`feature:${vowelFeat.name}`];
+
+  return [];
 }

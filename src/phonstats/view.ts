@@ -1,13 +1,7 @@
-import { Notice, setIcon, TextFileView, type WorkspaceLeaf } from "obsidian";
+import { Menu, Notice, setIcon, TextFileView, type WorkspaceLeaf } from "obsidian";
 import { t } from "../i18n";
 import type { LashCompletionData } from "../lash/autocomplete";
-import {
-  addChipRemove,
-  copyTextToClipboard,
-  makeAddMoreBtn,
-  makeOptionBtn,
-  makePickerPill,
-} from "../lash/visual-controls";
+import { copyTextToClipboard, makePickerPill } from "../lash/visual-controls";
 import type { PathOption } from "../ui/path-picker";
 import { describeError } from "../utils/errors";
 import { listVaultFiles, listVaultFolders } from "../utils/vault";
@@ -15,17 +9,22 @@ import {
   analyzeWords,
   formatReportCsv,
   formatReportMarkdown,
+  getGroupPaletteColor,
+  UNGROUPED_COLOR,
   type PhonemeRow,
   type PhonemeStatsReport,
 } from "./analyze";
 import { collectCorpus } from "./corpus";
-import type { LexurgyPhonology } from "./lexurgy";
+import { suggestDefaultLexurgySelectors, type LexurgyPhonology } from "./lexurgy";
 import {
+  collectCustomPhonemes,
   formatPhonemeList,
+  nextPhonGroupId,
   nextPhonInputId,
   parsePhonemeList,
   readPhonemeStatsDoc,
   serializePhonemeStatsDoc,
+  type PhonemeGroup,
   type PhonemeStatsDoc,
   type PhonStatsInput,
   type PhonStatsInputKind,
@@ -34,24 +33,55 @@ import {
 export const PHONEME_STATS_VIEW_TYPE = "langscape-phoneme-stats";
 export const PHONEME_STATS_EXTENSION = "phonstats";
 
-type StatsTab = "phonemes" | "bigrams" | "lengths";
-type SortKey = "count" | "phoneme" | "words" | "initial" | "medial" | "final";
-type CategoryFilter = "all" | "vowel" | "consonant";
+type ChartView = "phonemes" | "bigrams" | "lengths";
+type ChartMetric = "all" | "words" | "initial" | "medial" | "final";
+
+interface ChartBarDatum {
+  label: string;
+  pct: number;
+  count: number;
+  color: string;
+  groupLabel?: string;
+  tooltipLines: string[];
+}
+
+const DEFAULT_BAR_COLOR = "var(--langscape-ps-bar-default, #7ea8c9)";
+const GROUP_ALL = "__all__";
+
+function computeYAxisScale(maxPct: number): { max: number; ticks: number[] } {
+  const safeMax = Math.max(maxPct, 1);
+  const steps = [1, 2, 5, 10, 20, 25];
+  let step = steps[steps.length - 1];
+  for (const candidate of steps) {
+    const count = Math.ceil(safeMax / candidate);
+    if (count >= 4 && count <= 8) {
+      step = candidate;
+      break;
+    }
+    if (count < 4) {
+      step = candidate;
+      break;
+    }
+  }
+  const max = Math.max(step, Math.ceil(safeMax / step) * step);
+  const ticks: number[] = [];
+  for (let v = 0; v <= max; v += step) {
+    ticks.push(v);
+  }
+  return { max, ticks };
+}
 
 export class PhonemeStatsView extends TextFileView {
   private isOpen = false;
-  private revision = 0;
   private computeToken = 0;
   private source = "";
   private doc: PhonemeStatsDoc | null = null;
   private parseError: string | null = null;
 
-  private addingInput = false;
-  private activeTab: StatsTab = "phonemes";
-  private sortBy: SortKey = "count";
-  private sortDesc = true;
-  private filterQuery = "";
-  private categoryFilter: CategoryFilter = "all";
+  private chartView: ChartView = "phonemes";
+  private metric: ChartMetric = "all";
+  private showTable = false;
+  private groupFilter: string = GROUP_ALL;
 
   private report: PhonemeStatsReport | null = null;
   private corpusWarnings: string[] = [];
@@ -59,8 +89,7 @@ export class PhonemeStatsView extends TextFileView {
   private vaultCache: LashCompletionData | null = null;
 
   private resultsHost: HTMLElement | null = null;
-  private phonologyHintHost: HTMLElement | null = null;
-  private lexurgySummaryHost: HTMLElement | null = null;
+  private lexurgyControlsHost: HTMLElement | null = null;
   private debounceTimer: number | null = null;
   private vaultRefreshTimer: number | null = null;
 
@@ -119,7 +148,6 @@ export class PhonemeStatsView extends TextFileView {
 
   async onClose(): Promise<void> {
     this.isOpen = false;
-    this.revision++;
     this.computeToken++;
     if (this.debounceTimer !== null) {
       window.clearTimeout(this.debounceTimer);
@@ -130,8 +158,7 @@ export class PhonemeStatsView extends TextFileView {
       this.vaultRefreshTimer = null;
     }
     this.resultsHost = null;
-    this.phonologyHintHost = null;
-    this.lexurgySummaryHost = null;
+    this.lexurgyControlsHost = null;
     this.vaultCache = null;
     this.contentEl.empty();
   }
@@ -143,10 +170,9 @@ export class PhonemeStatsView extends TextFileView {
   setViewData(data: string, clear: boolean): void {
     if (!clear && data === this.source && (this.doc || this.parseError !== null)) return;
     this.source = data;
-    this.revision++;
     this.parseError = null;
     this.doc = null;
-    this.addingInput = false;
+    this.groupFilter = GROUP_ALL;
     try {
       this.doc = readPhonemeStatsDoc(data);
     } catch (error) {
@@ -160,7 +186,6 @@ export class PhonemeStatsView extends TextFileView {
 
   clear(): void {
     this.source = "";
-    this.revision++;
     this.doc = null;
     this.parseError = null;
     this.report = null;
@@ -169,7 +194,10 @@ export class PhonemeStatsView extends TextFileView {
     if (this.isOpen) this.render();
   }
 
-  private commit(doc: PhonemeStatsDoc, opts: { rerender?: boolean; debounceMs?: number } = {}): void {
+  private commit(
+    doc: PhonemeStatsDoc,
+    opts: { rerender?: boolean; debounceMs?: number } = {}
+  ): void {
     this.doc = doc;
     this.source = serializePhonemeStatsDoc(doc);
     this.requestSave();
@@ -284,6 +312,14 @@ export class PhonemeStatsView extends TextFileView {
     return options;
   }
 
+  private effectiveLexurgySelectors(doc: PhonemeStatsDoc, phon: LexurgyPhonology | null): string[] {
+    if (!phon) return [];
+    if (doc.phonology.lexurgySelectorsCustomized || doc.phonology.lexurgySelectors.length > 0) {
+      return doc.phonology.lexurgySelectors;
+    }
+    return suggestDefaultLexurgySelectors(phon);
+  }
+
   async recompute(): Promise<void> {
     const doc = this.doc;
     if (!doc) return;
@@ -298,19 +334,23 @@ export class PhonemeStatsView extends TextFileView {
       const phonemes =
         doc.phonology.mode === "lexurgy"
           ? corpus.lexurgyPhonology?.symbols ?? []
-          : doc.phonology.customPhonemes;
+          : collectCustomPhonemes(doc.phonology.groups);
+
+      const lexurgySelectors =
+        doc.phonology.mode === "lexurgy"
+          ? this.effectiveLexurgySelectors(doc, corpus.lexurgyPhonology)
+          : [];
 
       this.report = analyzeWords(corpus.words, {
         inventoryMode: doc.phonology.mode,
         phonemes,
-        diacritics:
-          doc.phonology.mode === "lexurgy" ? corpus.lexurgyPhonology?.diacritics : undefined,
-        categories:
-          doc.phonology.mode === "lexurgy" ? corpus.lexurgyPhonology?.categories : undefined,
+        customGroups: doc.phonology.mode === "custom" ? doc.phonology.groups : undefined,
+        lexurgy: doc.phonology.mode === "lexurgy" ? corpus.lexurgyPhonology : null,
+        lexurgySelectors,
         caseSensitive: doc.phonology.caseSensitive,
       });
 
-      this.renderLexurgySummary();
+      this.renderLexurgyControls();
       this.renderResults();
     } catch (error) {
       if (token !== this.computeToken || !this.isOpen) return;
@@ -323,8 +363,7 @@ export class PhonemeStatsView extends TextFileView {
   private render(): void {
     this.contentEl.empty();
     this.resultsHost = null;
-    this.phonologyHintHost = null;
-    this.lexurgySummaryHost = null;
+    this.lexurgyControlsHost = null;
     if (!this.doc && this.parseError === null) return;
 
     const shell = this.contentEl.createDiv({ cls: "langscape-ps-shell" });
@@ -334,25 +373,23 @@ export class PhonemeStatsView extends TextFileView {
       titleWrap.createSpan({ cls: "langscape-ps-icon", attr: { "aria-hidden": "true" } }),
       this.getIcon()
     );
-    const heading = titleWrap.createDiv();
-    heading.createEl("h2", { text: this.getDisplayText() });
-    heading.createEl("p", { text: t("phonstats.subtitle") });
+    titleWrap.createEl("h2", { text: this.getDisplayText() });
 
     if (!this.doc) {
       this.renderRecovery(shell);
       return;
     }
 
-    const refreshBtn = header.createEl("button", {
-      cls: "langscape-ps-btn",
-      attr: { type: "button" },
+    const menuBtn = header.createEl("button", {
+      cls: "clickable-icon langscape-ps-menu-btn",
+      attr: {
+        type: "button",
+        "aria-label": t("phonstats.menuAria"),
+        "data-ps-menu": "true",
+      },
     });
-    setIcon(refreshBtn.createSpan({ attr: { "aria-hidden": "true" } }), "refresh-cw");
-    refreshBtn.createSpan({ text: t("phonstats.refresh") });
-    refreshBtn.addEventListener("click", () => {
-      this.vaultCache = null;
-      void this.recompute();
-    });
+    setIcon(menuBtn, "more-vertical");
+    menuBtn.addEventListener("click", (event) => this.openOptionsMenu(event, menuBtn));
 
     const configGrid = shell.createDiv({ cls: "langscape-ps-config" });
     this.renderInputsCard(configGrid, this.doc);
@@ -362,10 +399,111 @@ export class PhonemeStatsView extends TextFileView {
     this.renderResults();
   }
 
+  /** Build the native Obsidian three-dots menu containing views, extra metrics, table toggle, and exports. */
+  buildOptionsMenu(): Menu {
+    const menu = new Menu();
+
+    const addViewItem = (view: ChartView, label: string, icon: string) => {
+      menu.addItem((item) => {
+        item
+          .setTitle(label)
+          .setIcon(icon)
+          .setChecked(this.chartView === view)
+          .onClick(() => {
+            this.chartView = view;
+            this.renderResults();
+          });
+      });
+    };
+    addViewItem("phonemes", t("phonstats.tab.phonemes"), "bar-chart-2");
+    addViewItem("bigrams", t("phonstats.tab.bigrams"), "git-commit-horizontal");
+    addViewItem("lengths", t("phonstats.tab.lengths"), "ruler");
+
+    menu.addSeparator();
+
+    const addMetricItem = (metric: ChartMetric, label: string) => {
+      menu.addItem((item) => {
+        item
+          .setTitle(label)
+          .setChecked(this.chartView === "phonemes" && this.metric === metric)
+          .onClick(() => {
+            this.chartView = "phonemes";
+            this.metric = metric;
+            this.renderResults();
+          });
+      });
+    };
+    addMetricItem("all", t("phonstats.metric.all"));
+    addMetricItem("words", t("phonstats.metric.words"));
+    addMetricItem("initial", t("phonstats.metric.initial"));
+    addMetricItem("medial", t("phonstats.metric.medial"));
+    addMetricItem("final", t("phonstats.metric.final"));
+
+    menu.addSeparator();
+
+    menu.addItem((item) => {
+      item
+        .setTitle(t("phonstats.menu.showTable"))
+        .setIcon("table")
+        .setChecked(this.showTable)
+        .onClick(() => {
+          this.showTable = !this.showTable;
+          this.renderResults();
+        });
+    });
+
+    menu.addSeparator();
+
+    menu.addItem((item) => {
+      item
+        .setTitle(t("phonstats.refresh"))
+        .setIcon("refresh-cw")
+        .onClick(() => {
+          this.vaultCache = null;
+          void this.recompute();
+        });
+    });
+
+    if (this.report && this.report.phonemes.length > 0) {
+      const report = this.report;
+      menu.addItem((item) => {
+        item
+          .setTitle(t("phonstats.copyMarkdown"))
+          .setIcon("copy")
+          .onClick(async () => {
+            if (await copyTextToClipboard(formatReportMarkdown(report), this.contentEl.ownerDocument)) {
+              new Notice(t("phonstats.copiedMarkdown"));
+            }
+          });
+      });
+      menu.addItem((item) => {
+        item
+          .setTitle(t("phonstats.copyCsv"))
+          .setIcon("download")
+          .onClick(async () => {
+            if (await copyTextToClipboard(formatReportCsv(report), this.contentEl.ownerDocument)) {
+              new Notice(t("phonstats.copiedCsv"));
+            }
+          });
+      });
+    }
+
+    return menu;
+  }
+
+  private openOptionsMenu(event: MouseEvent, anchor: HTMLElement): void {
+    const menu = this.buildOptionsMenu();
+    const rect = anchor.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      menu.showAtPosition({ x: rect.right, y: rect.bottom + 4 });
+    } else {
+      menu.showAtMouseEvent(event);
+    }
+  }
+
   private renderRecovery(shell: HTMLElement): void {
     const recovery = shell.createDiv({ cls: "langscape-ps-card langscape-ps-recovery" });
     recovery.createEl("h3", { text: t("phonstats.recoveryTitle") });
-    recovery.createEl("p", { text: t("phonstats.recoveryDesc") });
     const textarea = recovery.createEl("textarea", {
       cls: "langscape-recipe-source",
       attr: { rows: "9", spellcheck: "false" },
@@ -393,92 +531,46 @@ export class PhonemeStatsView extends TextFileView {
     const heading = card.createDiv({ cls: "langscape-ps-card-head" });
     heading.createEl("h3", { text: t("phonstats.inputsHeading") });
 
+    const addBtn = heading.createEl("button", {
+      cls: "langscape-ps-mini-btn",
+      attr: { type: "button", "data-ps-add-input": "true" },
+    });
+    setIcon(addBtn.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+    addBtn.createSpan({ text: t("phonstats.addInput") });
+    addBtn.addEventListener("click", () => {
+      if (!this.doc) return;
+      this.commit({
+        ...this.doc,
+        inputs: [...this.doc.inputs, this.createBlankInput("text")],
+      });
+    });
+
     if (doc.inputs.length === 0) {
-      card.createEl("p", { cls: "langscape-ps-hint", text: t("phonstats.inputsEmptyHint") });
-      this.renderInputOptions(card);
+      const emptyBtn = card.createEl("button", {
+        cls: "langscape-ps-btn",
+        text: t("phonstats.addInput"),
+        attr: { type: "button", "data-ps-add-empty-input": "true" },
+      });
+      emptyBtn.addEventListener("click", () => {
+        if (!this.doc) return;
+        this.commit({
+          ...this.doc,
+          inputs: [this.createBlankInput("text")],
+        });
+      });
       return;
     }
 
-    const chipsRow = card.createDiv({ cls: "langscape-ps-chips" });
+    const list = card.createDiv({ cls: "langscape-ps-input-list" });
     for (const input of doc.inputs) {
-      this.renderInputChip(chipsRow, input);
-    }
-    makeAddMoreBtn(
-      chipsRow,
-      "langscape-f-opt-input",
-      "data-ps-add-input",
-      t("phonstats.addInput"),
-      this.addingInput,
-      () => {
-        this.addingInput = !this.addingInput;
-        this.render();
-      }
-    );
-
-    if (this.addingInput) {
-      const panel = card.createDiv({ cls: "langscape-f-add-panel" });
-      this.renderInputOptions(panel);
+      this.renderInputRow(list, input, doc.inputs.length > 1);
     }
   }
 
-  private renderInputOptions(parent: HTMLElement): void {
-    const row = parent.createDiv({ cls: "langscape-ps-option-row" });
-    const addKind = (kind: PhonStatsInputKind) => {
-      if (!this.doc) return;
-      const next = this.createBlankInput(kind);
-      this.addingInput = false;
-      this.commit({ ...this.doc, inputs: [...this.doc.inputs, next] });
-    };
-    makeOptionBtn(
-      row,
-      "langscape-f-opt-input",
-      "folders",
-      t("phonstats.input.folderProperty"),
-      "data-ps-input-kind",
-      "folder-property",
-      () => addKind("folder-property")
-    );
-    makeOptionBtn(
-      row,
-      "langscape-f-opt-input",
-      "folder",
-      t("phonstats.input.folderTitles"),
-      "data-ps-input-kind",
-      "folder-titles",
-      () => addKind("folder-titles")
-    );
-    makeOptionBtn(
-      row,
-      "langscape-f-opt-input",
-      "tag",
-      t("phonstats.input.noteProperty"),
-      "data-ps-input-kind",
-      "note-property",
-      () => addKind("note-property")
-    );
-    makeOptionBtn(
-      row,
-      "langscape-f-opt-input",
-      "file-text",
-      t("phonstats.input.noteBody"),
-      "data-ps-input-kind",
-      "note-body",
-      () => addKind("note-body")
-    );
-    makeOptionBtn(
-      row,
-      "langscape-f-opt-input",
-      "type",
-      t("phonstats.input.text"),
-      "data-ps-input-kind",
-      "text",
-      () => addKind("text")
-    );
-  }
-
-  private createBlankInput(kind: PhonStatsInputKind): PhonStatsInput {
-    const id = nextPhonInputId();
+  private createBlankInput(kind: PhonStatsInputKind, id = nextPhonInputId()): PhonStatsInput {
     switch (kind) {
+      case "text":
+        return { id, kind, value: "" };
       case "folder-property":
         return { id, kind, folder: "", property: "" };
       case "folder-titles":
@@ -487,8 +579,6 @@ export class PhonemeStatsView extends TextFileView {
         return { id, kind, file: "", property: "" };
       case "note-body":
         return { id, kind, file: "" };
-      case "text":
-        return { id, kind, value: "" };
     }
   }
 
@@ -515,16 +605,73 @@ export class PhonemeStatsView extends TextFileView {
     });
   }
 
-  private renderInputChip(parent: HTMLElement, input: PhonStatsInput): void {
-    const chip = parent.createDiv({
-      cls: `langscape-f-chip langscape-f-chip-input langscape-ps-input-chip${input.kind === "text" ? " is-wide" : ""}`,
-    });
-    chip.dataset.inputKind = input.kind;
+  private renderInputRow(parent: HTMLElement, input: PhonStatsInput, canRemove: boolean): void {
+    const row = parent.createDiv({ cls: "langscape-ps-input-row" });
+    row.dataset.inputKind = input.kind;
 
+    const top = row.createDiv({ cls: "langscape-ps-input-top" });
+    const select = top.createEl("select", {
+      cls: "dropdown langscape-ps-select",
+      attr: { "data-ps-input-kind": input.id, "aria-label": t("phonstats.inputsHeading") },
+    });
+    const kinds: Array<[PhonStatsInputKind, string]> = [
+      ["text", t("phonstats.input.text")],
+      ["folder-property", t("phonstats.input.folderProperty")],
+      ["folder-titles", t("phonstats.input.folderTitles")],
+      ["note-property", t("phonstats.input.noteProperty")],
+      ["note-body", t("phonstats.input.noteBody")],
+    ];
+    for (const [kind, label] of kinds) {
+      const opt = select.createEl("option", { value: kind, text: label });
+      if (kind === input.kind) opt.selected = true;
+    }
+    select.addEventListener("change", () => {
+      const nextKind = select.value as PhonStatsInputKind;
+      this.updateInput(input.id, () => this.createBlankInput(nextKind, input.id));
+    });
+
+    if (input.kind !== "text") {
+      const controls = top.createDiv({ cls: "langscape-ps-input-pickers" });
+      this.renderVaultInputControls(controls, input);
+    }
+
+    if (canRemove) {
+      const rm = top.createEl("button", {
+        cls: "clickable-icon langscape-ps-remove-btn",
+        attr: { type: "button", "aria-label": t("phonstats.remove") },
+      });
+      setIcon(rm, "x");
+      rm.addEventListener("click", () => this.removeInput(input.id));
+    }
+
+    if (input.kind === "text") {
+      const area = row.createEl("textarea", {
+        cls: "langscape-ps-word-input",
+        attr: {
+          rows: "4",
+          placeholder: t("phonstats.input.textPlaceholder"),
+          spellcheck: "false",
+        },
+      });
+      area.value = input.value;
+      area.addEventListener("input", () => {
+        this.updateInput(
+          input.id,
+          (cur) => (cur.kind === "text" ? { ...cur, value: area.value } : cur),
+          { rerender: false, debounceMs: 120 }
+        );
+      });
+    }
+  }
+
+  private renderVaultInputControls(
+    parent: HTMLElement,
+    input: Exclude<PhonStatsInput, { kind: "text" }>
+  ): void {
     switch (input.kind) {
       case "folder-property": {
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-folder",
           icon: "folder",
           label: input.folder || t("lash.visual.chooseFolder"),
@@ -542,9 +689,9 @@ export class PhonemeStatsView extends TextFileView {
             );
           },
         });
-        chip.createSpan({ cls: "langscape-v-colon", text: ":" });
+        parent.createSpan({ cls: "langscape-v-colon", text: ":" });
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-prop",
           icon: "tag",
           label: input.property || t("lash.visual.chooseProperty"),
@@ -566,7 +713,7 @@ export class PhonemeStatsView extends TextFileView {
       }
       case "folder-titles": {
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-folder",
           icon: "folder",
           label: input.folder || t("lash.visual.chooseFolder"),
@@ -584,12 +731,11 @@ export class PhonemeStatsView extends TextFileView {
             );
           },
         });
-        chip.createSpan({ cls: "langscape-ps-chip-tag", text: t("phonstats.input.titlesTag") });
         break;
       }
       case "note-property": {
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-file",
           icon: "file-text",
           label: input.file || t("lash.visual.chooseNote"),
@@ -608,9 +754,9 @@ export class PhonemeStatsView extends TextFileView {
             );
           },
         });
-        chip.createSpan({ cls: "langscape-v-colon", text: ":" });
+        parent.createSpan({ cls: "langscape-v-colon", text: ":" });
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-prop",
           icon: "tag",
           label: input.property || t("lash.visual.chooseProperty"),
@@ -632,7 +778,7 @@ export class PhonemeStatsView extends TextFileView {
       }
       case "note-body": {
         makePickerPill({
-          parent: chip,
+          parent,
           cls: "langscape-v-pill-file",
           icon: "file-text",
           label: input.file || t("lash.visual.chooseNote"),
@@ -651,33 +797,27 @@ export class PhonemeStatsView extends TextFileView {
             );
           },
         });
-        chip.createSpan({ cls: "langscape-ps-chip-tag", text: t("phonstats.input.bodyTag") });
-        break;
-      }
-      case "text": {
-        const icon = chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } });
-        setIcon(icon, "type");
-        const field = chip.createEl("input", {
-          cls: "langscape-ps-text-input",
-          attr: {
-            type: "text",
-            placeholder: t("phonstats.input.textPlaceholder"),
-            spellcheck: "false",
-          },
-        });
-        field.value = input.value;
-        field.addEventListener("input", () => {
-          this.updateInput(
-            input.id,
-            (cur) => (cur.kind === "text" ? { ...cur, value: field.value } : cur),
-            { rerender: false, debounceMs: 120 }
-          );
-        });
         break;
       }
     }
+  }
 
-    addChipRemove(chip, false, () => this.removeInput(input.id));
+  private updateGroup(
+    groupId: string,
+    updater: (group: PhonemeGroup) => PhonemeGroup,
+    opts?: { rerender?: boolean; debounceMs?: number }
+  ): void {
+    if (!this.doc) return;
+    this.commit(
+      {
+        ...this.doc,
+        phonology: {
+          ...this.doc.phonology,
+          groups: this.doc.phonology.groups.map((g) => (g.id === groupId ? updater(g) : g)),
+        },
+      },
+      opts
+    );
   }
 
   private renderPhonologyCard(parent: HTMLElement, doc: PhonemeStatsDoc): void {
@@ -685,10 +825,42 @@ export class PhonemeStatsView extends TextFileView {
     const head = card.createDiv({ cls: "langscape-ps-card-head" });
     head.createEl("h3", { text: t("phonstats.phonologyHeading") });
 
-    const caseLabel = head.createEl("label", { cls: "langscape-ps-case-toggle" });
+    const headRight = head.createDiv({ cls: "langscape-ps-head-right" });
+    const modeBar = headRight.createDiv({
+      cls: "langscape-lash-mode langscape-ps-mode",
+      attr: { role: "tablist", "aria-label": t("phonstats.modeAria") },
+    });
+    const addModeBtn = (mode: "custom" | "lexurgy", label: string) => {
+      const active = doc.phonology.mode === mode;
+      const btn = modeBar.createEl("button", {
+        cls: `langscape-lash-mode-btn${active ? " is-active" : ""}`,
+        text: label,
+        attr: {
+          type: "button",
+          role: "tab",
+          "aria-selected": String(active),
+          "data-ps-mode": mode,
+        },
+      });
+      btn.addEventListener("click", () => {
+        if (!this.doc || this.doc.phonology.mode === mode) return;
+        this.groupFilter = GROUP_ALL;
+        this.commit({
+          ...this.doc,
+          phonology: { ...this.doc.phonology, mode },
+        });
+      });
+    };
+    addModeBtn("custom", t("phonstats.modeCustom"));
+    addModeBtn("lexurgy", t("phonstats.modeLexurgy"));
+
+    const caseLabel = headRight.createEl("label", {
+      cls: "langscape-ps-case-toggle",
+      attr: { title: t("phonstats.caseSensitive") },
+    });
     const caseBox = caseLabel.createEl("input", { type: "checkbox" });
     caseBox.checked = doc.phonology.caseSensitive;
-    caseLabel.createSpan({ text: t("phonstats.caseSensitive") });
+    caseLabel.createSpan({ text: "Aa" });
     caseBox.addEventListener("change", () => {
       if (!this.doc) return;
       this.commit({
@@ -697,65 +869,121 @@ export class PhonemeStatsView extends TextFileView {
       });
     });
 
-    const modeBar = card.createDiv({
-      cls: "langscape-lash-mode langscape-ps-mode",
-      attr: { role: "tablist", "aria-label": t("phonstats.modeAria") },
-    });
-    const addModeBtn = (mode: "custom" | "lexurgy", icon: string, label: string) => {
-      const active = doc.phonology.mode === mode;
-      const btn = modeBar.createEl("button", {
-        cls: `langscape-lash-mode-btn${active ? " is-active" : ""}`,
-        attr: {
-          type: "button",
-          role: "tab",
-          "aria-selected": String(active),
-          "data-ps-mode": mode,
-        },
-      });
-      setIcon(btn.createSpan({ attr: { "aria-hidden": "true" } }), icon);
-      btn.createSpan({ text: label });
-      btn.addEventListener("click", () => {
-        if (!this.doc || this.doc.phonology.mode === mode) return;
-        this.categoryFilter = "all";
-        this.commit({
-          ...this.doc,
-          phonology: { ...this.doc.phonology, mode },
+    if (doc.phonology.mode === "custom") {
+      const list = card.createDiv({ cls: "langscape-ps-group-list" });
+      doc.phonology.groups.forEach((group, index) => {
+        const row = list.createDiv({ cls: "langscape-ps-group-row" });
+        const color = getGroupPaletteColor(index);
+
+        const toggle = row.createEl("button", {
+          cls: `langscape-ps-swatch-toggle${group.active ? " is-active" : ""}`,
+          attr: {
+            type: "button",
+            "aria-pressed": String(group.active),
+            "data-ps-group-toggle": group.id,
+            title: t("phonstats.groupToggleTitle"),
+          },
+        });
+        toggle.style.setProperty("--ps-swatch", color);
+        toggle.addEventListener("click", () => {
+          this.updateGroup(group.id, (cur) => ({ ...cur, active: !cur.active }));
+        });
+
+        const nameInput = row.createEl("input", {
+          cls: "langscape-ps-group-name",
+          attr: {
+            type: "text",
+            placeholder: t("phonstats.groupNamePlaceholder"),
+            spellcheck: "false",
+            "data-ps-group-name": group.id,
+          },
+        });
+        nameInput.value = group.name;
+        nameInput.addEventListener("input", () => {
+          this.updateGroup(
+            group.id,
+            (cur) => ({ ...cur, name: nameInput.value.trim() || cur.name }),
+            { rerender: false, debounceMs: 120 }
+          );
+        });
+
+        const lowerName = group.name.toLowerCase();
+        const placeholder = lowerName.includes("vowel")
+          ? "a, e, i, o, u…"
+          : lowerName.includes("cons")
+            ? "p, t, k, ch, sh…"
+            : t("phonstats.groupPhonemesPlaceholder");
+
+        const phonInput = row.createEl("input", {
+          cls: "langscape-ps-group-phonemes",
+          attr: {
+            type: "text",
+            placeholder,
+            spellcheck: "false",
+            "data-ps-group-phonemes": group.id,
+          },
+        });
+        phonInput.value = formatPhonemeList(group.phonemes);
+        phonInput.addEventListener("input", () => {
+          const parsed = parsePhonemeList(phonInput.value);
+          this.updateGroup(
+            group.id,
+            (cur) => ({ ...cur, phonemes: parsed }),
+            { rerender: false, debounceMs: 120 }
+          );
+        });
+
+        const rm = row.createEl("button", {
+          cls: "clickable-icon langscape-ps-remove-btn",
+          attr: {
+            type: "button",
+            "aria-label": t("phonstats.remove"),
+            "data-ps-group-remove": group.id,
+          },
+        });
+        setIcon(rm, "x");
+        rm.addEventListener("click", () => {
+          if (!this.doc) return;
+          if (this.groupFilter === group.id) this.groupFilter = GROUP_ALL;
+          this.commit({
+            ...this.doc,
+            phonology: {
+              ...this.doc.phonology,
+              groups: this.doc.phonology.groups.filter((g) => g.id !== group.id),
+            },
+          });
         });
       });
-    };
-    addModeBtn("custom", "list", t("phonstats.modeCustom"));
-    addModeBtn("lexurgy", "file-code", t("phonstats.modeLexurgy"));
 
-    if (doc.phonology.mode === "custom") {
-      const area = card.createEl("textarea", {
-        cls: "langscape-ps-phoneme-input",
-        attr: {
-          rows: "2",
-          placeholder: t("phonstats.customPlaceholder"),
-          spellcheck: "false",
-        },
+      const addGroupBtn = card.createEl("button", {
+        cls: "langscape-ps-mini-btn langscape-ps-add-group-btn",
+        attr: { type: "button", "data-ps-add-group": "true" },
       });
-      area.value = formatPhonemeList(doc.phonology.customPhonemes);
-      this.phonologyHintHost = card.createDiv({ cls: "langscape-ps-hint" });
-      this.renderCustomPhonologyHint();
-
-      area.addEventListener("input", () => {
+      setIcon(addGroupBtn.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+      addGroupBtn.createSpan({ text: t("phonstats.addGroup") });
+      addGroupBtn.addEventListener("click", () => {
         if (!this.doc) return;
-        const parsed = parsePhonemeList(area.value);
-        this.commit(
-          {
-            ...this.doc,
-            phonology: { ...this.doc.phonology, customPhonemes: parsed },
+        const nextNum = this.doc.phonology.groups.length + 1;
+        this.commit({
+          ...this.doc,
+          phonology: {
+            ...this.doc.phonology,
+            groups: [
+              ...this.doc.phonology.groups,
+              {
+                id: nextPhonGroupId(),
+                name: `Group ${nextNum}`,
+                phonemes: [],
+                active: true,
+              },
+            ],
           },
-          { rerender: false, debounceMs: 120 }
-        );
-        this.renderCustomPhonologyHint();
+        });
       });
     } else {
       const pickerRow = card.createDiv({ cls: "langscape-ps-lsc-row" });
-      const chip = pickerRow.createDiv({ cls: "langscape-f-chip langscape-f-chip-action" });
       makePickerPill({
-        parent: chip,
+        parent: pickerRow,
         cls: "langscape-v-pill-lsc",
         icon: "file-code",
         label: doc.phonology.lexurgyFile || t("lash.visual.chooseLsc"),
@@ -770,66 +998,100 @@ export class PhonemeStatsView extends TextFileView {
           data.lscFiles.map((path): PathOption => ({ path, kind: "file", icon: "file-code" })),
         onPick: (chosen) => {
           if (!this.doc) return;
+          this.groupFilter = GROUP_ALL;
           this.commit({
             ...this.doc,
-            phonology: { ...this.doc.phonology, lexurgyFile: chosen },
+            phonology: {
+              ...this.doc.phonology,
+              lexurgyFile: chosen,
+              lexurgySelectors: [],
+              lexurgySelectorsCustomized: false,
+            },
           });
         },
       });
       if (doc.phonology.lexurgyFile) {
-        addChipRemove(chip, false, () => {
+        const rm = pickerRow.createEl("button", {
+          cls: "clickable-icon langscape-ps-remove-btn",
+          attr: { type: "button", "aria-label": t("phonstats.remove"), "data-ps-lsc-clear": "true" },
+        });
+        setIcon(rm, "x");
+        rm.addEventListener("click", () => {
           if (!this.doc) return;
+          this.groupFilter = GROUP_ALL;
           this.commit({
             ...this.doc,
-            phonology: { ...this.doc.phonology, lexurgyFile: "" },
+            phonology: {
+              ...this.doc.phonology,
+              lexurgyFile: "",
+              lexurgySelectors: [],
+              lexurgySelectorsCustomized: false,
+            },
           });
         });
       }
-      this.lexurgySummaryHost = card.createDiv({ cls: "langscape-ps-lsc-summary" });
-      this.renderLexurgySummary();
+      this.lexurgyControlsHost = card.createDiv({ cls: "langscape-ps-lsc-controls" });
+      this.renderLexurgyControls();
     }
   }
 
-  private renderCustomPhonologyHint(): void {
-    const host = this.phonologyHintHost;
-    if (!host || !this.doc) return;
-    const count = this.doc.phonology.customPhonemes.length;
-    host.textContent =
-      count === 0
-        ? t("phonstats.customAutoHint")
-        : t("phonstats.customCount", { count });
-  }
-
-  private renderLexurgySummary(): void {
-    const host = this.lexurgySummaryHost;
+  private renderLexurgyControls(): void {
+    const host = this.lexurgyControlsHost;
     if (!host || !this.doc || this.doc.phonology.mode !== "lexurgy") return;
     host.empty();
-    if (!this.doc.phonology.lexurgyFile) {
-      host.createDiv({ cls: "langscape-ps-hint", text: t("phonstats.lexurgyPickHint") });
-      return;
-    }
+    if (!this.doc.phonology.lexurgyFile) return;
+
     const phon = this.lexurgyPhonology;
     if (!phon) return;
-    let summary = t("phonstats.lexurgySummary", { symbols: phon.symbols.length });
-    if (phon.diacritics.length > 0) {
-      summary += t("phonstats.lexurgyDiacritics", { count: phon.diacritics.length });
-    }
-    if (phon.classes.size > 0) {
-      summary += t("phonstats.lexurgyClasses", { count: phon.classes.size });
-    }
-    host.createDiv({ cls: "langscape-ps-hint", text: summary });
-    if (phon.symbols.length > 0) {
-      const pills = host.createDiv({ cls: "langscape-ps-pill-list" });
-      for (const sym of phon.symbols.slice(0, 60)) {
-        pills.createSpan({ cls: "langscape-ps-phoneme-pill", text: sym });
-      }
-      if (phon.symbols.length > 60) {
-        pills.createSpan({
-          cls: "langscape-ps-phoneme-pill is-muted",
-          text: `+${phon.symbols.length - 60}`,
+
+    const active = new Set(this.effectiveLexurgySelectors(this.doc, phon));
+    const toggleSelector = (selKey: string) => {
+      if (!this.doc) return;
+      const current = new Set(this.effectiveLexurgySelectors(this.doc, phon));
+      if (current.has(selKey)) current.delete(selKey);
+      else current.add(selKey);
+      this.groupFilter = GROUP_ALL;
+      this.commit({
+        ...this.doc,
+        phonology: {
+          ...this.doc.phonology,
+          lexurgySelectors: [...current],
+          lexurgySelectorsCustomized: true,
+        },
+      });
+    };
+
+    const renderGroup = (
+      label: string,
+      entries: Array<{ key: string; name: string }>
+    ) => {
+      if (entries.length === 0) return;
+      const row = host.createDiv({ cls: "langscape-ps-selector-row" });
+      row.createSpan({ cls: "langscape-ps-selector-label", text: label });
+      const pills = row.createDiv({ cls: "langscape-ps-pill-list" });
+      for (const entry of entries) {
+        const isSelected = active.has(entry.key);
+        const btn = pills.createEl("button", {
+          cls: `langscape-ps-sel-chip${isSelected ? " is-active" : ""}`,
+          text: entry.name,
+          attr: {
+            type: "button",
+            "aria-pressed": String(isSelected),
+            "data-ps-lsc-sel": entry.key,
+          },
         });
+        btn.addEventListener("click", () => toggleSelector(entry.key));
       }
-    }
+    };
+
+    renderGroup(
+      t("phonstats.lexurgyFeatures"),
+      phon.features.map((f) => ({ key: `feature:${f.name}`, name: f.name }))
+    );
+    renderGroup(
+      t("phonstats.lexurgyClasses"),
+      [...phon.classes.keys()].map((name) => ({ key: `class:${name}`, name: `@${name}` }))
+    );
   }
 
   private renderResults(): void {
@@ -844,11 +1106,6 @@ export class PhonemeStatsView extends TextFileView {
       }
     }
 
-    if (this.doc.inputs.length === 0) {
-      host.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoInputs") });
-      return;
-    }
-
     if (this.doc.phonology.mode === "lexurgy" && !this.doc.phonology.lexurgyFile.trim()) {
       host.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.lexurgyPickHint") });
       return;
@@ -860,262 +1117,349 @@ export class PhonemeStatsView extends TextFileView {
     if (report.totalWords === 0) {
       host.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoWords") });
       if (report.unmatched.length > 0) {
-        this.renderUnmatchedSection(host, report);
+        this.renderUnmatchedRow(host, report);
       }
       return;
     }
 
-    // 1. Summary strip
-    const summary = host.createDiv({ cls: "langscape-ps-summary" });
-    const addStat = (label: string, value: string, sub?: string) => {
-      const card = summary.createDiv({ cls: "langscape-ps-stat" });
-      card.createDiv({ cls: "langscape-ps-stat-label", text: label });
-      card.createDiv({ cls: "langscape-ps-stat-value", text: value });
-      if (sub) card.createDiv({ cls: "langscape-ps-stat-sub", text: sub });
-    };
-    addStat(
-      t("phonstats.stat.words"),
-      String(report.totalWords),
-      report.uniqueWords !== report.totalWords
-        ? t("phonstats.stat.uniqueWords", { count: report.uniqueWords })
-        : undefined
-    );
-    addStat(t("phonstats.stat.tokens"), String(report.totalTokens));
-    addStat(
-      t("phonstats.stat.uniquePhonemes"),
-      String(report.uniquePhonemes),
-      report.inventoryMode === "auto"
-        ? t("phonstats.stat.autoMode")
-        : t("phonstats.stat.inventoryOf", { total: report.inventorySize })
-    );
-    addStat(
-      t("phonstats.stat.avgLength"),
-      report.averageWordLength.toFixed(2),
-      t("phonstats.stat.avgLengthUnit")
-    );
-
-    // 2. Results card with tabs, filters, and export actions
-    const resultsCard = host.createEl("section", { cls: "langscape-ps-card langscape-ps-table-card" });
-    const toolbar = resultsCard.createDiv({ cls: "langscape-ps-toolbar" });
-
-    const tabs = toolbar.createDiv({ cls: "langscape-ps-tabs", attr: { role: "tablist" } });
-    const addTab = (tab: StatsTab, label: string, badge?: number) => {
-      const active = this.activeTab === tab;
-      const btn = tabs.createEl("button", {
-        cls: `langscape-ps-tab${active ? " is-active" : ""}`,
-        attr: { type: "button", role: "tab", "aria-selected": String(active), "data-ps-tab": tab },
-      });
-      btn.createSpan({ text: label });
-      if (badge !== undefined) {
-        btn.createSpan({ cls: "langscape-ps-tab-count", text: String(badge) });
-      }
-      btn.addEventListener("click", () => {
-        if (this.activeTab === tab) return;
-        this.activeTab = tab;
-        this.renderResults();
-      });
-    };
-    addTab("phonemes", t("phonstats.tab.phonemes"), report.phonemes.length);
-    addTab("bigrams", t("phonstats.tab.bigrams"), report.bigrams.length);
-    addTab("lengths", t("phonstats.tab.lengths"));
-
-    const rightControls = toolbar.createDiv({ cls: "langscape-ps-toolbar-right" });
-
-    const hasCategories = report.phonemes.some(
-      (row) => row.category === "vowel" || row.category === "consonant"
-    );
-    if (!hasCategories) {
-      this.categoryFilter = "all";
+    // Reset stale group filter if the filtered group no longer exists.
+    if (
+      this.groupFilter !== GROUP_ALL &&
+      !report.legend.some((entry) => entry.key === this.groupFilter)
+    ) {
+      this.groupFilter = GROUP_ALL;
     }
-    if (this.activeTab === "phonemes" && hasCategories) {
-      const catGroup = rightControls.createDiv({ cls: "langscape-ps-cat-group" });
-      const cats: Array<[CategoryFilter, string]> = [
-        ["all", t("phonstats.filter.all")],
-        ["vowel", t("phonstats.filter.vowels")],
-        ["consonant", t("phonstats.filter.consonants")],
-      ];
-      for (const [cat, label] of cats) {
-        const btn = catGroup.createEl("button", {
-          cls: `langscape-ps-cat-btn${this.categoryFilter === cat ? " is-active" : ""}`,
-          text: label,
-          attr: { type: "button", "data-ps-cat": cat },
+
+    // 1. Single compact summary panel
+    this.renderSummaryPanel(host, report);
+
+    // 2. Main bar chart card (Image 1 style)
+    this.renderChartCard(host, report);
+
+    // 3. Optional extra stats table (only when enabled in the 3-dots menu)
+    if (this.showTable && this.chartView === "phonemes") {
+      this.renderDetailsTable(host, report);
+    }
+
+    // 4. Compact unused / unmatched strips if present
+    if (this.chartView === "phonemes") {
+      if (report.unusedPhonemes.length > 0) {
+        this.renderUnusedRow(host, report);
+      }
+      if (report.unmatched.length > 0) {
+        this.renderUnmatchedRow(host, report);
+      }
+    }
+  }
+
+  private renderSummaryPanel(host: HTMLElement, report: PhonemeStatsReport): void {
+    const panel = host.createDiv({ cls: "langscape-ps-summary-panel" });
+    const addItem = (label: string, value: string) => {
+      const item = panel.createDiv({ cls: "langscape-ps-summary-item" });
+      item.createSpan({ cls: "langscape-ps-summary-value", text: value });
+      item.createSpan({ cls: "langscape-ps-summary-label", text: label });
+    };
+    addItem(t("phonstats.stat.words"), String(report.totalWords));
+    addItem(t("phonstats.stat.tokens"), String(report.totalTokens));
+    addItem(t("phonstats.stat.uniquePhonemes"), String(report.uniquePhonemes));
+    addItem(t("phonstats.stat.avgLength"), report.averageWordLength.toFixed(2));
+  }
+
+  private buildChartBars(report: PhonemeStatsReport): ChartBarDatum[] {
+    if (this.chartView === "bigrams") {
+      return report.bigrams.slice(0, 32).map((row) => ({
+        label: row.pair.replace(/\s*→\s*/, "→"),
+        pct: row.share * 100,
+        count: row.count,
+        color: DEFAULT_BAR_COLOR,
+        tooltipLines: [`${row.count} (${(row.share * 100).toFixed(1)}%)`],
+      }));
+    }
+
+    if (this.chartView === "lengths") {
+      return report.lengths.map((bucket) => ({
+        label: String(bucket.length),
+        pct: bucket.share * 100,
+        count: bucket.words,
+        color: DEFAULT_BAR_COLOR,
+        tooltipLines: [
+          `${bucket.length === 1 ? t("phonstats.lengthLabelOne") : t("phonstats.lengthLabel", { count: bucket.length })}`,
+          `${bucket.words} ${t("phonstats.stat.words").toLowerCase()} (${(bucket.share * 100).toFixed(1)}%)`,
+        ],
+      }));
+    }
+
+    // Phonemes chart
+    const isFiltered = this.groupFilter !== GROUP_ALL;
+    const rows = isFiltered
+      ? report.phonemes.filter((row) => row.groupKey === this.groupFilter)
+      : report.phonemes;
+
+    const getMetricValue = (row: PhonemeRow): number => {
+      switch (this.metric) {
+        case "words":
+          return row.wordCount;
+        case "initial":
+          return row.initial;
+        case "medial":
+          return row.medial;
+        case "final":
+          return row.final;
+        default:
+          return row.count;
+      }
+    };
+
+    const activeRows =
+      this.metric === "all" || this.metric === "words"
+        ? rows
+        : rows.filter((r) => getMetricValue(r) > 0);
+
+    const denom =
+      this.metric === "words"
+        ? Math.max(report.totalWords, 1)
+        : Math.max(
+            activeRows.reduce((sum, r) => sum + getMetricValue(r), 0),
+            1
+          );
+
+    const filteredLegendLabel = isFiltered
+      ? report.legend.find((e) => e.key === this.groupFilter)?.label
+      : undefined;
+
+    return [...activeRows]
+      .sort((a, b) => getMetricValue(b) - getMetricValue(a) || a.phoneme.localeCompare(b.phoneme))
+      .map((row) => {
+        const count = getMetricValue(row);
+        const pct = (count / denom) * 100;
+        const primaryLine =
+          this.metric === "words"
+            ? `${row.wordCount} / ${report.totalWords} (${pct.toFixed(1)}%)`
+            : isFiltered && filteredLegendLabel && this.metric === "all"
+              ? `${count} (${pct.toFixed(1)}% ${filteredLegendLabel} · ${(row.share * 100).toFixed(1)}% total)`
+              : `${count} (${pct.toFixed(1)}%)`;
+
+        const tooltipLines = [
+          primaryLine,
+          `${t("phonstats.col.words")}: ${row.wordCount} (${(row.wordShare * 100).toFixed(0)}%)`,
+          `${t("phonstats.col.initial")} ${row.initial} · ${t("phonstats.col.medial")} ${row.medial} · ${t("phonstats.col.final")} ${row.final}`,
+        ];
+
+        return {
+          label: row.phoneme,
+          pct,
+          count,
+          color: row.color ?? DEFAULT_BAR_COLOR,
+          groupLabel: row.groupLabel,
+          tooltipLines,
+        };
+      });
+  }
+
+  private renderChartCard(host: HTMLElement, report: PhonemeStatsReport): void {
+    const card = host.createEl("section", { cls: "langscape-ps-card langscape-ps-chart-card" });
+
+    // Top bar: group filter dropdown, color legend, and non-default view/metric indicator
+    const hasControls =
+      (this.chartView === "phonemes" && report.legend.length > 0) ||
+      this.chartView !== "phonemes" ||
+      this.metric !== "all";
+
+    if (hasControls) {
+      const topBar = card.createDiv({ cls: "langscape-ps-chart-bar" });
+
+      if (this.chartView === "phonemes" && report.legend.length > 0) {
+        const filterSelect = topBar.createEl("select", {
+          cls: "dropdown langscape-ps-select langscape-ps-group-filter",
+          attr: {
+            "data-ps-group-filter": "true",
+            "aria-label": t("phonstats.groupFilterAria"),
+          },
         });
-        btn.addEventListener("click", () => {
-          this.categoryFilter = cat;
+        const allOpt = filterSelect.createEl("option", {
+          value: GROUP_ALL,
+          text: t("phonstats.allPhonemes"),
+        });
+        if (this.groupFilter === GROUP_ALL) allOpt.selected = true;
+        for (const entry of report.legend) {
+          const opt = filterSelect.createEl("option", {
+            value: entry.key,
+            text: entry.label,
+          });
+          if (this.groupFilter === entry.key) opt.selected = true;
+        }
+        filterSelect.addEventListener("change", () => {
+          this.groupFilter = filterSelect.value;
+          this.renderResults();
+        });
+
+        const legendEl = topBar.createDiv({ cls: "langscape-ps-legend" });
+        for (const entry of report.legend) {
+          const active = this.groupFilter === entry.key;
+          const item = legendEl.createEl("button", {
+            cls: `langscape-ps-legend-item${active ? " is-selected" : ""}`,
+            attr: {
+              type: "button",
+              "data-ps-legend": entry.key,
+            },
+          });
+          const dot = item.createSpan({ cls: "langscape-ps-legend-dot" });
+          dot.style.background = entry.color;
+          item.createSpan({ text: entry.label });
+          item.addEventListener("click", () => {
+            this.groupFilter = this.groupFilter === entry.key ? GROUP_ALL : entry.key;
+            this.renderResults();
+          });
+        }
+      }
+
+      if (this.chartView !== "phonemes" || this.metric !== "all") {
+        const metricLabels: Record<ChartMetric, string> = {
+          all: t("phonstats.metric.all"),
+          words: t("phonstats.metric.words"),
+          initial: t("phonstats.metric.initial"),
+          medial: t("phonstats.metric.medial"),
+          final: t("phonstats.metric.final"),
+        };
+        const badgeLabel =
+          this.chartView === "bigrams"
+            ? t("phonstats.tab.bigrams")
+            : this.chartView === "lengths"
+              ? t("phonstats.tab.lengths")
+              : metricLabels[this.metric];
+        const badge = topBar.createEl("button", {
+          cls: "langscape-ps-mode-badge",
+          attr: { type: "button", "data-ps-reset-view": "true" },
+        });
+        badge.createSpan({ text: badgeLabel });
+        setIcon(badge.createSpan({ cls: "langscape-ps-badge-x", attr: { "aria-hidden": "true" } }), "x");
+        badge.addEventListener("click", () => {
+          this.chartView = "phonemes";
+          this.metric = "all";
           this.renderResults();
         });
       }
     }
 
-    if (this.activeTab === "phonemes" || this.activeTab === "bigrams") {
-      const search = rightControls.createEl("input", {
-        cls: "langscape-ps-search",
-        attr: {
-          type: "search",
-          placeholder: t("phonstats.searchPlaceholder"),
-          spellcheck: "false",
-        },
-      });
-      search.value = this.filterQuery;
-      search.addEventListener("input", () => {
-        this.filterQuery = search.value;
-        this.renderActiveTabBody(tabBody, report);
-      });
-    }
-
-    const copyMd = rightControls.createEl("button", {
-      cls: "langscape-ps-btn",
-      attr: { type: "button", "data-ps-copy": "markdown", title: t("phonstats.copyMarkdown") },
-    });
-    setIcon(copyMd.createSpan({ attr: { "aria-hidden": "true" } }), "copy");
-    copyMd.createSpan({ text: t("phonstats.copyMarkdown") });
-    copyMd.addEventListener("click", async () => {
-      if (await copyTextToClipboard(formatReportMarkdown(report), this.contentEl.ownerDocument)) {
-        new Notice(t("phonstats.copiedMarkdown"));
-      }
-    });
-
-    const copyCsv = rightControls.createEl("button", {
-      cls: "langscape-ps-btn",
-      attr: { type: "button", "data-ps-copy": "csv", title: t("phonstats.copyCsv") },
-    });
-    setIcon(copyCsv.createSpan({ attr: { "aria-hidden": "true" } }), "download");
-    copyCsv.createSpan({ text: t("phonstats.copyCsv") });
-    copyCsv.addEventListener("click", async () => {
-      if (await copyTextToClipboard(formatReportCsv(report), this.contentEl.ownerDocument)) {
-        new Notice(t("phonstats.copiedCsv"));
-      }
-    });
-
-    const tabBody = resultsCard.createDiv({ cls: "langscape-ps-tab-body" });
-    this.renderActiveTabBody(tabBody, report);
-
-    if (this.activeTab === "phonemes") {
-      if (report.unusedPhonemes.length > 0) {
-        this.renderUnusedSection(host, report);
-      }
-      if (report.unmatched.length > 0) {
-        this.renderUnmatchedSection(host, report);
-      }
-    }
-  }
-
-  private renderActiveTabBody(container: HTMLElement, report: PhonemeStatsReport): void {
-    container.empty();
-    if (this.activeTab === "phonemes") {
-      this.renderPhonemesTable(container, report);
-    } else if (this.activeTab === "bigrams") {
-      this.renderBigramsTable(container, report);
-    } else {
-      this.renderLengthsTable(container, report);
-    }
-  }
-
-  private sortPhonemes(rows: readonly PhonemeRow[]): PhonemeRow[] {
-    const dir = this.sortDesc ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      let cmp = 0;
-      switch (this.sortBy) {
-        case "phoneme":
-          cmp = a.phoneme.localeCompare(b.phoneme);
-          break;
-        case "count":
-          cmp = a.count - b.count;
-          break;
-        case "words":
-          cmp = a.wordCount - b.wordCount;
-          break;
-        case "initial":
-          cmp = a.initial - b.initial;
-          break;
-        case "medial":
-          cmp = a.medial - b.medial;
-          break;
-        case "final":
-          cmp = a.final - b.final;
-          break;
-      }
-      return cmp !== 0 ? cmp * dir : a.phoneme.localeCompare(b.phoneme);
-    });
-  }
-
-  private renderPhonemesTable(container: HTMLElement, report: PhonemeStatsReport): void {
-    const needle = this.filterQuery.trim().toLocaleLowerCase();
-    const filtered = this.sortPhonemes(
-      report.phonemes.filter((row) => {
-        if (this.categoryFilter !== "all" && row.category !== this.categoryFilter) return false;
-        if (needle && !row.phoneme.toLocaleLowerCase().includes(needle)) return false;
-        return true;
-      })
-    );
-
-    if (filtered.length === 0) {
-      container.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoMatches") });
+    const bars = this.buildChartBars(report);
+    if (bars.length === 0) {
+      card.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoMatches") });
       return;
     }
 
-    const maxShare = Math.max(...report.phonemes.map((r) => r.share), 0.0001);
-    const wrap = container.createDiv({ cls: "langscape-ps-table-wrap" });
-    const table = wrap.createEl("table", { cls: "langscape-ps-table" });
-    const thead = table.createEl("thead");
-    const headRow = thead.createEl("tr");
+    const maxPct = Math.max(...bars.map((b) => b.pct), 1);
+    const { max: yMax, ticks } = computeYAxisScale(maxPct);
 
-    const addHeader = (key: SortKey | null, label: string, alignRight = false) => {
-      const th = headRow.createEl("th", { cls: alignRight ? "is-num" : undefined });
-      if (!key) {
-        th.setText(label);
-        return;
-      }
-      const btn = th.createEl("button", {
-        cls: `langscape-ps-sort-btn${this.sortBy === key ? " is-active" : ""}`,
-        attr: { type: "button", "data-ps-sort": key },
+    const chartWrap = card.createDiv({ cls: "langscape-ps-chart" });
+    const yAxis = chartWrap.createDiv({ cls: "langscape-ps-yaxis" });
+    for (const tick of ticks) {
+      const lbl = yAxis.createSpan({
+        cls: "langscape-ps-ytick",
+        text: `${tick}%`,
       });
-      btn.createSpan({ text: label });
-      if (this.sortBy === key) {
-        btn.createSpan({ cls: "langscape-ps-sort-arrow", text: this.sortDesc ? "↓" : "↑" });
+      lbl.style.bottom = `${(tick / yMax) * 100}%`;
+    }
+
+    const plotScroll = chartWrap.createDiv({ cls: "langscape-ps-plot-scroll" });
+    const plot = plotScroll.createDiv({ cls: "langscape-ps-plot" });
+
+    // Subtle horizontal gridlines matching Y-axis ticks
+    const gridLayer = plot.createDiv({ cls: "langscape-ps-grid", attr: { "aria-hidden": "true" } });
+    for (const tick of ticks) {
+      if (tick === 0) continue;
+      const line = gridLayer.createDiv({ cls: "langscape-ps-gridline" });
+      line.style.bottom = `${(tick / yMax) * 100}%`;
+    }
+
+    const barsRow = plot.createDiv({ cls: "langscape-ps-bars" });
+    const tooltip = card.createDiv({ cls: "langscape-ps-tooltip is-hidden" });
+
+    const showTooltip = (colEl: HTMLElement, datum: ChartBarDatum) => {
+      tooltip.empty();
+      tooltip.removeClass("is-hidden");
+
+      const head = tooltip.createDiv({ cls: "langscape-ps-tooltip-head" });
+      head.createSpan({ cls: "langscape-ps-phoneme-token", text: datum.label });
+      if (datum.groupLabel) {
+        const tag = head.createSpan({ cls: "langscape-ps-tooltip-group", text: datum.groupLabel });
+        tag.style.setProperty("--ps-swatch", datum.color === UNGROUPED_COLOR ? "#7c8ea6" : datum.color);
       }
-      btn.addEventListener("click", () => {
-        if (this.sortBy === key) {
-          this.sortDesc = !this.sortDesc;
-        } else {
-          this.sortBy = key;
-          this.sortDesc = key !== "phoneme";
-        }
-        this.renderActiveTabBody(container, report);
-      });
+      for (const line of datum.tooltipLines) {
+        tooltip.createDiv({ cls: "langscape-ps-tooltip-line", text: line });
+      }
+
+      const cardRect = card.getBoundingClientRect();
+      const colRect = colEl.getBoundingClientRect();
+      const barRect = colEl.querySelector(".langscape-ps-bar-rect")?.getBoundingClientRect() ?? colRect;
+      const tipRect = tooltip.getBoundingClientRect();
+      const centerX = colRect.left - cardRect.left + colRect.width / 2;
+      const clampedX = Math.max(
+        8,
+        Math.min(centerX - tipRect.width / 2, Math.max(8, cardRect.width - tipRect.width - 8))
+      );
+      const topY = Math.max(4, barRect.top - cardRect.top - tipRect.height - 8);
+      tooltip.style.left = `${Math.round(clampedX)}px`;
+      tooltip.style.top = `${Math.round(topY)}px`;
     };
 
-    addHeader("phoneme", t("phonstats.col.phoneme"));
-    addHeader("count", t("phonstats.col.count"), true);
-    addHeader(null, t("phonstats.col.share"));
-    addHeader("words", t("phonstats.col.words"), true);
-    addHeader("initial", t("phonstats.col.initial"), true);
-    addHeader("medial", t("phonstats.col.medial"), true);
-    addHeader("final", t("phonstats.col.final"), true);
+    const hideTooltip = () => {
+      tooltip.addClass("is-hidden");
+    };
+
+    for (const datum of bars) {
+      const col = barsRow.createEl("button", {
+        cls: "langscape-ps-bar-col",
+        attr: {
+          type: "button",
+          "data-ps-bar": datum.label,
+          "aria-label": `${datum.label}: ${datum.pct.toFixed(1)}% (${datum.count})`,
+        },
+      });
+      const track = col.createDiv({ cls: "langscape-ps-bar-track-v" });
+      const rect = track.createDiv({ cls: "langscape-ps-bar-rect" });
+      const heightPct = Math.max(1.5, (datum.pct / yMax) * 100);
+      rect.style.height = `${heightPct.toFixed(2)}%`;
+      rect.style.setProperty("--ps-bar-color", datum.color);
+
+      col.createSpan({ cls: "langscape-ps-bar-label", text: datum.label });
+
+      col.addEventListener("mouseenter", () => showTooltip(col, datum));
+      col.addEventListener("focus", () => showTooltip(col, datum));
+      col.addEventListener("mouseleave", hideTooltip);
+      col.addEventListener("blur", hideTooltip);
+    }
+  }
+
+  private renderDetailsTable(host: HTMLElement, report: PhonemeStatsReport): void {
+    const rows =
+      this.groupFilter === GROUP_ALL
+        ? report.phonemes
+        : report.phonemes.filter((r) => r.groupKey === this.groupFilter);
+    if (rows.length === 0) return;
+
+    const card = host.createEl("section", { cls: "langscape-ps-card langscape-ps-table-card" });
+    const wrap = card.createDiv({ cls: "langscape-ps-table-wrap" });
+    const table = wrap.createEl("table", { cls: "langscape-ps-table" });
+    const headRow = table.createEl("thead").createEl("tr");
+    headRow.createEl("th", { text: t("phonstats.col.phoneme") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.count") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.share") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.words") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.initial") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.medial") });
+    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.final") });
 
     const tbody = table.createEl("tbody");
-    for (const row of filtered) {
+    for (const row of rows) {
       const tr = tbody.createEl("tr");
-      const phonCell = tr.createEl("td", { cls: "langscape-ps-phoneme-cell" });
-      phonCell.createSpan({ cls: "langscape-ps-phoneme-token", text: row.phoneme });
-      if (row.category) {
-        phonCell.createSpan({
-          cls: `langscape-ps-cat-pill is-${row.category}`,
-          text: row.category === "vowel" ? "V" : "C",
-          attr: { title: row.category },
-        });
+      const cell = tr.createEl("td", { cls: "langscape-ps-phoneme-cell" });
+      if (row.color) {
+        const dot = cell.createSpan({ cls: "langscape-ps-legend-dot" });
+        dot.style.background = row.color;
       }
+      cell.createSpan({ cls: "langscape-ps-phoneme-token", text: row.phoneme });
       tr.createEl("td", { cls: "is-num", text: String(row.count) });
-
-      const barCell = tr.createEl("td", { cls: "langscape-ps-bar-cell" });
-      const track = barCell.createDiv({ cls: "langscape-ps-bar-track" });
-      const fill = track.createDiv({ cls: "langscape-ps-bar-fill" });
-      fill.style.width = `${Math.max(2, (row.share / maxShare) * 100).toFixed(1)}%`;
-      barCell.createSpan({
-        cls: "langscape-ps-bar-pct",
-        text: `${(row.share * 100).toFixed(1)}%`,
-      });
-
+      tr.createEl("td", { cls: "is-num", text: `${(row.share * 100).toFixed(1)}%` });
       tr.createEl("td", {
         cls: "is-num",
         text: `${row.wordCount} (${(row.wordShare * 100).toFixed(0)}%)`,
@@ -1126,79 +1470,7 @@ export class PhonemeStatsView extends TextFileView {
     }
   }
 
-  private renderBigramsTable(container: HTMLElement, report: PhonemeStatsReport): void {
-    const needle = this.filterQuery.trim().toLocaleLowerCase();
-    const filtered = report.bigrams.filter((row) =>
-      needle ? row.pair.toLocaleLowerCase().includes(needle) : true
-    );
-    if (filtered.length === 0) {
-      container.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoMatches") });
-      return;
-    }
-
-    const shown = filtered.slice(0, 100);
-    const maxShare = Math.max(...shown.map((r) => r.share), 0.0001);
-    const wrap = container.createDiv({ cls: "langscape-ps-table-wrap" });
-    const table = wrap.createEl("table", { cls: "langscape-ps-table" });
-    const headRow = table.createEl("thead").createEl("tr");
-    headRow.createEl("th", { text: t("phonstats.col.bigram") });
-    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.count") });
-    headRow.createEl("th", { text: t("phonstats.col.share") });
-
-    const tbody = table.createEl("tbody");
-    for (const row of shown) {
-      const tr = tbody.createEl("tr");
-      tr.createEl("td", { cls: "langscape-ps-phoneme-cell" }).createSpan({
-        cls: "langscape-ps-phoneme-token",
-        text: row.pair,
-      });
-      tr.createEl("td", { cls: "is-num", text: String(row.count) });
-      const barCell = tr.createEl("td", { cls: "langscape-ps-bar-cell" });
-      const track = barCell.createDiv({ cls: "langscape-ps-bar-track" });
-      const fill = track.createDiv({ cls: "langscape-ps-bar-fill" });
-      fill.style.width = `${Math.max(2, (row.share / maxShare) * 100).toFixed(1)}%`;
-      barCell.createSpan({
-        cls: "langscape-ps-bar-pct",
-        text: `${(row.share * 100).toFixed(1)}%`,
-      });
-    }
-  }
-
-  private renderLengthsTable(container: HTMLElement, report: PhonemeStatsReport): void {
-    if (report.lengths.length === 0) {
-      container.createDiv({ cls: "langscape-ps-empty", text: t("phonstats.emptyNoWords") });
-      return;
-    }
-    const maxShare = Math.max(...report.lengths.map((b) => b.share), 0.0001);
-    const wrap = container.createDiv({ cls: "langscape-ps-table-wrap" });
-    const table = wrap.createEl("table", { cls: "langscape-ps-table" });
-    const headRow = table.createEl("thead").createEl("tr");
-    headRow.createEl("th", { text: t("phonstats.col.length") });
-    headRow.createEl("th", { cls: "is-num", text: t("phonstats.col.words") });
-    headRow.createEl("th", { text: t("phonstats.col.share") });
-
-    const tbody = table.createEl("tbody");
-    for (const bucket of report.lengths) {
-      const tr = tbody.createEl("tr");
-      tr.createEl("td", {
-        text:
-          bucket.length === 1
-            ? t("phonstats.lengthLabelOne")
-            : t("phonstats.lengthLabel", { count: bucket.length }),
-      });
-      tr.createEl("td", { cls: "is-num", text: String(bucket.words) });
-      const barCell = tr.createEl("td", { cls: "langscape-ps-bar-cell" });
-      const track = barCell.createDiv({ cls: "langscape-ps-bar-track" });
-      const fill = track.createDiv({ cls: "langscape-ps-bar-fill" });
-      fill.style.width = `${Math.max(2, (bucket.share / maxShare) * 100).toFixed(1)}%`;
-      barCell.createSpan({
-        cls: "langscape-ps-bar-pct",
-        text: `${(bucket.share * 100).toFixed(1)}%`,
-      });
-    }
-  }
-
-  private renderUnusedSection(host: HTMLElement, report: PhonemeStatsReport): void {
+  private renderUnusedRow(host: HTMLElement, report: PhonemeStatsReport): void {
     const card = host.createEl("section", { cls: "langscape-ps-card langscape-ps-subcard" });
     card.createEl("h4", {
       text: t("phonstats.unusedHeading", { count: report.unusedPhonemes.length }),
@@ -1209,7 +1481,7 @@ export class PhonemeStatsView extends TextFileView {
     }
   }
 
-  private renderUnmatchedSection(host: HTMLElement, report: PhonemeStatsReport): void {
+  private renderUnmatchedRow(host: HTMLElement, report: PhonemeStatsReport): void {
     const card = host.createEl("section", {
       cls: "langscape-ps-card langscape-ps-subcard is-warning",
     });
@@ -1232,10 +1504,16 @@ export class PhonemeStatsView extends TextFileView {
         setIcon(btn.createSpan({ cls: "langscape-ps-add-icon", attr: { "aria-hidden": "true" } }), "plus");
         btn.addEventListener("click", () => {
           if (!this.doc) return;
-          const next = parsePhonemeList([...this.doc.phonology.customPhonemes, entry.text].join(" "));
+          const groups = this.doc.phonology.groups.length
+            ? this.doc.phonology.groups.map((g, idx) =>
+                idx === 0
+                  ? { ...g, phonemes: parsePhonemeList([...g.phonemes, entry.text].join(" ")) }
+                  : g
+              )
+            : [{ id: nextPhonGroupId(), name: "Phonemes", phonemes: [entry.text], active: true }];
           this.commit({
             ...this.doc,
-            phonology: { ...this.doc.phonology, customPhonemes: next },
+            phonology: { ...this.doc.phonology, groups },
           });
         });
       } else {

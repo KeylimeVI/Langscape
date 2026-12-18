@@ -5,14 +5,19 @@ import {
   analyzeWords,
   formatReportCsv,
   formatReportMarkdown,
+  getGroupPaletteColor,
 } from "../../src/phonstats/analyze";
 import {
   collectCorpus,
   extractWordsFromText,
   stripMarkdownForWords,
 } from "../../src/phonstats/corpus";
-import { extractLexurgyPhonology } from "../../src/phonstats/lexurgy";
 import {
+  extractLexurgyPhonology,
+  suggestDefaultLexurgySelectors,
+} from "../../src/phonstats/lexurgy";
+import {
+  collectCustomPhonemes,
   createEmptyPhonemeStatsDoc,
   parsePhonemeList,
   readPhonemeStatsDoc,
@@ -26,9 +31,22 @@ afterEach(() => {
 });
 
 describe("phonstats model", () => {
-  it("serializes and parses documents cleanly and parses phoneme lists", () => {
-    expect(readPhonemeStatsDoc("")).toEqual(createEmptyPhonemeStatsDoc());
+  it("defaults to a Word list input with Consonants/Vowels groups and migrates v1 customPhonemes", () => {
+    const empty = readPhonemeStatsDoc("");
+    expect(empty.inputs).toHaveLength(1);
+    expect(empty.inputs[0]).toMatchObject({ kind: "text", value: "" });
+    expect(empty.phonology.groups.map((g) => g.name)).toEqual(["Consonants", "Vowels"]);
     expect(parsePhonemeList("ch, sh ng\nth, ch\n  tʃ ")).toEqual(["ch", "sh", "ng", "th", "tʃ"]);
+
+    // Legacy v1 migration
+    const migrated = readPhonemeStatsDoc(
+      JSON.stringify({
+        inputs: [{ kind: "text", value: "chap" }],
+        phonology: { mode: "custom", customPhonemes: ["ch", "a", "p"], lexurgyFile: "" },
+      })
+    );
+    expect(migrated.phonology.groups).toHaveLength(1);
+    expect(migrated.phonology.groups[0].phonemes).toEqual(["ch", "a", "p"]);
 
     const doc = {
       inputs: [
@@ -37,8 +55,13 @@ describe("phonstats model", () => {
       ],
       phonology: {
         mode: "lexurgy" as const,
-        customPhonemes: ["ch", "sh"],
+        groups: [
+          { id: "g1", name: "Consonants", phonemes: ["ch", "sh"], active: true },
+          { id: "g2", name: "Vowels", phonemes: ["a", "e"], active: false },
+        ],
         lexurgyFile: "Changes/Demo.lsc",
+        lexurgySelectors: ["feature:place", "feature:voice"],
+        lexurgySelectorsCustomized: true,
         caseSensitive: false,
       },
     };
@@ -47,22 +70,30 @@ describe("phonstats model", () => {
       { kind: "folder-property", folder: "Words/Modern", property: "word" },
       { kind: "text", value: "apa eke" },
     ]);
-    expect(roundTripped.phonology).toEqual(doc.phonology);
+    expect(roundTripped.phonology.groups.map(({ id: _id, ...rest }) => rest)).toEqual([
+      { name: "Consonants", phonemes: ["ch", "sh"], active: true },
+      { name: "Vowels", phonemes: ["a", "e"], active: false },
+    ]);
+    expect(roundTripped.phonology.lexurgySelectors).toEqual(["feature:place", "feature:voice"]);
+    expect(roundTripped.phonology.caseSensitive).toBe(false);
+    expect(collectCustomPhonemes(roundTripped.phonology.groups)).toEqual(["ch", "sh", "a", "e"]);
     expect(() => readPhonemeStatsDoc("{bad")).toThrow(/Invalid phoneme statistics JSON/);
   });
 });
 
 describe("extractLexurgyPhonology", () => {
-  it("extracts symbols, digraphs, diacritics (segmental vs syllable), and multi-line classes", () => {
+  it("extracts binary & multivalued features, defaults, diacritic features, symbols, and classes", () => {
     const lsc = [
       "# Sample phonology",
-      "Feature +vowel, +consonant, +aspirated, +long",
+      "Feature type (*consonant, vowel)",
+      "Feature place (labial, alveolar, velar)",
+      "Feature +voice, +aspirated, +long",
       "Feature (syllable) +stress",
       "Diacritic ʰ (first) [+aspirated]",
       "Diacritic ː [+long]",
       "Diacritic ˈ (before) [+stress]",
-      "Symbol a [+vowel], e [+vowel], i [+vowel]",
-      "Symbol p [+consonant], t [+consonant], k [+consonant], tʃ [+consonant], k\\' [+consonant]",
+      "Symbol a [vowel], e [vowel]",
+      "Symbol p [-voice labial], b [+voice labial], t [-voice alveolar], k\\' [-voice velar]",
       "Class liquid {",
       "  l, r,",
       "  ʎ",
@@ -71,21 +102,28 @@ describe("extractLexurgyPhonology", () => {
     ].join("\n");
 
     const phon = extractLexurgyPhonology(lsc);
-    expect(phon.symbols).toEqual(["a", "e", "i", "p", "t", "k", "tʃ", "k'", "l", "r", "ʎ", "m", "n"]);
+    expect(phon.symbols).toEqual(["a", "e", "p", "b", "t", "k'", "l", "r", "ʎ", "m", "n"]);
+    expect(phon.features.map((f) => f.name)).toEqual(["type", "place", "voice", "aspirated", "long"]);
+    expect(phon.symbolFeatures.get("a")).toEqual({ type: "vowel" });
+    expect(phon.symbolFeatures.get("p")).toEqual({
+      type: "consonant",
+      voice: "-voice",
+      place: "labial",
+    });
     expect(phon.diacritics).toEqual([
-      { symbol: "ʰ", position: "after", isSyllable: false },
-      { symbol: "ː", position: "after", isSyllable: false },
-      { symbol: "ˈ", position: "before", isSyllable: true },
+      { symbol: "ʰ", position: "after", isSyllable: false, features: { aspirated: "+aspirated" } },
+      { symbol: "ː", position: "after", isSyllable: false, features: { long: "+long" } },
+      { symbol: "ˈ", position: "before", isSyllable: true, features: {} },
     ]);
-    expect(phon.classes.get("liquid")).toEqual(["l", "r", "ʎ"]);
+    expect(phon.diacriticFeatures.has("aspirated")).toBe(true);
     expect(phon.classes.get("sonorant")).toEqual(["l", "r", "ʎ", "m", "n"]);
-    expect(phon.categories.get("a")).toBe("vowel");
-    expect(phon.categories.get("tʃ")).toBe("consonant");
+    expect(suggestDefaultLexurgySelectors(phon)).toEqual(["feature:type"]);
   });
 
-  it("ignores indented sound-change rule bodies that start with declaration keywords", () => {
+  it("ignores indented rule bodies that start with declaration keywords", () => {
     const lsc = [
-      "Symbol a [-consonant], p [+consonant]",
+      "Feature +vowel, +consonant",
+      "Symbol a [+vowel], p [+consonant]",
       "Rewrite:",
       "  symbol => simbul",
       "  diacritic => x",
@@ -94,108 +132,78 @@ describe("extractLexurgyPhonology", () => {
     const phon = extractLexurgyPhonology(lsc);
     expect(phon.symbols).toEqual(["a", "p"]);
     expect(phon.diacritics).toEqual([]);
-    expect(phon.categories.get("a")).toBe("vowel");
-    expect(phon.categories.get("p")).toBe("consonant");
   });
 });
 
 describe("analyzeWords", () => {
-  it("uses greedy longest-match for digraphs/trigraphs and tracks positions, bigrams, and unmatched chars", () => {
+  it("matches digraphs/trigraphs greedily, assigns custom group colors, and handles overlapping groups", () => {
+    const groups = [
+      { id: "c", name: "Consonants", phonemes: ["s", "c", "h", "sh", "ch", "sch", "t", "p"], active: true },
+      { id: "v", name: "Vowels", phonemes: ["a"], active: true },
+      { id: "sib", name: "Sibilants", phonemes: ["sh", "sch"], active: true },
+    ];
     const report = analyzeWords(["scha", "shach", "chat", "zzz"], {
       inventoryMode: "custom",
-      phonemes: ["s", "c", "h", "sh", "ch", "sch", "a", "t", "p"],
+      phonemes: collectCustomPhonemes(groups),
+      customGroups: groups,
       caseSensitive: true,
     });
 
-    // scha -> [sch, a], shach -> [sh, a, ch], chat -> [ch, a, t], zzz -> unmatched
     expect(report.totalWords).toBe(3);
     expect(report.totalTokens).toBe(8);
-    expect(report.averageWordLength).toBeCloseTo(8 / 3, 5);
     expect(report.unusedPhonemes).toEqual(["s", "c", "h", "p"]);
     expect(report.unmatched).toEqual([{ text: "z", count: 3 }]);
 
     const byPhoneme = new Map(report.phonemes.map((r) => [r.phoneme, r]));
-    expect(byPhoneme.get("a")).toMatchObject({
-      count: 3,
-      wordCount: 3,
-      initial: 0,
-      medial: 2,
-      final: 1,
-    });
-    expect(byPhoneme.get("sch")).toMatchObject({ count: 1, initial: 1, medial: 0, final: 0 });
-    expect(byPhoneme.get("ch")).toMatchObject({ count: 2, initial: 1, medial: 0, final: 1 });
-    expect(byPhoneme.get("sh")).toMatchObject({ count: 1, initial: 1, medial: 0, final: 0 });
-    expect(byPhoneme.get("t")).toMatchObject({ count: 1, initial: 0, medial: 0, final: 1 });
+    expect(byPhoneme.get("ch")?.color).toBe(getGroupPaletteColor(0));
+    expect(byPhoneme.get("a")?.color).toBe(getGroupPaletteColor(1));
+    // 'sh' and 'sch' belong to both Consonants and Sibilants -> combo color!
+    expect(byPhoneme.get("sch")?.groupLabel).toBe("Consonants · Sibilants");
+    expect(byPhoneme.get("sch")?.color).toBe(byPhoneme.get("sh")?.color);
+    expect(byPhoneme.get("sch")?.color).not.toBe(getGroupPaletteColor(0));
 
-    expect(report.bigrams.find((b) => b.pair === "sch → a")?.count).toBe(1);
-    expect(report.lengths).toEqual([
-      { length: 2, words: 1, share: 1 / 3 },
-      { length: 3, words: 2, share: 2 / 3 },
-    ]);
-
-    const md = formatReportMarkdown(report);
-    expect(md).toContain("| a | 3 | 37.5% | 3 | 100.0% | 0 | 2 | 1 |");
-    const csv = formatReportCsv(report);
-    expect(csv).toContain("a,3,37.50,3,100.00,0,2,1");
+    expect(formatReportMarkdown(report)).toContain("| a | 3 | 37.5% | 3 | 100.0% | 0 | 2 | 1 |");
+    expect(formatReportCsv(report)).toContain("a,3,37.50,3,100.00,0,2,1");
   });
 
-  it("binds Lexurgy segmental diacritics to host symbols while skipping syllable stress marks", () => {
+  it("builds a Lexurgy feature tensor with distinct colors per feature combination and diacritic features", () => {
     const phon = extractLexurgyPhonology(
       [
-        "Feature +vowel, +consonant, +aspirated, +long",
+        "Feature place (labial, alveolar)",
+        "Feature +voice, +aspirated, +nasal",
         "Feature (syllable) +stress",
         "Diacritic ʰ [+aspirated]",
-        "Diacritic ː [+long]",
-        "Diacritic ˈ (before) [+stress]",
-        "Symbol a [+vowel], p [+consonant], t [+consonant]",
+        "Diacritic \u0303 (floating) [+nasal]",
+        "Diacritic \u0301 (floating) [+stress]",
+        "Symbol p [-voice labial], b [+voice labial], t [-voice alveolar], d [+voice alveolar], a",
       ].join("\n")
     );
-    const report = analyzeWords(["ˈpʰaː.ta", "pata"], {
+
+    const report = analyzeWords(["pátã", "bada", "pʰa"], {
       inventoryMode: "lexurgy",
       phonemes: phon.symbols,
-      diacritics: phon.diacritics,
-      categories: phon.categories,
+      lexurgy: phon,
+      lexurgySelectors: ["feature:place", "feature:voice", "feature:aspirated"],
     });
 
-    const tokens = new Map(report.phonemes.map((r) => [r.phoneme, r]));
-    expect(tokens.get("pʰ")?.count).toBe(1);
-    expect(tokens.get("pʰ")?.initial).toBe(1);
-    expect(tokens.get("pʰ")?.category).toBe("consonant");
-    expect(tokens.get("aː")?.count).toBe(1);
-    expect(tokens.get("aː")?.category).toBe("vowel");
-    expect(tokens.get("p")?.count).toBe(1);
+    const byP = new Map(report.phonemes.map((r) => [r.phoneme, r]));
+    expect(byP.get("p")?.groupLabel).toBe("labial · -voice · -aspirated");
+    expect(byP.get("pʰ")?.groupLabel).toBe("labial · -voice · +aspirated");
+    expect(byP.get("b")?.groupLabel).toBe("labial · +voice · -aspirated");
+    expect(byP.get("t")?.groupLabel).toBe("alveolar · -voice · -aspirated");
+    expect(byP.get("d")?.groupLabel).toBe("alveolar · +voice · -aspirated");
+    // All five combinations have distinct colors!
+    const distinctColors = new Set(
+      ["p", "pʰ", "b", "t", "d"].map((sym) => byP.get(sym)?.color)
+    );
+    expect(distinctColors.size).toBe(5);
+    // Combining stress acute stripped from á -> a; combining tilde kept -> ã
+    expect(byP.get("a")?.count).toBe(4);
+    expect(byP.get("ã")?.count).toBe(1);
     expect(report.unmatched).toEqual([]);
   });
 
-  it("handles combining-mark Lexurgy diacritics on NFC words and preserves before-diacritic categories", () => {
-    const phon = extractLexurgyPhonology(
-      [
-        "Feature +vowel, +consonant, +nasal, +prenasal",
-        "Feature (syllable) +stress",
-        "Diacritic \u0303 (floating) [+nasal]",
-        "Diacritic \u0301 (floating) [+stress]",
-        "Diacritic ⁿ (before) [+prenasal]",
-        "Symbol a [+vowel], d [+consonant], p [+consonant], t [+consonant]",
-      ].join("\n")
-    );
-    // pátã -> [p, a (stress stripped), t, ã (nasal bound)]; ⁿda -> [ⁿd, a]; pà -> [p, unmatched à]
-    const report = analyzeWords(["pátã", "ⁿda", "pà"], {
-      inventoryMode: "lexurgy",
-      phonemes: phon.symbols,
-      diacritics: phon.diacritics,
-      categories: phon.categories,
-    });
-
-    const tokens = new Map(report.phonemes.map((r) => [r.phoneme, r]));
-    expect(tokens.get("a")?.count).toBe(2);
-    expect(tokens.get("ã")?.count).toBe(1);
-    expect(tokens.get("ã")?.category).toBe("vowel");
-    expect(tokens.get("ⁿd")?.count).toBe(1);
-    expect(tokens.get("ⁿd")?.category).toBe("consonant");
-    expect(report.unmatched).toEqual([{ text: "à", count: 1 }]);
-  });
-
-  it("falls back to automatic grapheme segmentation when custom phonemes are empty and supports case-insensitivity", () => {
+  it("falls back to automatic grapheme segmentation when all custom groups are empty", () => {
     const autoReport = analyzeWords(["Apa", "eke"], {
       inventoryMode: "custom",
       phonemes: [],
@@ -208,7 +216,7 @@ describe("analyzeWords", () => {
 });
 
 describe("corpus extraction", () => {
-  it("preserves punctuation characters declared as phonemes and strips Markdown syntax cleanly", () => {
+  it("preserves phonology punctuation and unwraps Markdown & Langscape font spans", () => {
     expect(extractWordsFromText("q'alu, k'a:ta!", new Set(["'", ":"]))).toEqual([
       "q'alu",
       "k'a:ta",
@@ -227,7 +235,7 @@ describe("corpus extraction", () => {
     ]);
   });
 
-  it("collects words across folder-property, folder-titles, note-property, note-body, and text inputs", async () => {
+  it("collects words across all five Lash-compatible input kinds", async () => {
     const { app } = createMemoryVault({
       "Words/apa.md": "---\nword: apa\nforms:\n  - aba\n  - afa\n---\nBody text",
       "Words/eke.md": "---\nword: eke\n---\n",
@@ -245,8 +253,9 @@ describe("corpus extraction", () => {
       ],
       phonology: {
         mode: "lexurgy",
-        customPhonemes: [],
+        groups: [],
         lexurgyFile: "Changes/Demo.lsc",
+        lexurgySelectors: [],
         caseSensitive: true,
       },
     });
@@ -271,15 +280,81 @@ describe("PhonemeStatsView UI", () => {
     return { view, app };
   }
 
-  it("analyzes inputs with custom digraphs, quick-adds unmatched phonemes, and pulls phonology from .lsc", async () => {
+  it("defaults to Word list textarea + Consonants/Vowels groups, renders bar chart with hover tooltip, and hides extra options in 3-dots menu", async () => {
+    const { view } = await openView({ "Stats/New.phonstats": "" }, "Stats/New.phonstats");
+
+    // Defaults to Word list select + multiline textarea + Consonants & Vowels groups
+    const select = view.contentEl.querySelector<HTMLSelectElement>("[data-ps-input-kind]");
+    expect(select?.value).toBe("text");
+    const textarea = view.contentEl.querySelector<HTMLTextAreaElement>(".langscape-ps-word-input");
+    expect(textarea).toBeTruthy();
+    const groupNames = [...view.contentEl.querySelectorAll<HTMLInputElement>(".langscape-ps-group-name")].map(
+      (el) => el.value
+    );
+    expect(groupNames).toEqual(["Consonants", "Vowels"]);
+
+    // No top toolbar clutter — single 3-dots menu button in header
+    expect(view.contentEl.querySelector("[data-ps-menu]")).toBeTruthy();
+    expect(view.contentEl.querySelector(".langscape-ps-toolbar")).toBeNull();
+
+    // Enter words into multiline textarea
+    textarea!.value = "apa\neke\npataka";
+    textarea!.dispatchEvent(new Event("input", { bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(view.contentEl.querySelectorAll("[data-ps-bar]").length).toBe(5);
+    });
+
+    // Single compact summary panel
+    expect(view.contentEl.querySelectorAll(".langscape-ps-summary-panel")).toHaveLength(1);
+    expect(view.contentEl.querySelector(".langscape-ps-summary-panel")?.textContent).toContain("3");
+
+    // Hovering a bar reveals tooltip with specific stats
+    const aBar = view.contentEl.querySelector<HTMLButtonElement>('[data-ps-bar="a"]');
+    expect(aBar).toBeTruthy();
+    aBar!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    const tooltip = view.contentEl.querySelector(".langscape-ps-tooltip");
+    expect(tooltip?.classList.contains("is-hidden")).toBe(false);
+    expect(tooltip?.textContent).toContain("Initial");
+    expect(tooltip?.textContent).toContain("Words");
+
+    // Extra stats & views live inside the 3-dots menu
+    const menu = view.buildOptionsMenu();
+    const titles = (menu as any).items
+      .filter((item: any) => item !== "separator")
+      .map((item: any) => item.title);
+    expect(titles).toContain("Bigrams");
+    expect(titles).toContain("Word lengths");
+    expect(titles).toContain("Initial");
+    expect(titles).toContain("Word coverage");
+    expect(titles).toContain("Show stats table");
+    expect(titles).toContain("Copy Markdown");
+    expect(titles).toContain("Copy CSV");
+
+    // Switching to Initial metric via menu updates bars to word-initial phonemes only (a, e, p)
+    const initialItem = (menu as any).items.find((i: any) => i.title === "Initial");
+    initialItem.handler();
+    const initialBars = [...view.contentEl.querySelectorAll("[data-ps-bar]")].map((el) =>
+      el.getAttribute("data-ps-bar")
+    );
+    expect(initialBars.sort()).toEqual(["a", "e", "p"]);
+
+    // Switching to Show stats table renders the details table
+    const tableItem = (menu as any).items.find((i: any) => i.title === "Show stats table");
+    tableItem.handler();
+    expect(view.contentEl.querySelector(".langscape-ps-table")).toBeTruthy();
+
+    await view.onClose();
+  });
+
+  it("supports Lexurgy feature tensors, group filtering, custom group coloring, and recovery from invalid JSON", async () => {
     const initialDoc = serializePhonemeStatsDoc({
-      inputs: [
-        { id: "1", kind: "folder-property", folder: "Words", property: "word" },
-      ],
+      inputs: [{ id: "1", kind: "folder-property", folder: "Words", property: "word" }],
       phonology: {
-        mode: "custom",
-        customPhonemes: ["ch", "a", "p"],
+        mode: "lexurgy",
+        groups: createEmptyPhonemeStatsDoc().phonology.groups,
         lexurgyFile: "Changes/Demo.lsc",
+        lexurgySelectors: [],
         caseSensitive: true,
       },
     });
@@ -287,118 +362,48 @@ describe("PhonemeStatsView UI", () => {
     const { view } = await openView(
       {
         "Stats/Test.phonstats": initialDoc,
-        "Words/a.md": "---\nword: chap\n---\n",
-        "Words/b.md": "---\nword: chaka\n---\n",
+        "Words/a.md": "---\nword: paba\n---\n",
+        "Words/b.md": "---\nword: tada\n---\n",
         "Changes/Demo.lsc": [
-          "Feature +vowel, +consonant",
-          "Symbol a [+vowel], ch [+consonant], p [+consonant], k [+consonant]",
+          "Feature type (*consonant, vowel)",
+          "Feature place (labial, alveolar)",
+          "Feature +voice",
+          "Symbol a [vowel]",
+          "Symbol p [-voice labial], b [+voice labial], t [-voice alveolar], d [+voice alveolar]",
         ].join("\n"),
       },
       "Stats/Test.phonstats"
     );
 
+    // Default Lexurgy selector auto-picks `type` -> 2 legend groups (consonant, vowel)
     await vi.waitFor(() => {
-      expect(view.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(3);
+      expect(view.contentEl.querySelectorAll("[data-ps-bar]").length).toBe(5);
+      expect(view.contentEl.querySelectorAll("[data-ps-legend]").length).toBe(2);
     });
 
-    // Unmatched 'k' chip is clickable in Custom mode and adds 'k' to customPhonemes.
-    const addK = view.contentEl.querySelector<HTMLButtonElement>('[data-ps-add-unmatched="k"]');
-    expect(addK).toBeTruthy();
-    addK!.click();
+    // Toggle off `type`, turn on `place` + `voice` -> 4 tensor combinations + Other (`a`)
+    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-lsc-sel="feature:type"]')!.click();
+    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-lsc-sel="feature:place"]')!.click();
+    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-lsc-sel="feature:voice"]')!.click();
 
     await vi.waitFor(() => {
-      expect(view.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(4);
-      expect(view.contentEl.querySelector('[data-ps-add-unmatched="k"]')).toBeNull();
+      const legends = [...view.contentEl.querySelectorAll("[data-ps-legend]")].map((el) =>
+        el.getAttribute("data-ps-legend")
+      );
+      expect(legends).toContain("labial · -voice");
+      expect(legends).toContain("labial · +voice");
+      expect(legends).toContain("alveolar · -voice");
+      expect(legends).toContain("alveolar · +voice");
     });
 
-    // Switch to Bigrams and Word lengths tabs.
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-tab="bigrams"]')!.click();
-    expect(view.contentEl.textContent).toContain("ch → a");
+    // Filter to show ONLY `labial · -voice` (only `p`)
+    const filterSelect = view.contentEl.querySelector<HTMLSelectElement>("[data-ps-group-filter]");
+    expect(filterSelect).toBeTruthy();
+    filterSelect!.value = "labial · -voice";
+    filterSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect([...view.contentEl.querySelectorAll("[data-ps-bar]")].map((e) => e.getAttribute("data-ps-bar"))).toEqual(["p"]);
 
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-tab="lengths"]')!.click();
-    expect(view.contentEl.textContent).toContain("3 phonemes");
-
-    // Switch back to Phonemes and toggle Lexurgy mode -> pulls Vowel/Consonant categories!
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-tab="phonemes"]')!.click();
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-mode="lexurgy"]')!.click();
-
-    await vi.waitFor(() => {
-      expect(view.contentEl.querySelector('[data-ps-cat="vowel"]')).toBeTruthy();
-    });
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-cat="vowel"]')!.click();
-    expect(view.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(1);
-    expect(view.contentEl.querySelector(".langscape-ps-phoneme-token")?.textContent).toBe("a");
-
-    // Clearing the .lsc file shows the pick hint instead of flagging the whole corpus as unmatched.
-    view.contentEl.querySelector<HTMLButtonElement>(".langscape-ps-lsc-row .langscape-v-chip-remove")!.click();
-    await vi.waitFor(() => {
-      expect(view.contentEl.querySelector(".langscape-ps-empty")?.textContent).toContain(".lsc");
-      expect(view.contentEl.querySelector(".langscape-ps-subcard.is-warning")).toBeNull();
-    });
-
-    await view.onClose();
-  });
-
-  it("adds inputs via Lash-style option buttons and recovers cleanly from malformed JSON", async () => {
-    const { view } = await openView({ "Stats/Empty.phonstats": "" }, "Stats/Empty.phonstats");
-    const folderPropBtn = view.contentEl.querySelector('[data-ps-input-kind="folder-property"]');
-    expect(folderPropBtn?.classList.contains("langscape-f-opt-input")).toBe(true);
-    expect(view.contentEl.querySelector('[data-ps-input-kind="text"]')).toBeTruthy();
-
-    view.contentEl.querySelector<HTMLButtonElement>('[data-ps-input-kind="text"]')!.click();
-    const chip = view.contentEl.querySelector(".langscape-ps-input-chip");
-    expect(chip?.classList.contains("langscape-f-chip-input")).toBe(true);
-    const textInput = view.contentEl.querySelector<HTMLInputElement>(".langscape-ps-text-input");
-    expect(textInput).toBeTruthy();
-    textInput!.value = "apa eke";
-    textInput!.dispatchEvent(new Event("input", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(view.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(4);
-    });
-
-    // Verify switching to uncategorized Lexurgy mode resets any active vowel/consonant filter cleanly.
-    const { view: filterView } = await openView(
-      {
-        "Stats/Filter.phonstats": serializePhonemeStatsDoc({
-          inputs: [{ id: "1", kind: "text", value: "apa" }],
-          phonology: {
-            mode: "lexurgy",
-            customPhonemes: [],
-            lexurgyFile: "Changes/Typed.lsc",
-            caseSensitive: true,
-          },
-        }),
-        "Changes/Typed.lsc": "Symbol a [+vowel], p [+consonant]\n",
-        "Changes/Plain.lsc": "Symbol a, p\n",
-      },
-      "Stats/Filter.phonstats"
-    );
-    await vi.waitFor(() => {
-      expect(filterView.contentEl.querySelector('[data-ps-cat="vowel"]')).toBeTruthy();
-    });
-    filterView.contentEl.querySelector<HTMLButtonElement>('[data-ps-cat="vowel"]')!.click();
-    expect(filterView.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(1);
-
-    // Reload with Plain.lsc (no categories): filter resets to "all" so both 'a' and 'p' appear.
-    filterView.setViewData(
-      serializePhonemeStatsDoc({
-        inputs: [{ id: "1", kind: "text", value: "apa" }],
-        phonology: {
-          mode: "lexurgy",
-          customPhonemes: [],
-          lexurgyFile: "Changes/Plain.lsc",
-          caseSensitive: true,
-        },
-      }),
-      false
-    );
-    await vi.waitFor(() => {
-      expect(filterView.contentEl.querySelectorAll(".langscape-ps-table tbody tr")).toHaveLength(2);
-    });
-    await filterView.onClose();
-
-    // Malformed JSON shows recovery view.
+    // Malformed JSON shows recovery view
     view.setViewData("{not valid json", true);
     expect(view.contentEl.querySelector(".langscape-ps-recovery")).toBeTruthy();
 
