@@ -744,4 +744,69 @@ describe("Lash visual automation builder UI", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
     expect(ui.view.getViewData()).toBe(script);
   });
+
+  it("supports cursor drag-selection over pipeline elements, grabable section header reordering, and trash icons on remove buttons", async () => {
+    const script = `$1 > modern.lsc > helper.lash > print\n\nProtowords/*.md > {\n  :proto > modern.lsc >> :new\n} >> Words/*.md\n`;
+    const ui = await openVisual(script, "visual");
+    document.body.appendChild(ui.root);
+
+    const getCards = () => [...ui.visualHost.querySelectorAll<HTMLElement>(".langscape-v-pipeline")];
+    expect(getCards()).toHaveLength(2);
+
+    // Click Step 2 to inspect element remove buttons (trash-2 icon instead of x) and section controls (no Move up/down)
+    getCards()[1].click();
+    expect(ui.visualHost.querySelector('[aria-label="Move up"]')).toBeNull();
+    expect(ui.visualHost.querySelector('[aria-label="Move down"]')).toBeNull();
+    const chipRemoveBtns = [...getCards()[1].querySelectorAll<HTMLButtonElement>(".langscape-v-chip-remove")];
+    expect(chipRemoveBtns.length).toBeGreaterThan(0);
+    for (const btn of chipRemoveBtns) {
+      expect(btn.dataset.icon).toBe("trash-2");
+    }
+    const rowRemoveBtn = getCards()[1].querySelector<HTMLButtonElement>(".langscape-c-inner-remove .langscape-v-icon-btn")!;
+    expect(rowRemoveBtn.dataset.icon).toBe("trash-2");
+
+    // Drag Step 2 via its grabable section header top bar above Step 1 -> reorders sections cleanly
+    const handle2 = getCards()[1].querySelector<HTMLElement>("[data-drag-pipeline-key]")!;
+    expect(handle2).not.toBeNull();
+    handle2.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 200, clientY: 320, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 200, clientY: 60, bubbles: true }));
+    expect(document.body.querySelector(".langscape-v-ghost.is-move")).not.toBeNull();
+    const topDropSlot = ui.visualHost.querySelector<HTMLElement>('[data-drop-kind="pipeline-list"]')!;
+    expect(topDropSlot).not.toBeNull();
+    topDropSlot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 200, clientY: 40, bubbles: true }));
+    expect(ui.view.getViewData()).toBe(
+      `Protowords/*.md > {\n  :proto > modern.lsc >> :new\n} >> Words/*.md\n\n$1 > modern.lsc > helper.lash > print\n`
+    );
+
+    // Ctrl+Z restores original section order
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(ui.view.getViewData()).toBe(script);
+
+    // Cursor drag-selection (marquee box) starting from empty space inside Step 1 selects both action chips
+    const card1 = getCards()[0];
+    const card1Body = card1.querySelector<HTMLElement>(".langscape-v-pipeline-body")!;
+    const stepChips = [...card1.querySelectorAll<HTMLElement>(".langscape-f-chip-action")];
+    stepChips[0].getBoundingClientRect = () => new DOMRect(100, 120, 140, 36);
+    stepChips[1].getBoundingClientRect = () => new DOMRect(100, 180, 140, 36);
+    card1.getBoundingClientRect = () => new DOMRect(40, 40, 500, 300);
+
+    card1Body.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: 60, clientY: 110, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 280, clientY: 230, bubbles: true }));
+    expect(document.body.querySelector(".langscape-v-marquee")).not.toBeNull();
+    expect(stepChips[0].classList.contains("is-element-selected")).toBe(true);
+    expect(stepChips[1].classList.contains("is-element-selected")).toBe(true);
+    // Floating buttons stay hidden while actively dragging the marquee, then appear on mouseup
+    expect(document.body.querySelector(".langscape-v-selection-actions")).toBeNull();
+
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 280, clientY: 230, bubbles: true }));
+    expect(document.body.querySelector(".langscape-v-marquee")).toBeNull();
+    expect(document.body.querySelector(".langscape-v-selection-actions")).not.toBeNull();
+
+    // Delete both cursor-selected action chips via the floating Delete button
+    document.body.querySelector<HTMLButtonElement>('[data-action="delete-selection"]')!.click();
+    expect(ui.view.getViewData()).toBe(
+      `$1 > print\n\nProtowords/*.md > {\n  :proto > modern.lsc >> :new\n} >> Words/*.md\n`
+    );
+  });
 });

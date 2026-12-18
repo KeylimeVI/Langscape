@@ -335,7 +335,9 @@ export async function requestUrl(): Promise<any> {
   throw new Error("requestUrl is not available in unit tests");
 }
 
-export function setIcon(): void {}
+export function setIcon(el?: HTMLElement, icon?: string): void {
+  if (el && icon) el.dataset.icon = icon;
+}
 
 let mockLanguage: string | null = null;
 

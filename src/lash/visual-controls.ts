@@ -176,7 +176,7 @@ export function addChipRemove(
     },
   });
   btn.disabled = disabled;
-  setIcon(btn, "x");
+  setIcon(btn, "trash-2");
   btn.addEventListener("click", onRemove);
   return btn;
 }
