@@ -277,6 +277,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
       const directionOptions: Array<[FontDirection, string]> = [
         ["ltr", t("settings.fonts.directionLtr")],
         ["rtl", t("settings.fonts.directionRtl")],
+        ["rtl-native", t("settings.fonts.directionRtlNative")],
         ["vertical-rl", t("settings.fonts.directionVerticalRl")],
         ["vertical-lr", t("settings.fonts.directionVerticalLr")],
       ];

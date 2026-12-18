@@ -137,6 +137,13 @@ describe("LangscapeSettingTab fonts UI", () => {
       ".langscape-font-direction-select"
     ) as HTMLSelectElement;
     expect(directionSelect).toBeTruthy();
+    expect([...directionSelect.options].map((opt) => opt.value)).toEqual([
+      "ltr",
+      "rtl",
+      "rtl-native",
+      "vertical-rl",
+      "vertical-lr",
+    ]);
     expect(directionSelect.value).toBe("ltr");
     directionSelect.value = "vertical-rl";
     directionSelect.dispatchEvent(new settingsDoc.defaultView!.Event("change", { bubbles: true }));

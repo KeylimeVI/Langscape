@@ -753,7 +753,7 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
 }
 
 .langscape-font-direction-select {
-  max-width: 165px;
+  max-width: 205px;
   font-size: var(--font-ui-smaller);
   height: 28px;
   padding: 0 8px;
@@ -877,54 +877,93 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   white-space: pre-wrap;
 }
 
-.langscape-font[data-langscape-dir="rtl"],
-.langscape-font[data-langscape-dir="rtl"] p,
-.langscape-font[data-langscape-dir="rtl"] li,
-.langscape-font[data-langscape-dir="rtl"] blockquote,
-.langscape-font[data-langscape-dir="rtl"] h1,
-.langscape-font[data-langscape-dir="rtl"] h2,
-.langscape-font[data-langscape-dir="rtl"] h3,
-.langscape-font[data-langscape-dir="rtl"] h4,
-.langscape-font[data-langscape-dir="rtl"] h5,
-.langscape-font[data-langscape-dir="rtl"] h6,
-.langscape-note-font[data-langscape-dir="rtl"],
-.langscape-note-font[data-langscape-dir="rtl"] p,
-.langscape-note-font[data-langscape-dir="rtl"] li,
-.langscape-note-font[data-langscape-dir="rtl"] blockquote,
-.langscape-note-font[data-langscape-dir="rtl"] h1,
-.langscape-note-font[data-langscape-dir="rtl"] h2,
-.langscape-note-font[data-langscape-dir="rtl"] h3,
-.langscape-note-font[data-langscape-dir="rtl"] h4,
-.langscape-note-font[data-langscape-dir="rtl"] h5,
-.langscape-note-font[data-langscape-dir="rtl"] h6,
-.langscape-font-preview[data-langscape-dir="rtl"],
-.langscape-font-setting-preview[data-langscape-dir="rtl"],
-.langscape-font-live-preview-text[data-langscape-dir="rtl"] {
-  direction: rtl;
-  unicode-bidi: isolate-override;
+/* Right to left (mirrored): keep normal LTR shaping/ligatures intact and mirror visually */
+.langscape-font[data-langscape-dir="rtl"] {
+  display: inline-block;
+  transform: scaleX(-1);
 }
 
-.langscape-font-block[data-langscape-dir="rtl"],
-.langscape-note-font[data-langscape-dir="rtl"],
+.langscape-font-block[data-langscape-dir="rtl"] {
+  display: block;
+  transform: scaleX(-1);
+}
+
 .langscape-font-preview[data-langscape-dir="rtl"],
 .langscape-font-setting-preview[data-langscape-dir="rtl"],
-.langscape-font-live-preview-text[data-langscape-dir="rtl"],
-.cm-line.langscape-font-line-rtl[data-langscape-dir="rtl"] {
+.cm-line.langscape-font-line-rtl-mirror[data-langscape-dir="rtl"],
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"],
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] {
+  transform: scaleX(-1);
+}
+
+.langscape-font-live-preview-text[data-langscape-dir="rtl"] {
+  display: block;
+  transform: scaleX(-1);
+}
+
+.cm-line.langscape-font-line-rtl-mirror .langscape-font[data-langscape-dir="rtl"],
+.cm-line.langscape-font-line-rtl-mirror .langscape-note-font[data-langscape-dir="rtl"] {
+  display: inline;
+  transform: none;
+}
+
+.langscape-font[data-langscape-dir="rtl"] code,
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"] code,
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] code {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+.langscape-font[data-langscape-dir="rtl"] pre,
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"] pre,
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] pre,
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"] .frontmatter-container,
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"] .metadata-container,
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] .frontmatter-container,
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] .metadata-container {
+  display: block;
+  transform: scaleX(-1);
+}
+
+.langscape-font[data-langscape-dir="rtl"] pre code,
+.markdown-rendered .langscape-note-font[data-langscape-dir="rtl"] pre code,
+.markdown-preview-view .langscape-note-font[data-langscape-dir="rtl"] pre code {
+  display: inline;
+  transform: none;
+}
+
+/* Right to left (native script): standard Unicode BiDi for Arabic, Hebrew, etc. */
+.langscape-font[data-langscape-dir="rtl-native"],
+.langscape-note-font[data-langscape-dir="rtl-native"],
+.langscape-font-preview[data-langscape-dir="rtl-native"],
+.langscape-font-setting-preview[data-langscape-dir="rtl-native"],
+.langscape-font-live-preview-text[data-langscape-dir="rtl-native"] {
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+.langscape-font-block[data-langscape-dir="rtl-native"],
+.langscape-note-font[data-langscape-dir="rtl-native"],
+.langscape-font-preview[data-langscape-dir="rtl-native"],
+.langscape-font-setting-preview[data-langscape-dir="rtl-native"],
+.langscape-font-live-preview-text[data-langscape-dir="rtl-native"],
+.cm-line.langscape-font-line-rtl-native[data-langscape-dir="rtl-native"] {
   direction: rtl;
   text-align: right;
 }
 
-.langscape-font[data-langscape-dir="rtl"] code,
-.langscape-font[data-langscape-dir="rtl"] pre,
-.langscape-note-font[data-langscape-dir="rtl"] code,
-.langscape-note-font[data-langscape-dir="rtl"] pre,
-.langscape-note-font[data-langscape-dir="rtl"] .frontmatter-container,
-.langscape-note-font[data-langscape-dir="rtl"] .metadata-container {
+.langscape-font[data-langscape-dir="rtl-native"] code,
+.langscape-font[data-langscape-dir="rtl-native"] pre,
+.langscape-note-font[data-langscape-dir="rtl-native"] code,
+.langscape-note-font[data-langscape-dir="rtl-native"] pre,
+.langscape-note-font[data-langscape-dir="rtl-native"] .frontmatter-container,
+.langscape-note-font[data-langscape-dir="rtl-native"] .metadata-container {
   direction: ltr;
   unicode-bidi: isolate;
   text-align: left;
 }
 
+/* Top to bottom: rotate horizontally-shaped text 90° clockwise to preserve ligatures */
 .langscape-font[data-langscape-dir="vertical-rl"],
 .langscape-font-preview[data-langscape-dir="vertical-rl"],
 .langscape-font-setting-preview[data-langscape-dir="vertical-rl"],
@@ -932,7 +971,7 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
 .markdown-rendered .langscape-note-font[data-langscape-dir="vertical-rl"],
 .markdown-preview-view .langscape-note-font[data-langscape-dir="vertical-rl"] {
   writing-mode: vertical-rl;
-  text-orientation: upright;
+  text-orientation: sideways;
 }
 
 .langscape-font[data-langscape-dir="vertical-lr"],
@@ -942,7 +981,7 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
 .markdown-rendered .langscape-note-font[data-langscape-dir="vertical-lr"],
 .markdown-preview-view .langscape-note-font[data-langscape-dir="vertical-lr"] {
   writing-mode: vertical-lr;
-  text-orientation: upright;
+  text-orientation: sideways;
 }
 
 span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):not(.langscape-font-live-preview-text) {

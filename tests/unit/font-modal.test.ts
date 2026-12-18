@@ -44,14 +44,16 @@ describe("FontPickerModal", () => {
 
   it("applies direction attributes and badges on non-LTR font previews", () => {
     const rtlRecord: FontRecord = { ...record, id: "rtl", direction: "rtl" };
-    const rtlManager = { list: () => [rtlRecord], sampleFor: () => "abc" } as any;
+    const nativeRtlRecord: FontRecord = { ...record, id: "arabic", direction: "rtl-native" };
+    const rtlManager = { list: () => [rtlRecord, nativeRtlRecord], sampleFor: () => "abc" } as any;
     const modal = new FontPickerModal({} as any, { manager: rtlManager, onChoose: vi.fn() });
     modal.open();
-    expect(
-      modal.contentEl.querySelector(".langscape-font-preview")?.getAttribute("data-langscape-dir")
-    ).toBe("rtl");
-    expect(modal.contentEl.querySelector(".langscape-font-direction-badge")?.textContent).toBe(
-      "RTL"
-    );
+    const previews = [...modal.contentEl.querySelectorAll(".langscape-font-preview")];
+    const badges = [...modal.contentEl.querySelectorAll(".langscape-font-direction-badge")];
+    expect(previews.map((el) => el.getAttribute("data-langscape-dir"))).toEqual([
+      "rtl",
+      "rtl-native",
+    ]);
+    expect(badges.map((el) => el.textContent)).toEqual(["RTL", "RTL (native)"]);
   });
 });

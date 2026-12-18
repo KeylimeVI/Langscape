@@ -12,6 +12,7 @@ describe("settings", () => {
       fontAliases: { "Fonts/a.ttf": "A" },
       fontDirections: {
         "Fonts/a.ttf": "rtl",
+        "Fonts/a2.ttf": "rtl-native",
         "Fonts/b.ttf": "vertical-rl",
         "Fonts/c.ttf": "vertical-lr",
         "Fonts/d.ttf": "ltr",
@@ -23,6 +24,7 @@ describe("settings", () => {
     expect(settings.fontAliases["Fonts/a.ttf"]).toBe("A");
     expect(settings.fontDirections).toEqual({
       "Fonts/a.ttf": "rtl",
+      "Fonts/a2.ttf": "rtl-native",
       "Fonts/b.ttf": "vertical-rl",
       "Fonts/c.ttf": "vertical-lr",
     });

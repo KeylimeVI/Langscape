@@ -25,6 +25,7 @@ import {
   fontDirection,
   fontDirectionAttributes,
   fontFamilyAttribute,
+  isRtlDirection,
   isVerticalDirection,
   type FontDirection,
   type FontRecord,
@@ -107,12 +108,18 @@ export function createNoteFontExtension(manager: FontManager) {
         }
         for (let line = 1; line <= view.state.doc.lines; line++) {
           const lineInfo = view.state.doc.line(line);
-          const isBodyRtl = dir === "rtl" && lineInfo.from >= bodyStart;
+          const rtlLineDir =
+            isRtlDirection(dir) && lineInfo.from >= bodyStart ? dir : undefined;
           decorations.push(
             Decoration.line({
-              class: isBodyRtl ? "langscape-font-line-rtl" : undefined,
-              attributes: isBodyRtl
-                ? { spellcheck: "false", "data-langscape-dir": "rtl" }
+              class:
+                rtlLineDir === "rtl"
+                  ? "langscape-font-line-rtl-mirror"
+                  : rtlLineDir === "rtl-native"
+                    ? "langscape-font-line-rtl-native"
+                    : undefined,
+              attributes: rtlLineDir
+                ? { spellcheck: "false", "data-langscape-dir": rtlLineDir }
                 : { spellcheck: "false" },
             }).range(lineInfo.from)
           );
@@ -723,26 +730,10 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
           const pos = state.selection.main.head;
           for (const span of state.field(fontSpansField)) {
             if (pos < span.contentStart || pos > span.contentEnd) continue;
-            if (pos === span.contentEnd) {
-              view.dispatch({
-                changes: { from: span.end, to: span.end, insert: "\n" },
-                selection: { anchor: span.end + 1 },
-              });
-              return true;
-            }
-            if (pos === span.contentStart) {
-              view.dispatch({
-                changes: { from: span.start, to: span.start, insert: "\n" },
-                selection: { anchor: span.contentStart + 1 },
-              });
-              return true;
-            }
-            const prefix = state.doc.sliceString(span.start, span.contentStart);
-            const suffix = state.doc.sliceString(span.contentEnd, span.end);
-            const insert = `${suffix}\n${prefix}`;
             view.dispatch({
-              changes: { from: pos, to: pos, insert },
-              selection: { anchor: pos + insert.length },
+              changes: { from: span.end, to: span.end, insert: "\n" },
+              selection: { anchor: span.end + 1 },
+              scrollIntoView: true,
             });
             return true;
           }
@@ -807,7 +798,7 @@ function build(
 
   const decorations: Array<{ from: number; to: number; decoration: Decoration }> = [];
   const atomicEntries: Array<{ from: number; to: number; decoration: Decoration }> = [];
-  const fontLines = new Map<number, { rtl: boolean }>();
+  const fontLines = new Map<number, { rtlDir?: "rtl" | "rtl-native" }>();
   const selection = state.selection.ranges;
   const focused = isViewFocused(view);
   const stateFocused = state.field(focusField);
@@ -828,14 +819,21 @@ function build(
       selection.some((range) => range.from >= contentStart && range.to <= contentEnd);
     const dir = fontDirection(record);
     const isMultiline = span.content.includes("\n");
-    const rtlBlock = !editing && dir === "rtl" && (isMultiline || isStandaloneSpan(state, span));
+    const startLine = state.doc.lineAt(start);
+    const endLine = state.doc.lineAt(end);
+    const cleanStart = startLine.text.slice(0, start - startLine.from).trim().length === 0;
+    const cleanEnd = endLine.text.slice(end - endLine.from).trim().length === 0;
 
-    const firstLine = state.doc.lineAt(start).number;
-    const lastLine = state.doc.lineAt(end).number;
+    const firstLine = startLine.number;
+    const lastLine = endLine.number;
     for (let lineNo = firstLine; lineNo <= lastLine; lineNo++) {
       const lineFrom = state.doc.line(lineNo).from;
       const existing = fontLines.get(lineFrom);
-      fontLines.set(lineFrom, { rtl: Boolean(existing?.rtl || rtlBlock) });
+      const pureSpanLine =
+        (lineNo > firstLine || cleanStart) && (lineNo < lastLine || cleanEnd);
+      const rtlLineDir: "rtl" | "rtl-native" | undefined =
+        !editing && isRtlDirection(dir) && pureSpanLine ? dir : undefined;
+      fontLines.set(lineFrom, { rtlDir: existing?.rtlDir ?? rtlLineDir });
     }
 
     // Always hide `{fontname: ` and `}` in Live Preview and keep them atomic
@@ -895,9 +893,14 @@ function build(
       from,
       to: from,
       decoration: Decoration.line({
-        class: meta.rtl ? "langscape-font-line-rtl" : undefined,
-        attributes: meta.rtl
-          ? { spellcheck: "false", "data-langscape-dir": "rtl" }
+        class:
+          meta.rtlDir === "rtl"
+            ? "langscape-font-line-rtl-mirror"
+            : meta.rtlDir === "rtl-native"
+              ? "langscape-font-line-rtl-native"
+              : undefined,
+        attributes: meta.rtlDir
+          ? { spellcheck: "false", "data-langscape-dir": meta.rtlDir }
           : { spellcheck: "false" },
       }),
     });

@@ -8,6 +8,7 @@ import {
   classNameForId,
   escapeCssString,
   fontFormatFromPath,
+  isRtlDirection,
   isVerticalDirection,
   makeFontId,
   normalizeFontDirection,
@@ -55,10 +56,15 @@ describe("font CSS generation", () => {
     expect(normalizeFontDirection(undefined)).toBe("ltr");
     expect(normalizeFontDirection("bogus")).toBe("ltr");
     expect(normalizeFontDirection("rtl")).toBe("rtl");
+    expect(normalizeFontDirection("rtl-native")).toBe("rtl-native");
     expect(normalizeFontDirection("vertical-rl")).toBe("vertical-rl");
     expect(normalizeFontDirection("vertical-lr")).toBe("vertical-lr");
     expect(fontDirection(record())).toBe("ltr");
     expect(fontDirection(record({ direction: "vertical-rl" }))).toBe("vertical-rl");
+    expect(isRtlDirection("ltr")).toBe(false);
+    expect(isRtlDirection("rtl")).toBe(true);
+    expect(isRtlDirection("rtl-native")).toBe(true);
+    expect(isRtlDirection("vertical-rl")).toBe(false);
     expect(isVerticalDirection("ltr")).toBe(false);
     expect(isVerticalDirection("rtl")).toBe(false);
     expect(isVerticalDirection("vertical-rl")).toBe(true);
@@ -66,6 +72,9 @@ describe("font CSS generation", () => {
     expect(fontDirectionAttributes(record())).toEqual({});
     expect(fontDirectionAttributes(record({ direction: "rtl" }))).toEqual({
       "data-langscape-dir": "rtl",
+    });
+    expect(fontDirectionAttributes(record({ direction: "rtl-native" }))).toEqual({
+      "data-langscape-dir": "rtl-native",
     });
 
     const attrs = new Map<string, string>();

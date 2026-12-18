@@ -89,9 +89,11 @@ export class FontPickerModal extends Modal {
           text:
             dir === "rtl"
               ? t("fonts.directionBadge.rtl")
-              : dir === "vertical-rl"
-                ? t("fonts.directionBadge.verticalRl")
-                : t("fonts.directionBadge.verticalLr"),
+              : dir === "rtl-native"
+                ? t("fonts.directionBadge.rtlNative")
+                : dir === "vertical-rl"
+                  ? t("fonts.directionBadge.verticalRl")
+                  : t("fonts.directionBadge.verticalLr"),
         });
       }
       if (font.nickname) {

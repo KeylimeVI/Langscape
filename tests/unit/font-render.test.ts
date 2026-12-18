@@ -32,6 +32,17 @@ const rtlRecord: FontRecord = {
   path: "Fonts/rtl.ttf",
 };
 
+const rtlNativeRecord: FontRecord = {
+  id: "rtlnative",
+  family: "Arabic Script",
+  displayName: "Arabic Script",
+  nickname: "arabic",
+  direction: "rtl-native",
+  className: "langscape-font-rtlnative",
+  source: "vault",
+  path: "Fonts/arabic.ttf",
+};
+
 const verticalRecord: FontRecord = {
   id: "vertscript",
   family: "Vertical Script",
@@ -43,7 +54,7 @@ const verticalRecord: FontRecord = {
   path: "Fonts/vert.ttf",
 };
 
-const allRecords = [record, rtlRecord, verticalRecord];
+const allRecords = [record, rtlRecord, rtlNativeRecord, verticalRecord];
 
 const manager = {
   find(name: string): FontRecord | undefined {
@@ -501,13 +512,38 @@ describe("font Live Preview editing", () => {
     } finally {
       view.destroy();
     }
+
+    // Pressing Enter in the middle of a single-line or multi-line font block exits to the line
+    // after the block without splitting it into two font blocks.
+    const midDoc = "{gothic: line one\nline two}";
+    const midView = createFontEditor(midDoc, midDoc.indexOf("one") + 1);
+    try {
+      expect(runBoundKey(midView, "Enter")).toBe(true);
+      expect(midView.state.doc.toString()).toBe("{gothic: line one\nline two}\n");
+      expect(midView.state.selection.main.head).toBe(midDoc.length + 1);
+      expect(midView.dom.querySelector(".langscape-font-live-preview")).toBeNull();
+    } finally {
+      midView.destroy();
+    }
+
+    const startDoc = "{gothic: hello world}";
+    const startView = createFontEditor(startDoc, startDoc.indexOf("hello"));
+    try {
+      expect(runBoundKey(startView, "Enter")).toBe(true);
+      expect(startView.state.doc.toString()).toBe("{gothic: hello world}\n");
+      expect(startView.state.selection.main.head).toBe(startDoc.length + 1);
+    } finally {
+      startView.destroy();
+    }
   });
 
   it("applies RTL line and mark direction attributes and renders multi-line vertical blocks as clickable widgets", () => {
     const rtlDoc = "{rtlscript: line one\nline two}\n";
     const rtlView = createFontEditor(rtlDoc, rtlDoc.length);
     try {
-      const rtlLines = rtlView.dom.querySelectorAll('.cm-line.langscape-font-line-rtl[data-langscape-dir="rtl"]');
+      const rtlLines = rtlView.dom.querySelectorAll(
+        '.cm-line.langscape-font-line-rtl-mirror[data-langscape-dir="rtl"]'
+      );
       expect(rtlLines.length).toBe(2);
       const rtlMark = rtlView.dom.querySelector('.cm-line .langscape-font[data-langscape-dir="rtl"]');
       expect(rtlMark?.textContent).toBe("line one");
@@ -519,6 +555,28 @@ describe("font Live Preview editing", () => {
       expect(preview?.textContent).toBe("line one\nline two");
     } finally {
       rtlView.destroy();
+    }
+
+    // Native RTL uses its own line class and data-langscape-dir="rtl-native".
+    const nativeDoc = "{arabic: سلام}\n";
+    const nativeView = createFontEditor(nativeDoc, nativeDoc.length);
+    try {
+      expect(
+        nativeView.dom.querySelector(
+          '.cm-line.langscape-font-line-rtl-native[data-langscape-dir="rtl-native"]'
+        )
+      ).toBeTruthy();
+    } finally {
+      nativeView.destroy();
+    }
+
+    // Multi-line mirrored RTL with surrounding prose on the first/last line does not mirror those lines.
+    const mixedDoc = "Intro {rtlscript: one\ntwo} outro\n";
+    const mixedView = createFontEditor(mixedDoc, mixedDoc.length);
+    try {
+      expect(mixedView.dom.querySelector(".cm-line.langscape-font-line-rtl-mirror")).toBeNull();
+    } finally {
+      mixedView.destroy();
     }
 
     const vertDoc = "{vert: col one\ncol two}\n";
@@ -561,11 +619,27 @@ describe("font Live Preview editing", () => {
       expect(lines[1].getAttribute("data-langscape-dir")).toBeNull();
       expect(lines[2].getAttribute("data-langscape-dir")).toBeNull();
       expect(lines[3].getAttribute("data-langscape-dir")).toBe("rtl");
+      expect(lines[3].classList.contains("langscape-font-line-rtl-mirror")).toBe(true);
       expect(lines[3].querySelector('.langscape-note-font[data-langscape-dir="rtl"]')?.textContent).toBe(
         "hello world"
       );
     } finally {
       view.destroy();
+    }
+
+    const nativeDoc = "---\nlangscape-font: arabic\n---\nسلام";
+    const nativeView = new EditorView({
+      state: EditorState.create({
+        doc: nativeDoc,
+        extensions: [createNoteFontExtension(manager)],
+      }),
+    });
+    try {
+      const lines = [...nativeView.dom.querySelectorAll(".cm-line")];
+      expect(lines[3].getAttribute("data-langscape-dir")).toBe("rtl-native");
+      expect(lines[3].classList.contains("langscape-font-line-rtl-native")).toBe(true);
+    } finally {
+      nativeView.destroy();
     }
   });
 });

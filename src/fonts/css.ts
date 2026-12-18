@@ -1,10 +1,11 @@
 export type FontSourceKind = "vault" | "url";
 export type FontLoadStatus = "unloaded" | "loading" | "loaded" | "error";
-export type FontDirection = "ltr" | "rtl" | "vertical-rl" | "vertical-lr";
+export type FontDirection = "ltr" | "rtl" | "rtl-native" | "vertical-rl" | "vertical-lr";
 
 export const FONT_DIRECTIONS: readonly FontDirection[] = [
   "ltr",
   "rtl",
+  "rtl-native",
   "vertical-rl",
   "vertical-lr",
 ] as const;
@@ -94,6 +95,7 @@ export function fontFamilyAttribute(record: FontRecord): string {
 export function normalizeFontDirection(value: unknown): FontDirection {
   switch (value) {
     case "rtl":
+    case "rtl-native":
     case "vertical-rl":
     case "vertical-lr":
       return value;
@@ -108,6 +110,10 @@ export function fontDirection(record: Pick<FontRecord, "direction">): FontDirect
 
 export function isVerticalDirection(direction: FontDirection): boolean {
   return direction === "vertical-rl" || direction === "vertical-lr";
+}
+
+export function isRtlDirection(direction: FontDirection): direction is "rtl" | "rtl-native" {
+  return direction === "rtl" || direction === "rtl-native";
 }
 
 export function fontDirectionAttributes(

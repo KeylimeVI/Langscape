@@ -128,10 +128,12 @@ export const lashEn = {
   "propertyModal.failed": "Could not add property: {error}",
   "settings.fonts.directionAria": "Writing direction for {name}",
   "settings.fonts.directionLtr": "Left to right",
-  "settings.fonts.directionRtl": "Right to left",
+  "settings.fonts.directionRtl": "Right to left (mirrored)",
+  "settings.fonts.directionRtlNative": "Right to left (native script)",
   "settings.fonts.directionVerticalRl": "Top to bottom (R→L)",
   "settings.fonts.directionVerticalLr": "Top to bottom (L→R)",
   "fonts.directionBadge.rtl": "RTL",
+  "fonts.directionBadge.rtlNative": "RTL (native)",
   "fonts.directionBadge.verticalRl": "Vertical R→L",
   "fonts.directionBadge.verticalLr": "Vertical L→R",
 } as const;
