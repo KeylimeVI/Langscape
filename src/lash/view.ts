@@ -8,7 +8,8 @@ import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import type { LashCompletionData } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
 import { previewLash, type LashPreview, type LashWrite } from "./vault";
-import { LashVisualBuilder } from "./visual-builder";
+import { clearSharedVisualClipboard, LashVisualBuilder } from "./visual-builder";
+import { copyTextToClipboard } from "./visual-controls";
 import { lashToVisual, type VisualCompileResult, type VisualScript } from "./visual-model";
 
 export const LASH_VIEW_TYPE = "langscape-lash";
@@ -121,6 +122,9 @@ export class LashView extends TextFileView {
     this.render();
     this.contentEl.addEventListener("keydown", this.onVisualKeyDown);
     this.contentEl.ownerDocument.addEventListener("keydown", this.onVisualKeyDown);
+    this.contentEl.addEventListener("paste", this.onVisualPaste);
+    this.contentEl.ownerDocument.addEventListener("paste", this.onVisualPaste);
+    this.contentEl.addEventListener("copy", this.onInnerCopy);
     const { vault } = this.app;
     this.vaultEvents.push(
       vault.on("create", () => {
@@ -145,6 +149,9 @@ export class LashView extends TextFileView {
   async onClose(): Promise<void> {
     this.contentEl.removeEventListener("keydown", this.onVisualKeyDown);
     this.contentEl.ownerDocument.removeEventListener("keydown", this.onVisualKeyDown);
+    this.contentEl.removeEventListener("paste", this.onVisualPaste);
+    this.contentEl.ownerDocument.removeEventListener("paste", this.onVisualPaste);
+    this.contentEl.removeEventListener("copy", this.onInnerCopy);
     for (const event of this.vaultEvents.splice(0)) this.app.vault.offref(event);
     this.editor?.destroy();
     this.editor = null;
@@ -433,6 +440,21 @@ export class LashView extends TextFileView {
       return;
     }
 
+    if (key === "v" && !event.shiftKey && this.visual.hasCopiedPayload()) {
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (this.visual.paste()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
     const isUndo = key === "z" && !event.shiftKey;
     const isRedo =
       (key === "z" && event.shiftKey) ||
@@ -443,6 +465,44 @@ export class LashView extends TextFileView {
     if (handled) {
       event.preventDefault();
       event.stopPropagation();
+    }
+  };
+
+  private readonly onVisualPaste = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || this.mode !== "visual" || !this.visual || !this.dom) return;
+    if (this.visual.isReadOnly()) return;
+
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target?.isContentEditable ||
+      target?.closest(".langscape-lash-args") ||
+      target?.closest(".cm-editor") ||
+      target?.closest(".langscape-path-popover")
+    ) {
+      return;
+    }
+
+    const insideView = !!target && this.contentEl.contains(target);
+    if (!insideView) {
+      if (!this.contentEl.isConnected) return;
+      const activeView = this.app.workspace?.getActiveViewOfType?.(LashView);
+      if (activeView && activeView !== this) return;
+    }
+
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    if (this.visual.paste(text)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  private readonly onInnerCopy = (event: ClipboardEvent): void => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target) return;
+    if (target.closest(".cm-editor") || target.closest(".langscape-lash-details")) {
+      clearSharedVisualClipboard();
     }
   };
 
@@ -774,9 +834,83 @@ export class LashView extends TextFileView {
       });
     }
     if (data.output.length) {
-      details.createEl("h3", { text: t("lash.results") });
-      const output = details.createEl("ol", { cls: "langscape-lash-output" });
-      for (const result of data.output) output.createEl("li").createEl("pre", { text: result });
+      const doc = details.ownerDocument;
+      const resultsHeader = details.createDiv({ cls: "langscape-lash-results-header" });
+      resultsHeader.createEl("h3", { text: t("lash.results") });
+
+      const copyAllBtn = resultsHeader.createEl("button", {
+        cls: "langscape-lash-copy-all-btn",
+        attr: {
+          type: "button",
+          "data-action": "copy-all-results",
+          "aria-label": t("lash.copyAll"),
+          title: t("lash.copyAll"),
+        },
+      });
+      const copyAllIcon = copyAllBtn.createSpan({
+        cls: "langscape-lash-copy-icon",
+        attr: { "aria-hidden": "true" },
+      });
+      setIcon(copyAllIcon, "copy");
+      const copyAllLabel = copyAllBtn.createSpan({ text: t("lash.copyAll") });
+      let copyAllTimer: ReturnType<typeof setTimeout> | null = null;
+      copyAllBtn.addEventListener("click", () => {
+        void copyTextToClipboard(data.output.join("\n"), doc).then((ok) => {
+          if (!ok) return;
+          copyAllBtn.classList.add("is-copied");
+          setIcon(copyAllIcon, "check");
+          copyAllLabel.textContent = t("lash.copied");
+          if (copyAllTimer !== null) clearTimeout(copyAllTimer);
+          copyAllTimer = setTimeout(() => {
+            copyAllTimer = null;
+            if (!copyAllBtn.isConnected) return;
+            copyAllBtn.classList.remove("is-copied");
+            setIcon(copyAllIcon, "copy");
+            copyAllLabel.textContent = t("lash.copyAll");
+          }, 1400);
+        });
+      });
+
+      const outputBox = details.createDiv({ cls: "langscape-lash-output-box" });
+      const output = outputBox.createEl("ol", { cls: "langscape-lash-output" });
+      data.output.forEach((result, index) => {
+        const row = output.createEl("li", { cls: "langscape-lash-output-line" });
+        row.createSpan({
+          cls: "langscape-lash-output-num",
+          text: String(index + 1),
+          attr: { "aria-hidden": "true" },
+        });
+        row.createEl("pre", {
+          cls: "langscape-lash-output-text",
+          text: result,
+        });
+        const copyLineBtn = row.createEl("button", {
+          cls: "langscape-lash-output-copy",
+          attr: {
+            type: "button",
+            "data-action": "copy-result-line",
+            "aria-label": t("lash.copyLine"),
+            title: t("lash.copyLine"),
+          },
+        });
+        setIcon(copyLineBtn, "copy");
+        let lineTimer: ReturnType<typeof setTimeout> | null = null;
+        copyLineBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          void copyTextToClipboard(result, doc).then((ok) => {
+            if (!ok) return;
+            copyLineBtn.classList.add("is-copied");
+            setIcon(copyLineBtn, "check");
+            if (lineTimer !== null) clearTimeout(lineTimer);
+            lineTimer = setTimeout(() => {
+              lineTimer = null;
+              if (!copyLineBtn.isConnected) return;
+              copyLineBtn.classList.remove("is-copied");
+              setIcon(copyLineBtn, "copy");
+            }, 1400);
+          });
+        });
+      });
     }
   }
 

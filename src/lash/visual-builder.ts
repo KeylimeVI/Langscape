@@ -25,6 +25,7 @@ import {
   addChipRemove as appendChipRemove,
   collectPipelinePropertyHints,
   collectPropertyOptions,
+  copyTextToClipboard,
   deepClonePipeline,
   isFreshBlankScript,
   isPipelineEmpty,
@@ -50,6 +51,7 @@ import {
   getNextStepOptions,
   getSaveDestinationOptions,
   getTransformStepOptions,
+  lashToVisual,
   nextVisualId,
   VISUAL_TEMPLATES,
   visualToLash,
@@ -77,9 +79,15 @@ export interface LashVisualBuilderOptions {
 
 const MAX_UNDO_HISTORY = 100;
 const DRAG_THRESHOLD = 6;
-const DOUBLE_CLICK_MS = 400;
-const DOUBLE_CLICK_DISTANCE = 10;
 const DROP_MAGNET_RADIUS = 44;
+
+let sharedVisualClipboard: VisualClipboardPayload | null = null;
+let sharedCopiedLashText: string | null = null;
+
+export function clearSharedVisualClipboard(): void {
+  sharedVisualClipboard = null;
+  sharedCopiedLashText = null;
+}
 
 const INTERACTIVE_CONTROL_SELECTOR = [
   "input",
@@ -94,7 +102,6 @@ const INTERACTIVE_CONTROL_SELECTOR = [
   ".langscape-v-inline-add-btn",
   ".langscape-v-add-pipeline-btn",
   ".langscape-v-template-card",
-  ".langscape-v-select-circle",
   ".langscape-v-selection-actions",
   ".langscape-path-popover",
 ].join(", ");
@@ -109,7 +116,6 @@ interface RectBox {
 interface SelectableEntry {
   el: HTMLElement;
   level: "chip" | "row" | "pipeline";
-  circleEl: HTMLButtonElement | null;
 }
 
 function distanceToRect(px: number, py: number, rect: RectBox): number {
@@ -135,13 +141,14 @@ export class LashVisualBuilder {
   private addingInnerStageFor: string | null = null;
   private addingInnerDestFor: string | null = null;
 
-  // Double-click multi-selection, floating cursor actions, drag-and-drop, & copy ghost
-  private selectedElements = new Set<string>();
+  // Right-click single selection, floating cursor actions, drag-and-drop, & copy ghost
+  private selectedElementKey: string | null = null;
   private elementNodes = new Map<string, SelectableEntry>();
   private selectionActionsEl: HTMLElement | null = null;
   private selectionAnchor: { x: number; y: number } | null = null;
   private clipboard: VisualClipboardPayload | null = null;
   private ghostEl: HTMLElement | null = null;
+  private bottomActionsBar: HTMLElement | null = null;
   private dropSlots = new Map<string, { el: HTMLElement; target: VisualDropTarget }>();
   private activeDropId: string | null = null;
   private dropIdCounter = 0;
@@ -149,8 +156,6 @@ export class LashVisualBuilder {
   private lastPointerY = 120;
   private suppressNextClick = false;
   private suppressNextClickTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastUnselectedClick: { key: string; time: number; x: number; y: number } | null = null;
-  private suppressDblClick: { key: string; until: number } | null = null;
   private dragState: {
     startX: number;
     startY: number;
@@ -174,12 +179,11 @@ export class LashVisualBuilder {
 
     this.root.addEventListener("mousemove", this.onCanvasMouseMove);
     this.root.addEventListener("mousedown", this.onCanvasMouseDown);
-    this.root.addEventListener("dblclick", this.onCanvasDblClick);
     this.root.addEventListener("contextmenu", this.onCanvasContextMenu);
     this.root.addEventListener("click", this.onCanvasClickCapture, true);
 
     this.root.addEventListener("click", () => {
-      if (this.selectedElements.size > 0) {
+      if (this.selectedElementKey !== null) {
         this.clearElementSelection();
       }
       if (this.selectedPipelineId !== null) {
@@ -219,18 +223,27 @@ export class LashVisualBuilder {
   }
 
   hasElementSelection(): boolean {
-    return this.selectedElements.size > 0;
+    return this.selectedElementKey !== null;
   }
 
   isPlacingGhost(): boolean {
     return this.clipboard !== null || !!this.dragState?.active;
   }
 
+  hasCopiedPayload(): boolean {
+    return sharedVisualClipboard !== null;
+  }
+
+  hasCopiedPipeline(): boolean {
+    return sharedVisualClipboard?.kind === "pipelines" && sharedVisualClipboard.items.length > 0;
+  }
+
   copySelection(): boolean {
-    if (this.readOnly || this.parseError || !this.selectedElements.size) return false;
-    const payload = buildClipboardFromSelection(this.script, this.selectedElements);
+    if (this.readOnly || this.parseError || !this.selectedElementKey) return false;
+    const payload = buildClipboardFromSelection(this.script, new Set([this.selectedElementKey]));
     if (!payload) return false;
-    this.selectedElements.clear();
+    this.storeSharedClipboard(payload);
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
     this.removeSelectionActions();
     this.clearDragOnly();
@@ -239,11 +252,80 @@ export class LashVisualBuilder {
     return true;
   }
 
+  paste(pastedText?: string): boolean {
+    if (this.readOnly || this.parseError) return false;
+    const trimmedText = pastedText?.trim() ?? "";
+
+    const parseTextPipelines = (code: string): VisualPipeline[] | null => {
+      if (!code) return null;
+      try {
+        const parsed = lashToVisual(code);
+        const nonEmpty = parsed.pipelines.filter((p) => !isPipelineEmpty(p));
+        return nonEmpty.length > 0 ? nonEmpty.map(deepClonePipeline) : null;
+      } catch {
+        return null;
+      }
+    };
+
+    let incomingPipelines: VisualPipeline[] | null = null;
+    if (trimmedText && trimmedText !== sharedCopiedLashText) {
+      incomingPipelines = parseTextPipelines(trimmedText);
+    }
+    if (
+      !incomingPipelines &&
+      sharedVisualClipboard?.kind === "pipelines" &&
+      sharedVisualClipboard.items.length > 0
+    ) {
+      incomingPipelines = sharedVisualClipboard.items.map(deepClonePipeline);
+    }
+    if (!incomingPipelines && trimmedText) {
+      incomingPipelines = parseTextPipelines(trimmedText);
+    }
+
+    if (incomingPipelines && incomingPipelines.length > 0) {
+      this.clearSuppressNextClick();
+      this.clearDragOnly();
+      this.clearGhostOnly();
+      this.selectedElementKey = null;
+      this.selectionAnchor = null;
+      this.removeSelectionActions();
+      this.clearSubPickers();
+
+      if (isFreshBlankScript(this.script)) {
+        this.script.pipelines = incomingPipelines;
+      } else {
+        const selectedIdx = this.selectedPipelineId
+          ? this.script.pipelines.findIndex((p) => p.id === this.selectedPipelineId)
+          : -1;
+        if (selectedIdx >= 0) {
+          this.script.pipelines.splice(selectedIdx + 1, 0, ...incomingPipelines);
+        } else {
+          this.script.pipelines.push(...incomingPipelines);
+        }
+      }
+      this.selectedPipelineId = incomingPipelines[0].id;
+      this.commitStructuralChange();
+      return true;
+    }
+
+    if (sharedVisualClipboard && sharedVisualClipboard.kind !== "pipelines") {
+      this.selectedElementKey = null;
+      this.selectionAnchor = null;
+      this.removeSelectionActions();
+      this.clearDragOnly();
+      this.clearSubPickers();
+      this.enterGhostMode(sharedVisualClipboard);
+      return true;
+    }
+
+    return false;
+  }
+
   deleteSelection(): boolean {
-    if (this.readOnly || this.parseError || !this.selectedElements.size) return false;
-    const keys = new Set(this.selectedElements);
+    if (this.readOnly || this.parseError || !this.selectedElementKey) return false;
+    const keys = new Set([this.selectedElementKey]);
     const changed = deleteSelectedFromScript(this.script, keys);
-    this.selectedElements.clear();
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
     this.removeSelectionActions();
     this.clearDragOnly();
@@ -277,8 +359,8 @@ export class LashVisualBuilder {
   }
 
   clearElementSelection(): boolean {
-    if (!this.selectedElements.size) return false;
-    this.selectedElements.clear();
+    if (this.selectedElementKey === null) return false;
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
     this.syncSelectionVisuals();
     return true;
@@ -294,9 +376,8 @@ export class LashVisualBuilder {
     this.clearSuppressNextClick();
     this.clearDragOnly();
     this.clearGhostOnly();
-    this.selectedElements.clear();
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
-    this.lastUnselectedClick = null;
     this.removeSelectionActions();
     this.parseError = null;
     const normalized: VisualScript = script.pipelines.length
@@ -323,9 +404,8 @@ export class LashVisualBuilder {
     this.clearSuppressNextClick();
     this.clearDragOnly();
     this.clearGhostOnly();
-    this.selectedElements.clear();
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
-    this.lastUnselectedClick = null;
     this.removeSelectionActions();
     this.parseError = error;
     this.render();
@@ -338,9 +418,8 @@ export class LashVisualBuilder {
       this.clearSuppressNextClick();
       this.clearDragOnly();
       this.clearGhostOnly();
-      this.selectedElements.clear();
+      this.selectedElementKey = null;
       this.selectionAnchor = null;
-      this.lastUnselectedClick = null;
       this.removeSelectionActions();
     }
     this.root.classList.toggle("is-readonly", readOnly);
@@ -369,7 +448,7 @@ export class LashVisualBuilder {
     this.clearSuppressNextClick();
     this.clearDragOnly();
     this.clearGhostOnly();
-    this.selectedElements.clear();
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
     this.removeSelectionActions();
     const prev = this.undoStack.pop()!;
@@ -384,7 +463,7 @@ export class LashVisualBuilder {
     this.clearSuppressNextClick();
     this.clearDragOnly();
     this.clearGhostOnly();
-    this.selectedElements.clear();
+    this.selectedElementKey = null;
     this.selectionAnchor = null;
     this.removeSelectionActions();
     const next = this.redoStack.pop()!;
@@ -407,7 +486,6 @@ export class LashVisualBuilder {
     this.removeSelectionActions();
     this.root.removeEventListener("mousemove", this.onCanvasMouseMove);
     this.root.removeEventListener("mousedown", this.onCanvasMouseDown);
-    this.root.removeEventListener("dblclick", this.onCanvasDblClick);
     this.root.removeEventListener("contextmenu", this.onCanvasContextMenu);
     this.root.removeEventListener("click", this.onCanvasClickCapture, true);
     this.root.remove();
@@ -464,7 +542,6 @@ export class LashVisualBuilder {
 
   private commitStructuralChange(): void {
     this.endInlineGroup();
-    this.lastUnselectedClick = null;
     const next = JSON.stringify(this.script);
     if (next !== this.lastSnapshot) {
       this.pushUndoSnapshot(this.lastSnapshot);
@@ -545,8 +622,61 @@ export class LashVisualBuilder {
   }
 
   // --------------------------------------------------------------------------
-  // Double-Click Multi-Select, Floating Cursor Actions, Drag-and-Drop, & Ghost
+  // Right-Click Selection, Floating Cursor Actions, Drag-and-Drop, & Ghost
   // --------------------------------------------------------------------------
+
+  private storeSharedClipboard(payload: VisualClipboardPayload): void {
+    sharedVisualClipboard = payload;
+    if (payload.kind === "pipelines" && payload.items.length > 0) {
+      const compiled = visualToLash({ pipelines: payload.items }).source.trim();
+      sharedCopiedLashText = compiled || null;
+      if (compiled) {
+        void copyTextToClipboard(compiled, this.root.ownerDocument);
+      }
+    } else {
+      sharedCopiedLashText = null;
+    }
+  }
+
+  private copyPipelineBlock(pipeline: VisualPipeline, buttonEl: HTMLButtonElement): void {
+    if (this.readOnly || this.parseError || isPipelineEmpty(pipeline)) return;
+    const payload: VisualClipboardPayload = {
+      kind: "pipelines",
+      items: [deepClonePipeline(pipeline)],
+    };
+    this.storeSharedClipboard(payload);
+    this.syncPasteStepButton();
+    buttonEl.classList.add("is-copied");
+    setIcon(buttonEl, "check");
+    setTimeout(() => {
+      if (!buttonEl.isConnected) return;
+      buttonEl.classList.remove("is-copied");
+      setIcon(buttonEl, "copy");
+    }, 1200);
+  }
+
+  private syncPasteStepButton(): void {
+    if (!this.bottomActionsBar || !this.root.contains(this.bottomActionsBar)) return;
+    const existing = this.bottomActionsBar.querySelector<HTMLButtonElement>(
+      '[data-action="paste-pipeline"]'
+    );
+    const canPaste = !this.readOnly && !this.parseError && this.hasCopiedPipeline();
+    if (!canPaste) {
+      existing?.remove();
+      return;
+    }
+    if (existing) return;
+    const pasteBtn = this.bottomActionsBar.createEl("button", {
+      cls: "langscape-v-add-pipeline-btn langscape-v-paste-pipeline-btn",
+      attr: { type: "button", "data-action": "paste-pipeline" },
+    });
+    setIcon(pasteBtn.createSpan({ attr: { "aria-hidden": "true" } }), "clipboard-paste");
+    pasteBtn.createSpan({ text: t("lash.visual.pastePipeline") });
+    pasteBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.paste();
+    });
+  }
 
   private getActivePayload(): VisualClipboardPayload | null {
     if (this.dragState?.active) return this.dragState.payload;
@@ -606,18 +736,37 @@ export class LashVisualBuilder {
     if (this.clipboard || this.dragState?.active) {
       event.preventDefault();
       this.cancelGhost();
+      return;
     }
+    if (this.readOnly || this.parseError) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target || target.closest(INTERACTIVE_CONTROL_SELECTOR)) return;
+
+    const selectable = target.closest<HTMLElement>("[data-selectable-key]");
+    const key = selectable?.dataset.selectableKey;
+    if (!selectable || !key) {
+      if (this.selectedElementKey !== null) {
+        this.clearElementSelection();
+      }
+      return;
+    }
+    if (selectable.dataset.selectLevel === "pipeline" && this.isEmptyPipelineKey(key)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    this.closeOpenPathPickers();
+    this.selectSingleElement(key, this.anchorFromEventOrElement(event, selectable));
   };
 
   private readonly onCanvasClickCapture = (event: MouseEvent): void => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (this.suppressNextClick) {
       this.clearSuppressNextClick();
-      if (!target?.closest(".langscape-v-select-circle")) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
     }
     if (this.clipboard) {
       const directSlot = target?.closest<HTMLElement>("[data-drop-id]");
@@ -631,77 +780,6 @@ export class LashVisualBuilder {
       }
       return;
     }
-
-    if (this.readOnly || this.parseError || this.dragState?.active) return;
-    if (!target || target.closest(INTERACTIVE_CONTROL_SELECTOR)) {
-      this.lastUnselectedClick = null;
-      return;
-    }
-
-    const selectable = target.closest<HTMLElement>("[data-selectable-key]");
-    const key = selectable?.dataset.selectableKey;
-    if (!key) {
-      this.lastUnselectedClick = null;
-      return;
-    }
-
-    // Double-clicking an element on an unselected card rebuilds the card DOM on click 1
-    // (turning static spans into pill buttons). Catch click 2 in capture phase so it
-    // enters multi-select cleanly instead of opening a path picker popover.
-    const now = Date.now();
-    const prev = this.lastUnselectedClick;
-    if (
-      prev &&
-      prev.key === key &&
-      now - prev.time <= DOUBLE_CLICK_MS &&
-      Math.hypot(event.clientX - prev.x, event.clientY - prev.y) <= DOUBLE_CLICK_DISTANCE
-    ) {
-      this.lastUnselectedClick = null;
-      if (!(selectable.dataset.selectLevel === "pipeline" && this.isEmptyPipelineKey(key))) {
-        event.preventDefault();
-        event.stopPropagation();
-        this.suppressDblClick = { key, until: now + 150 };
-        this.closeOpenPathPickers();
-        (this.root.ownerDocument.defaultView ?? window).getSelection?.()?.removeAllRanges?.();
-        this.toggleElementSelection(key, this.anchorFromEventOrElement(event, selectable));
-      }
-      return;
-    }
-
-    const card = selectable.closest<HTMLElement>(".langscape-v-pipeline");
-    if (card && !card.classList.contains("is-selected")) {
-      this.lastUnselectedClick = { key, time: now, x: event.clientX, y: event.clientY };
-    } else {
-      this.lastUnselectedClick = null;
-    }
-  };
-
-  private readonly onCanvasDblClick = (event: MouseEvent): void => {
-    this.clearSuppressNextClick();
-    if (this.readOnly || this.parseError || this.clipboard || this.dragState?.active) return;
-    const target = event.target instanceof HTMLElement ? event.target : null;
-    if (!target || target.closest(INTERACTIVE_CONTROL_SELECTOR)) return;
-
-    const selectable = target.closest<HTMLElement>("[data-selectable-key]");
-    const key = selectable?.dataset.selectableKey;
-    if (!key) return;
-    if (selectable.dataset.selectLevel === "pipeline" && this.isEmptyPipelineKey(key)) return;
-
-    const now = Date.now();
-    if (this.suppressDblClick && this.suppressDblClick.key === key && now <= this.suppressDblClick.until) {
-      this.suppressDblClick = null;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    this.suppressDblClick = null;
-    this.lastUnselectedClick = null;
-
-    event.preventDefault();
-    event.stopPropagation();
-    this.closeOpenPathPickers();
-    (this.root.ownerDocument.defaultView ?? window).getSelection?.()?.removeAllRanges?.();
-    this.toggleElementSelection(key, this.anchorFromEventOrElement(event, selectable));
   };
 
   private readonly onCanvasMouseDown = (event: MouseEvent): void => {
@@ -715,9 +793,7 @@ export class LashVisualBuilder {
     if (!dragKey) return;
     if (selectable.dataset.selectLevel === "pipeline" && this.isEmptyPipelineKey(dragKey)) return;
 
-    const sourceKeys = this.selectedElements.has(dragKey)
-      ? new Set(this.selectedElements)
-      : new Set([dragKey]);
+    const sourceKeys = new Set([dragKey]);
     const payload = buildClipboardFromSelection(this.script, sourceKeys);
     if (!payload) return;
 
@@ -744,7 +820,6 @@ export class LashVisualBuilder {
         return;
       }
       state.active = true;
-      this.lastUnselectedClick = null;
       this.closeOpenPathPickers();
       this.removeSelectionActions();
       this.clearSubPickers();
@@ -792,7 +867,7 @@ export class LashVisualBuilder {
     if (slot) {
       const result = applyMoveToScript(this.script, sourceKeys, payload, slot.target);
       if (result) {
-        this.selectedElements.clear();
+        this.selectedElementKey = null;
         this.selectionAnchor = null;
         if (result.targetPipelineId) {
           this.selectedPipelineId = result.targetPipelineId;
@@ -824,69 +899,15 @@ export class LashVisualBuilder {
     }
   }
 
-  private toggleElementSelection(key: string, anchor?: { x: number; y: number }): void {
-    if (this.selectedElements.has(key)) {
-      this.selectedElements.delete(key);
-    } else {
-      this.selectedElements.add(key);
-    }
-    if (this.selectedElements.size === 0) {
+  private selectSingleElement(key: string, anchor?: { x: number; y: number }): void {
+    if (this.selectedElementKey === key) {
+      this.selectedElementKey = null;
       this.selectionAnchor = null;
-    } else if (anchor) {
-      this.selectionAnchor = anchor;
+    } else {
+      this.selectedElementKey = key;
+      this.selectionAnchor = anchor ?? null;
     }
     this.syncSelectionVisuals();
-  }
-
-  private createSelectCircle(
-    el: HTMLElement,
-    key: string,
-    level: "chip" | "row" | "pipeline"
-  ): HTMLButtonElement {
-    const doc = this.root.ownerDocument;
-    const circle = doc.createElement("button");
-    circle.type = "button";
-    circle.className = "langscape-v-select-circle";
-    circle.dataset.selectCircleFor = key;
-    circle.setAttribute("aria-label", t("lash.visual.selectElement"));
-    circle.setAttribute("title", t("lash.visual.selectElement"));
-    const checkSpan = circle.createSpan({
-      cls: "langscape-v-select-check",
-      attr: { "aria-hidden": "true" },
-    });
-    setIcon(checkSpan, "check");
-
-    circle.addEventListener("mousedown", (event) => {
-      event.stopPropagation();
-    });
-    circle.addEventListener("dblclick", (event) => {
-      event.stopPropagation();
-    });
-    circle.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.toggleElementSelection(key, this.anchorFromEventOrElement(event, el));
-    });
-
-    if (level === "chip") {
-      circle.classList.add("is-chip-circle");
-      el.prepend(circle);
-    } else if (level === "row") {
-      circle.classList.add("is-row-circle");
-      el.prepend(circle);
-    } else {
-      circle.classList.add("is-pipeline-circle");
-      const header = [...el.children].find((child) =>
-        child.classList.contains("langscape-v-pipeline-header")
-      );
-      if (header) {
-        header.prepend(circle);
-      } else {
-        circle.classList.add("is-pipeline-corner");
-        el.prepend(circle);
-      }
-    }
-    return circle;
   }
 
   private syncSelectionVisuals(): void {
@@ -894,28 +915,11 @@ export class LashVisualBuilder {
       !this.readOnly &&
       !this.parseError &&
       !this.getActivePayload() &&
-      this.selectedElements.size > 0;
-    this.root.classList.toggle("is-multi-selecting", selecting);
+      this.selectedElementKey !== null;
 
     for (const [key, entry] of this.elementNodes.entries()) {
-      const { el, level } = entry;
-      const isSelected = selecting && this.selectedElements.has(key);
-      el.classList.toggle("is-element-selected", isSelected);
-
-      const canShowCircle = selecting && !(level === "pipeline" && this.isEmptyPipelineKey(key));
-      if (!canShowCircle) {
-        if (entry.circleEl) {
-          entry.circleEl.remove();
-          entry.circleEl = null;
-        }
-        continue;
-      }
-
-      if (!entry.circleEl || !entry.circleEl.isConnected) {
-        entry.circleEl = this.createSelectCircle(el, key, level);
-      }
-      entry.circleEl.classList.toggle("is-checked", isSelected);
-      entry.circleEl.setAttribute("aria-pressed", String(isSelected));
+      const isSelected = selecting && this.selectedElementKey === key;
+      entry.el.classList.toggle("is-element-selected", isSelected);
     }
 
     this.updateSelectionActions();
@@ -934,22 +938,24 @@ export class LashVisualBuilder {
       this.readOnly ||
       this.parseError ||
       this.getActivePayload() ||
-      this.selectedElements.size === 0
+      this.selectedElementKey === null
     ) {
       return;
     }
 
     const doc = this.root.ownerDocument;
-    const count = this.selectedElements.size;
     const cluster = doc.body.createDiv({
       cls: "langscape-v-selection-actions",
-      attr: { role: "toolbar", "data-selected-count": String(count) },
+      attr: { role: "toolbar" },
     });
     cluster.addEventListener("mousedown", (event) => event.stopPropagation());
     cluster.addEventListener("click", (event) => event.stopPropagation());
+    cluster.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
 
-    const copyLabel =
-      count > 1 ? `${t("lash.visual.copySelected")} (${count})` : t("lash.visual.copySelected");
+    const copyLabel = t("lash.visual.copySelected");
     const copyBtn = cluster.createEl("button", {
       cls: "langscape-v-fab langscape-v-fab-copy",
       attr: {
@@ -963,9 +969,6 @@ export class LashVisualBuilder {
       copyBtn.createSpan({ cls: "langscape-v-fab-icon", attr: { "aria-hidden": "true" } }),
       "copy"
     );
-    if (count > 1) {
-      copyBtn.createSpan({ cls: "langscape-v-fab-badge", text: String(count) });
-    }
     copyBtn.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -979,8 +982,7 @@ export class LashVisualBuilder {
       this.copySelection();
     });
 
-    const deleteLabel =
-      count > 1 ? `${t("lash.visual.deleteSelected")} (${count})` : t("lash.visual.deleteSelected");
+    const deleteLabel = t("lash.visual.deleteSelected");
     const deleteBtn = cluster.createEl("button", {
       cls: "langscape-v-fab langscape-v-fab-delete",
       attr: {
@@ -1008,10 +1010,10 @@ export class LashVisualBuilder {
     if (!this.selectionActionsEl) return;
     const win = this.root.ownerDocument.defaultView ?? window;
     const anchor = this.selectionAnchor ?? { x: this.lastPointerX, y: this.lastPointerY };
-    const maxX = Math.max(8, (win.innerWidth || 1200) - 96);
-    const maxY = Math.max(8, (win.innerHeight || 800) - 48);
-    const x = Math.min(Math.max(8, anchor.x + 14), maxX);
-    const y = Math.min(Math.max(8, anchor.y - 20), maxY);
+    const maxX = Math.max(8, (win.innerWidth || 1200) - 80);
+    const maxY = Math.max(8, (win.innerHeight || 800) - 44);
+    const x = Math.min(Math.max(8, anchor.x + 12), maxX);
+    const y = Math.min(Math.max(8, anchor.y - 14), maxY);
     this.selectionActionsEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   }
 
@@ -1022,8 +1024,8 @@ export class LashVisualBuilder {
   ): void {
     el.dataset.selectableKey = key;
     el.dataset.selectLevel = level;
-    this.elementNodes.set(key, { el, level, circleEl: null });
-    el.classList.toggle("is-element-selected", this.selectedElements.has(key));
+    this.elementNodes.set(key, { el, level });
+    el.classList.toggle("is-element-selected", this.selectedElementKey === key);
     el.classList.toggle(
       "is-being-dragged",
       !!this.dragState?.active && this.dragState.sourceKeys.has(key)
@@ -1195,6 +1197,7 @@ export class LashVisualBuilder {
     this.root.empty();
     this.footerElements.clear();
     this.elementNodes.clear();
+    this.bottomActionsBar = null;
     this.dropSlots.clear();
     this.activeDropId = null;
     this.dropIdCounter = 0;
@@ -1236,9 +1239,13 @@ export class LashVisualBuilder {
     });
 
     if (isFreshBlank) {
+      const pasteBar = this.root.createDiv({ cls: "langscape-v-add-pipeline-row" });
+      this.bottomActionsBar = pasteBar;
+      this.syncPasteStepButton();
       this.renderTemplates(list);
     } else {
       const addBar = this.root.createDiv({ cls: "langscape-v-add-pipeline-row" });
+      this.bottomActionsBar = addBar;
       const addBtn = addBar.createEl("button", {
         cls: "langscape-v-add-pipeline-btn",
         attr: { type: "button" },
@@ -1250,11 +1257,13 @@ export class LashVisualBuilder {
         event.stopPropagation();
         this.addPipeline();
       });
+      this.syncPasteStepButton();
     }
 
-    // Prune stale element selection keys after structural changes
-    for (const key of [...this.selectedElements]) {
-      if (!this.elementNodes.has(key)) this.selectedElements.delete(key);
+    // Prune stale element selection key after structural changes
+    if (this.selectedElementKey !== null && !this.elementNodes.has(this.selectedElementKey)) {
+      this.selectedElementKey = null;
+      this.selectionAnchor = null;
     }
     this.syncSelectionVisuals();
 
@@ -1311,7 +1320,7 @@ export class LashVisualBuilder {
   }
 
   // --------------------------------------------------------------------------
-  // Outer Pipeline Card: Selection-Gated Left-to-Right Flow + Scratch C-Block
+  // Outer Pipeline Card: Selection-Gated Vertical Flow + Scratch C-Block
   // --------------------------------------------------------------------------
 
   private renderPipelineCard(
@@ -1335,7 +1344,7 @@ export class LashVisualBuilder {
 
     card.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (this.selectedElements.size > 0) {
+      if (this.selectedElementKey !== null) {
         this.clearElementSelection();
       }
       if (!isSelected && !this.readOnly) {
@@ -1383,12 +1392,10 @@ export class LashVisualBuilder {
           );
         }
         if (hasContent) {
-          this.makeIconBtn(controls, "copy", t("lash.visual.duplicate"), false, () => {
-            const clone = deepClonePipeline(pipeline);
-            this.script.pipelines.splice(index + 1, 0, clone);
-            this.selectedPipelineId = clone.id;
-            this.commitStructuralChange();
+          const copyBtn = this.makeIconBtn(controls, "copy", t("lash.visual.copyPipeline"), false, () => {
+            this.copyPipelineBlock(pipeline, copyBtn);
           });
+          copyBtn.dataset.action = "copy-pipeline";
         }
         this.makeIconBtn(controls, "trash-2", t("lash.visual.remove"), false, () => {
           if (this.script.pipelines.length > 1) {
@@ -1482,7 +1489,6 @@ export class LashVisualBuilder {
       this.renderCBlockMouth(cblock, source.flows, pipeline, pipelineIndex, -1, false, editable);
       const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
       this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, 0, priorBindings, editable);
-      this.renderAddStepInlinePanel(cblock, pipeline, priorBindings, editable);
       return;
     }
 
@@ -1490,9 +1496,8 @@ export class LashVisualBuilder {
     if (cIndex < 0) {
       const row = parent.createDiv({ cls: "langscape-f-row" });
       this.renderSourcesCluster(row, pipeline, pipelineIndex, priorBindings, editable);
+      this.renderAddSourceInlinePanel(row, pipeline, editable);
       this.renderStepListAndTail(row, pipeline, pipelineIndex, 0, priorBindings, editable);
-      this.renderAddSourceInlinePanel(parent, pipeline, editable);
-      this.renderAddStepInlinePanel(parent, pipeline, priorBindings, editable);
       return;
     }
 
@@ -1502,11 +1507,12 @@ export class LashVisualBuilder {
 
     const topJaw = cblock.createDiv({ cls: "langscape-c-top langscape-f-row" });
     this.renderSourcesCluster(topJaw, pipeline, pipelineIndex, priorBindings, editable);
+    this.renderAddSourceInlinePanel(topJaw, pipeline, editable);
     if (pipeline.sources.length > 0 && this.getActivePayload()) {
       this.renderDropSlot(
         topJaw,
         { kind: "outer-steps", pipelineId: pipeline.id, index: 0 },
-        "vertical",
+        "horizontal",
         "action"
       );
     }
@@ -1516,7 +1522,7 @@ export class LashVisualBuilder {
       this.renderDropSlot(
         topJaw,
         { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
-        "vertical",
+        "horizontal",
         "action"
       );
     }
@@ -1538,12 +1544,10 @@ export class LashVisualBuilder {
       });
     }
 
-    this.renderAddSourceInlinePanel(cblock, pipeline, editable);
     this.renderCBlockMouth(cblock, cStep.flows, pipeline, pipelineIndex, cIndex, true, editable);
 
     const bottomJaw = cblock.createDiv({ cls: "langscape-c-bottom langscape-f-row" });
     this.renderStepListAndTail(bottomJaw, pipeline, pipelineIndex, cIndex + 1, priorBindings, editable);
-    this.renderAddStepInlinePanel(cblock, pipeline, priorBindings, editable);
   }
 
   private renderSourcesCluster(
@@ -1635,19 +1639,22 @@ export class LashVisualBuilder {
   ): void {
     const hasLeading = pipeline.sources.length > 0 || fromStepIdx > 0;
     const tailCount = pipeline.steps.length - fromStepIdx;
+    const actionOpts = editable && pipeline.destinations.length > 0 ? getTransformStepOptions(pipeline) : [];
+    const showAddActionBtn = actionOpts.length > 0;
 
     if (this.canAcceptDropTarget({ kind: "outer-steps", pipelineId: pipeline.id, index: fromStepIdx })) {
       if (hasLeading && tailCount === 0) this.renderArrow(container);
       this.renderDropSlot(
         container,
         { kind: "outer-steps", pipelineId: pipeline.id, index: fromStepIdx },
-        "vertical",
+        "horizontal",
         "action"
       );
     }
 
     for (let i = fromStepIdx; i < pipeline.steps.length; i++) {
       const step = pipeline.steps[i];
+      const isLastTailStep = i === pipeline.steps.length - 1;
       if (hasLeading || i > fromStepIdx) {
         this.renderArrow(container);
       }
@@ -1671,29 +1678,16 @@ export class LashVisualBuilder {
         this.renderDropSlot(
           container,
           { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
-          "vertical",
+          "horizontal",
           "action"
         );
         continue;
       }
-      this.renderOuterStepChip(container, pipeline, pipelineIndex, step, i, priorBindings, editable);
-      this.renderDropSlot(
-        container,
-        { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
-        "vertical",
-        "action"
-      );
-    }
-
-    // Actions `+` button whenever Save destinations already exist so users can keep adding functions
-    if (editable && pipeline.destinations.length > 0) {
-      const actionOpts = getTransformStepOptions(pipeline);
-      if (actionOpts.length > 0) {
-        if (tailCount === 0 && hasLeading) {
-          this.renderArrow(container);
-        }
+      if (isLastTailStep && showAddActionBtn) {
+        const stageRow = container.createDiv({ cls: "langscape-f-stage-row" });
+        this.renderOuterStepChip(stageRow, pipeline, pipelineIndex, step, i, priorBindings, editable);
         this.makeAddMoreBtn(
-          container,
+          stageRow,
           "langscape-f-add-action-btn",
           "data-add-step",
           t("lash.visual.addAction"),
@@ -1705,8 +1699,39 @@ export class LashVisualBuilder {
             this.render();
           }
         );
+      } else {
+        this.renderOuterStepChip(container, pipeline, pipelineIndex, step, i, priorBindings, editable);
       }
+      this.renderDropSlot(
+        container,
+        { kind: "outer-steps", pipelineId: pipeline.id, index: i + 1 },
+        "horizontal",
+        "action"
+      );
     }
+
+    // Actions `+` button when there are no tail steps yet (or the last step was a nested C-block)
+    const lastTailWasNestedCBlock =
+      tailCount > 0 && pipeline.steps[pipeline.steps.length - 1]?.kind === "update-properties";
+    if (showAddActionBtn && (tailCount === 0 || lastTailWasNestedCBlock)) {
+      if (hasLeading) {
+        this.renderArrow(container);
+      }
+      this.makeAddMoreBtn(
+        container,
+        "langscape-f-add-action-btn",
+        "data-add-step",
+        t("lash.visual.addAction"),
+        this.addingStepFor === pipeline.id,
+        () => {
+          const next = this.addingStepFor === pipeline.id ? null : pipeline.id;
+          this.clearSubPickers();
+          this.addingStepFor = next;
+          this.render();
+        }
+      );
+    }
+    this.renderAddStepInlinePanel(container, pipeline, priorBindings, editable);
 
     if (pipeline.destinations.length > 0) {
       this.renderArrow(container);
@@ -1769,7 +1794,7 @@ export class LashVisualBuilder {
       this.renderDropSlot(
         container,
         { kind: "outer-dests", pipelineId: pipeline.id, index: 0 },
-        "vertical",
+        "horizontal",
         "dest",
         t("lash.visual.dropHere")
       );
@@ -1780,7 +1805,7 @@ export class LashVisualBuilder {
   }
 
   // --------------------------------------------------------------------------
-  // Recursive C-Block Mouth: Left-to-Right Property Flows
+  // Recursive C-Block Mouth: Vertical Property Flows
   // --------------------------------------------------------------------------
 
   private renderCBlockMouth(
@@ -1830,7 +1855,7 @@ export class LashVisualBuilder {
         this.renderDropSlot(
           flowRow,
           { kind: "inner-source", pipelineId: pipeline.id, stepIndex, flowId: flow.id },
-          "vertical",
+          "horizontal",
           "input"
         );
 
@@ -1839,40 +1864,69 @@ export class LashVisualBuilder {
           this.renderDropSlot(
             flowRow,
             { kind: "inner-stages", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 },
-            "vertical",
+            "horizontal",
             "action"
           );
         }
 
+        const innerActionOpts =
+          editable && flow.destinations.length > 0 ? getInnerTransformStepOptions(flow) : [];
+        const showInnerAddStage = innerActionOpts.length > 0;
+
         flow.stages.forEach((stage, stageIdx) => {
           this.renderArrow(flowRow);
-          this.renderInnerStageChip(flowRow, flow, stage, stageIdx, pipeline.id, pipelineIndex, stepIndex, editable);
+          const isLastStage = stageIdx === flow.stages.length - 1;
+          if (isLastStage && showInnerAddStage) {
+            const stageRow = flowRow.createDiv({ cls: "langscape-f-stage-row" });
+            this.renderInnerStageChip(stageRow, flow, stage, stageIdx, pipeline.id, pipelineIndex, stepIndex, editable);
+            this.makeAddMoreBtn(
+              stageRow,
+              "langscape-f-add-action-btn",
+              "data-add-inner-stage",
+              t("lash.visual.addAction"),
+              this.addingInnerStageFor === flow.id,
+              () => {
+                const next = this.addingInnerStageFor === flow.id ? null : flow.id;
+                this.clearSubPickers();
+                this.addingInnerStageFor = next;
+                this.render();
+              }
+            );
+          } else {
+            this.renderInnerStageChip(flowRow, flow, stage, stageIdx, pipeline.id, pipelineIndex, stepIndex, editable);
+          }
           this.renderDropSlot(
             flowRow,
             { kind: "inner-stages", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: stageIdx + 1 },
-            "vertical",
+            "horizontal",
             "action"
           );
         });
 
         if (flow.destinations.length > 0) {
-          if (editable) {
-            const innerActionOpts = getInnerTransformStepOptions(flow);
-            if (innerActionOpts.length > 0) {
-              if (flow.stages.length === 0) this.renderArrow(flowRow);
-              this.makeAddMoreBtn(
-                flowRow,
-                "langscape-f-add-action-btn",
-                "data-add-inner-stage",
-                t("lash.visual.addAction"),
-                this.addingInnerStageFor === flow.id,
-                () => {
-                  const next = this.addingInnerStageFor === flow.id ? null : flow.id;
-                  this.clearSubPickers();
-                  this.addingInnerStageFor = next;
-                  this.render();
-                }
-              );
+          if (showInnerAddStage && flow.stages.length === 0) {
+            this.renderArrow(flowRow);
+            this.makeAddMoreBtn(
+              flowRow,
+              "langscape-f-add-action-btn",
+              "data-add-inner-stage",
+              t("lash.visual.addAction"),
+              this.addingInnerStageFor === flow.id,
+              () => {
+                const next = this.addingInnerStageFor === flow.id ? null : flow.id;
+                this.clearSubPickers();
+                this.addingInnerStageFor = next;
+                this.render();
+              }
+            );
+          }
+          if (editable && this.addingInnerStageFor === flow.id && showInnerAddStage) {
+            const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
+            for (const opt of innerActionOpts) {
+              this.makeOptionBtn(group, "langscape-f-opt-action", opt.icon, t(opt.labelKey), "data-inner-next", opt.id, () => {
+                this.addingInnerStageFor = null;
+                this.applyInnerNextStep(flow, opt.id);
+              });
             }
           }
 
@@ -1922,15 +1976,6 @@ export class LashVisualBuilder {
                 }
               );
             }
-            if (this.addingInnerStageFor === flow.id) {
-              const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
-              for (const opt of getInnerTransformStepOptions(flow)) {
-                this.makeOptionBtn(group, "langscape-f-opt-action", opt.icon, t(opt.labelKey), "data-inner-next", opt.id, () => {
-                  this.addingInnerStageFor = null;
-                  this.applyInnerNextStep(flow, opt.id);
-                });
-              }
-            }
             if (this.addingInnerDestFor === flow.id && moreInner.length > 0) {
               const group = flowRow.createDiv({ cls: "langscape-f-next-group" });
               for (const opt of moreInner) {
@@ -1946,7 +1991,7 @@ export class LashVisualBuilder {
           this.renderDropSlot(
             flowRow,
             { kind: "inner-dests", pipelineId: pipeline.id, stepIndex, flowId: flow.id, index: 0 },
-            "vertical",
+            "horizontal",
             "dest",
             t("lash.visual.dropHere")
           );

@@ -286,6 +286,54 @@ describe("Lash code editor and workbench", () => {
     expect(data.lscFiles).toEqual(["modern.lsc"]);
     expect(data.mdFiles).toEqual(["Words/love.md"]);
   });
+
+  it("renders printed Results in a single selectable box with line numbers, hover line copy, and Copy all", async () => {
+    const ui = await open();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    run.mockResolvedValueOnce({
+      writes: [],
+      output: ["kaz", "el"],
+      canUndo: false,
+      appliedWrites: [],
+      commit: vi.fn(),
+      undo: vi.fn(),
+    });
+    ui.preview.click();
+    await vi.waitFor(() => expect(ui.details.querySelector(".langscape-lash-output-box")).not.toBeNull());
+
+    // Single unified box containing numbered lines and selectable text
+    expect(ui.details.querySelectorAll(".langscape-lash-output-box")).toHaveLength(1);
+    const lines = [...ui.details.querySelectorAll<HTMLElement>(".langscape-lash-output-line")];
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.querySelector(".langscape-lash-output-num")?.textContent)).toEqual(["1", "2"]);
+    expect(lines.map((l) => l.querySelector(".langscape-lash-output-text")?.textContent)).toEqual(["kaz", "el"]);
+
+    // Per-line copy button copies only that line
+    lines[1].querySelector<HTMLButtonElement>('[data-action="copy-result-line"]')!.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("el"));
+    await vi.waitFor(() =>
+      expect(lines[1].querySelector('[data-action="copy-result-line"]')?.classList.contains("is-copied")).toBe(true)
+    );
+
+    // Copy all button in the Results header copies all lines joined by newline
+    const copyAllBtn = ui.details.querySelector<HTMLButtonElement>(
+      '.langscape-lash-results-header [data-action="copy-all-results"]'
+    )!;
+    expect(copyAllBtn).not.toBeNull();
+    copyAllBtn.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("kaz\nel"));
+    await vi.waitFor(() => expect(copyAllBtn.classList.contains("is-copied")).toBe(true));
+
+    // CSS explicitly enables text selection on output lines and disables it on line numbers
+    const css = readFileSync(resolve(process.cwd(), "styles.css"), "utf8");
+    expect(css).toMatch(/\.langscape-lash-output-text\s*\{[\s\S]*?user-select:\s*text/);
+    expect(css).toMatch(/\.langscape-lash-output-num\s*\{[\s\S]*?user-select:\s*none/);
+  });
 });
 
 it("registers .lash and creates the safe starter from the command and explorer submenu", async () => {
