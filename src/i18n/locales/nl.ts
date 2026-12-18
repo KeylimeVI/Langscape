@@ -64,6 +64,8 @@ export const nl: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Kan lettertype niet laden: {error}",
   "settings.fonts.setNicknameAria": "Bijnaam voor lettertype instellen",
+  "settings.fonts.moreOptionsAria": "Meer opties voor {name}",
+  "settings.fonts.disableHeaderBold": "Vetgedrukt in koppen uitschakelen",
   "settings.fonts.deleteFontAria": "Lettertype verwijderen",
   "settings.fonts.removeFontAria": "Lettertype weghalen",
   "settings.fonts.nicknameModalTitle": "Bijnaam lettertype",

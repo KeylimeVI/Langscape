@@ -64,6 +64,8 @@ export const ptBR: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Não foi possível carregar a fonte: {error}",
   "settings.fonts.setNicknameAria": "Definir apelido da fonte",
+  "settings.fonts.moreOptionsAria": "Mais opções para {name}",
+  "settings.fonts.disableHeaderBold": "Desativar negrito em cabeçalhos",
   "settings.fonts.deleteFontAria": "Excluir fonte",
   "settings.fonts.removeFontAria": "Remover fonte",
   "settings.fonts.nicknameModalTitle": "Apelido da fonte",

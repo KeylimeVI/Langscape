@@ -64,6 +64,8 @@ export const fi: TranslationCatalog = {
   "settings.fonts.sourceWeb": "verkko",
   "settings.fonts.loadError": "Fonttia ei voitu ladata: {error}",
   "settings.fonts.setNicknameAria": "Aseta fontin lempinimi",
+  "settings.fonts.moreOptionsAria": "Lisää asetuksia kohteelle {name}",
+  "settings.fonts.disableHeaderBold": "Poista lihavointi otsikoista",
   "settings.fonts.deleteFontAria": "Poista fontti",
   "settings.fonts.removeFontAria": "Poista fontti asetuksista",
   "settings.fonts.nicknameModalTitle": "Fontin lempinimi",

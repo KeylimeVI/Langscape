@@ -65,6 +65,8 @@ export const it: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Impossibile caricare il font: {error}",
   "settings.fonts.setNicknameAria": "Imposta alias del font",
+  "settings.fonts.moreOptionsAria": "Altre opzioni per {name}",
+  "settings.fonts.disableHeaderBold": "Disattiva grassetto nei titoli",
   "settings.fonts.deleteFontAria": "Elimina font",
   "settings.fonts.removeFontAria": "Rimuovi font",
   "settings.fonts.nicknameModalTitle": "Alias del font",

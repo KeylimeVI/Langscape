@@ -61,6 +61,8 @@ export const he: TranslationCatalog = {
   "settings.fonts.sourceWeb": "רשת",
   "settings.fonts.loadError": "לא ניתן היה לטעון את הגופן: {error}",
   "settings.fonts.setNicknameAria": "הגדרת כינוי לגופן",
+  "settings.fonts.moreOptionsAria": "אפשרויות נוספות עבור {name}",
+  "settings.fonts.disableHeaderBold": "השבת הדגשה בכותרות",
   "settings.fonts.deleteFontAria": "מחיקת גופן",
   "settings.fonts.removeFontAria": "הסרת גופן",
   "settings.fonts.nicknameModalTitle": "כינוי גופן",

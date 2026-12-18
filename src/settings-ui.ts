@@ -1,6 +1,7 @@
 import { fontFamilyValue, type FontRecord } from "./fonts/css";
 import type { CustomFontConfig } from "./fonts/manager";
 import {
+  Menu,
   Notice,
   PluginSettingTab,
   TFile,
@@ -269,6 +270,17 @@ export class LangscapeSettingTab extends PluginSettingTab {
         void this.editFontNickname(font);
       });
 
+      const more = actions.createEl("button", {
+        cls: "clickable-icon langscape-font-more",
+        attr: {
+          "aria-label": t("settings.fonts.moreOptionsAria", { name: font.displayName }),
+        },
+      });
+      setIcon(more, "more-horizontal");
+      more.addEventListener("click", (event) => {
+        this.openFontOptionsMenu(font, more, event);
+      });
+
       const customId = font.customId ?? font.id;
       const custom = this.plugin.settings.customFonts.find((entry) => entry.id === customId);
       const isVaultFont = font.source === "vault" && Boolean(font.path);
@@ -321,6 +333,39 @@ export class LangscapeSettingTab extends PluginSettingTab {
     if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
   }
 
+  private openFontOptionsMenu(font: FontRecord, anchorEl: HTMLElement, event: MouseEvent): void {
+    const menu = new Menu();
+    menu.addItem((item) => {
+      item
+        .setTitle(t("settings.fonts.disableHeaderBold"))
+        .setChecked(Boolean(font.disableHeaderBold))
+        .onClick(() => {
+          void this.toggleFontHeaderBold(font);
+        });
+    });
+    if (event.clientX === 0 && event.clientY === 0) {
+      const rect = anchorEl.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchorEl.ownerDocument);
+    } else {
+      menu.showAtMouseEvent(event);
+    }
+  }
+
+  private async toggleFontHeaderBold(font: FontRecord): Promise<void> {
+    const key = font.path ?? font.customId ?? font.id;
+    if (!this.plugin.settings.fontDisableHeaderBold) {
+      this.plugin.settings.fontDisableHeaderBold = {};
+    }
+    if (font.disableHeaderBold) {
+      delete this.plugin.settings.fontDisableHeaderBold[key];
+    } else {
+      this.plugin.settings.fontDisableHeaderBold[key] = true;
+    }
+    await this.plugin.saveSettings();
+    await this.plugin.refreshFonts();
+    if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
+  }
+
   private async deleteFont(
     font: FontRecord,
     isVaultFont: boolean,
@@ -346,6 +391,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
         }
         delete this.plugin.settings.fontNicknames[font.path];
         delete this.plugin.settings.fontAliases[font.path];
+        delete this.plugin.settings.fontDisableHeaderBold?.[font.path];
         this.plugin.settings.customFonts = this.plugin.settings.customFonts.filter(
           (entry) => entry.path !== font.path && entry.id !== custom?.id
         );
@@ -354,6 +400,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
           (entry) => entry.id !== custom.id
         );
         delete this.plugin.settings.fontNicknames[custom.id];
+        delete this.plugin.settings.fontDisableHeaderBold?.[custom.id];
       }
       await this.plugin.saveSettings();
       await this.plugin.refreshFonts();

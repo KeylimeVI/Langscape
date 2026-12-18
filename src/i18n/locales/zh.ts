@@ -61,6 +61,8 @@ export const zh: TranslationCatalog = {
   "settings.fonts.sourceWeb": "网络",
   "settings.fonts.loadError": "无法加载字体：{error}",
   "settings.fonts.setNicknameAria": "设置字体别名",
+  "settings.fonts.moreOptionsAria": "{name} 的更多选项",
+  "settings.fonts.disableHeaderBold": "在标题中禁用粗体",
   "settings.fonts.deleteFontAria": "删除字体",
   "settings.fonts.removeFontAria": "移除字体",
   "settings.fonts.nicknameModalTitle": "字体别名",

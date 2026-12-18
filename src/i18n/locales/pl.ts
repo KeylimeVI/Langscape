@@ -65,6 +65,8 @@ export const pl: TranslationCatalog = {
   "settings.fonts.sourceWeb": "sieć",
   "settings.fonts.loadError": "Nie udało się wczytać czcionki: {error}",
   "settings.fonts.setNicknameAria": "Ustaw alias czcionki",
+  "settings.fonts.moreOptionsAria": "Więcej opcji dla {name}",
+  "settings.fonts.disableHeaderBold": "Wyłącz pogrubienie w nagłówkach",
   "settings.fonts.deleteFontAria": "Usuń czcionkę",
   "settings.fonts.removeFontAria": "Usuń czcionkę z listy",
   "settings.fonts.nicknameModalTitle": "Alias czcionki",

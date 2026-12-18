@@ -745,6 +745,22 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   font-family: var(--langscape-font-family, var(--font-text)), var(--font-text);
 }
 
+/* Per-font option: disable bolding inside Markdown headers */
+:is(h1, h2, h3, h4, h5, h6) .langscape-font.langscape-font[data-langscape-no-header-bold="true"],
+.langscape-note-font.langscape-note-font[data-langscape-no-header-bold="true"] :is(h1, h2, h3, h4, h5, h6),
+.markdown-source-view .HyperMD-header .langscape-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .HyperMD-header .langscape-note-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .cm-header.langscape-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .cm-header.langscape-note-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .cm-header .langscape-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .cm-header .langscape-note-font[data-langscape-no-header-bold="true"],
+.markdown-source-view .langscape-font[data-langscape-no-header-bold="true"] .cm-header,
+.markdown-source-view .langscape-note-font[data-langscape-no-header-bold="true"] .cm-header,
+.inline-title .langscape-font.langscape-font[data-langscape-no-header-bold="true"] {
+  font-weight: var(--font-normal, 400);
+  font-synthesis-weight: none;
+}
+
 .markdown-source-view .langscape-font-editing.langscape-font-editing {
   font-family: var(--font-text);
   background: var(--background-modifier-hover);

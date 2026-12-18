@@ -65,6 +65,8 @@ export const fr: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Impossible de charger la police : {error}",
   "settings.fonts.setNicknameAria": "Définir l’alias de la police",
+  "settings.fonts.moreOptionsAria": "Plus d’options pour {name}",
+  "settings.fonts.disableHeaderBold": "Désactiver le gras dans les titres",
   "settings.fonts.deleteFontAria": "Supprimer la police",
   "settings.fonts.removeFontAria": "Retirer la police",
   "settings.fonts.nicknameModalTitle": "Alias de la police",

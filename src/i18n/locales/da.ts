@@ -64,6 +64,8 @@ export const da: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Kunne ikke indlæse skrifttype: {error}",
   "settings.fonts.setNicknameAria": "Angiv kaldenavn for skrifttype",
+  "settings.fonts.moreOptionsAria": "Flere indstillinger for {name}",
+  "settings.fonts.disableHeaderBold": "Deaktiver fed skrift i overskrifter",
   "settings.fonts.deleteFontAria": "Slet skrifttype",
   "settings.fonts.removeFontAria": "Fjern skrifttype",
   "settings.fonts.nicknameModalTitle": "Skrifttype-kaldenavn",

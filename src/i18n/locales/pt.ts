@@ -64,6 +64,8 @@ export const pt: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Não foi possível carregar o tipo de letra: {error}",
   "settings.fonts.setNicknameAria": "Definir alcunha do tipo de letra",
+  "settings.fonts.moreOptionsAria": "Mais opções para {name}",
+  "settings.fonts.disableHeaderBold": "Desativar negrito em cabeçalhos",
   "settings.fonts.deleteFontAria": "Eliminar tipo de letra",
   "settings.fonts.removeFontAria": "Remover tipo de letra",
   "settings.fonts.nicknameModalTitle": "Alcunha do tipo de letra",

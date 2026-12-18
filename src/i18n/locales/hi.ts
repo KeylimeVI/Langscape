@@ -64,6 +64,8 @@ export const hi: TranslationCatalog = {
   "settings.fonts.sourceWeb": "वेब",
   "settings.fonts.loadError": "फ़ॉन्ट लोड नहीं हो सका: {error}",
   "settings.fonts.setNicknameAria": "फ़ॉन्ट उपनाम सेट करें",
+  "settings.fonts.moreOptionsAria": "{name} के लिए अधिक विकल्प",
+  "settings.fonts.disableHeaderBold": "शीर्षकों में बोल्ड अक्षर बंद करें",
   "settings.fonts.deleteFontAria": "फ़ॉन्ट मिटाएँ",
   "settings.fonts.removeFontAria": "फ़ॉन्ट हटाएँ",
   "settings.fonts.nicknameModalTitle": "फ़ॉन्ट उपनाम",

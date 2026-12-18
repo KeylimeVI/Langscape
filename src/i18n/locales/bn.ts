@@ -64,6 +64,8 @@ export const bn: TranslationCatalog = {
   "settings.fonts.sourceWeb": "ওয়েব",
   "settings.fonts.loadError": "ফন্ট লোড করা যায়নি: {error}",
   "settings.fonts.setNicknameAria": "ফন্টের ডাকনাম নির্ধারণ করুন",
+  "settings.fonts.moreOptionsAria": "{name}-এর আরও বিকল্প",
+  "settings.fonts.disableHeaderBold": "শিরোনামে বোল্ড বন্ধ করুন",
   "settings.fonts.deleteFontAria": "ফন্ট মুছুন",
   "settings.fonts.removeFontAria": "ফন্ট সরান",
   "settings.fonts.nicknameModalTitle": "ফন্টের ডাকনাম",

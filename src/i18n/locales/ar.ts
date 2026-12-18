@@ -61,6 +61,8 @@ export const ar: TranslationCatalog = {
   "settings.fonts.sourceWeb": "الويب",
   "settings.fonts.loadError": "تعذّر تحميل الخط: {error}",
   "settings.fonts.setNicknameAria": "تعيين اسم مختصر للخط",
+  "settings.fonts.moreOptionsAria": "خيارات إضافية لـ {name}",
+  "settings.fonts.disableHeaderBold": "تعطيل الخط العريض في العناوين",
   "settings.fonts.deleteFontAria": "حذف الخط",
   "settings.fonts.removeFontAria": "إزالة الخط",
   "settings.fonts.nicknameModalTitle": "الاسم المختصر للخط",

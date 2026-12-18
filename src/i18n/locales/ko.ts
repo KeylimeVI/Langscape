@@ -61,6 +61,8 @@ export const ko: TranslationCatalog = {
   "settings.fonts.sourceWeb": "웹",
   "settings.fonts.loadError": "글꼴을 로드할 수 없습니다: {error}",
   "settings.fonts.setNicknameAria": "글꼴 별칭 설정",
+  "settings.fonts.moreOptionsAria": "{name} 추가 옵션",
+  "settings.fonts.disableHeaderBold": "제목에서 굵게 표시 비활성화",
   "settings.fonts.deleteFontAria": "글꼴 삭제",
   "settings.fonts.removeFontAria": "글꼴 제거",
   "settings.fonts.nicknameModalTitle": "글꼴 별칭",

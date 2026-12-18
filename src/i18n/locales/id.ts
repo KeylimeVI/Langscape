@@ -61,6 +61,8 @@ export const id: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Tidak dapat memuat font: {error}",
   "settings.fonts.setNicknameAria": "Tetapkan nama panggilan font",
+  "settings.fonts.moreOptionsAria": "Opsi lainnya untuk {name}",
+  "settings.fonts.disableHeaderBold": "Nonaktifkan cetak tebal pada judul",
   "settings.fonts.deleteFontAria": "Hapus font",
   "settings.fonts.removeFontAria": "Singkirkan font",
   "settings.fonts.nicknameModalTitle": "Nama panggilan font",

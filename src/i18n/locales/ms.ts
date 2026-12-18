@@ -61,6 +61,8 @@ export const ms: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Tidak dapat memuatkan fon: {error}",
   "settings.fonts.setNicknameAria": "Tetapkan nama samaran fon",
+  "settings.fonts.moreOptionsAria": "Lagi pilihan untuk {name}",
+  "settings.fonts.disableHeaderBold": "Nyahdayakan tebal dalam tajuk",
   "settings.fonts.deleteFontAria": "Padam fon",
   "settings.fonts.removeFontAria": "Alih keluar fon",
   "settings.fonts.nicknameModalTitle": "Nama samaran fon",

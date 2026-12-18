@@ -61,6 +61,8 @@ export const zhTW: TranslationCatalog = {
   "settings.fonts.sourceWeb": "網路",
   "settings.fonts.loadError": "無法載入字型：{error}",
   "settings.fonts.setNicknameAria": "設定字型別名",
+  "settings.fonts.moreOptionsAria": "{name} 的更多選項",
+  "settings.fonts.disableHeaderBold": "在標題中停用粗體",
   "settings.fonts.deleteFontAria": "刪除字型",
   "settings.fonts.removeFontAria": "移除字型",
   "settings.fonts.nicknameModalTitle": "字型別名",

@@ -19,7 +19,13 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { FontManager } from "./manager";
-import { fontFamilyAttribute, fontFamilyValue, type FontRecord } from "./css";
+import {
+  applyFontHeaderBoldAttribute,
+  fontFamilyAttribute,
+  fontFamilyValue,
+  fontHeaderBoldAttributes,
+  type FontRecord,
+} from "./css";
 import { isInCode } from "../utils/codemirror";
 import { findFontSpans, formatFontSpan, parseFontSpanSegments } from "./spans";
 import { t } from "../i18n";
@@ -107,6 +113,7 @@ export function decorateFontSpans(
         },
       });
       span.dataset.langscapeFont = record.displayName;
+      applyFontHeaderBoldAttribute(span, record);
     }
     node.replaceWith(fragment);
   }
@@ -127,6 +134,7 @@ export function applyFrontmatterFont(
   el.classList.add("langscape-note-font", record.className);
   el.setCssProps({ "--langscape-font-family": fontFamilyValue(record) });
   el.dataset.langscapeFont = record.displayName;
+  applyFontHeaderBoldAttribute(el, record);
 }
 
 /**
@@ -171,7 +179,10 @@ export function createNoteFontExtension(manager: FontManager) {
         const decorations = [
           Decoration.mark({
             class: `langscape-note-font ${record.className}`,
-            attributes: { style: fontFamilyAttribute(record) },
+            attributes: {
+              style: fontFamilyAttribute(record),
+              ...fontHeaderBoldAttributes(record),
+            },
           }).range(0, view.state.doc.length),
         ];
         for (let line = 1; line <= view.state.doc.lines; line++) {
@@ -723,6 +734,7 @@ function build(
               class: `langscape-font ${record.className}`,
               attributes: {
                 "data-langscape-font": record.displayName,
+                ...fontHeaderBoldAttributes(record),
                 style: fontFamilyAttribute(record),
                 spellcheck: "false",
               },

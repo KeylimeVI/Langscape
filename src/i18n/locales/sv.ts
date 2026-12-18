@@ -64,6 +64,8 @@ export const sv: TranslationCatalog = {
   "settings.fonts.sourceWeb": "webb",
   "settings.fonts.loadError": "Kunde inte läsa in typsnittet: {error}",
   "settings.fonts.setNicknameAria": "Ange smeknamn för typsnitt",
+  "settings.fonts.moreOptionsAria": "Fler alternativ för {name}",
+  "settings.fonts.disableHeaderBold": "Inaktivera fetstil i rubriker",
   "settings.fonts.deleteFontAria": "Radera typsnitt",
   "settings.fonts.removeFontAria": "Ta bort typsnitt",
   "settings.fonts.nicknameModalTitle": "Smeknamn för typsnitt",

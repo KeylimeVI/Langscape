@@ -65,6 +65,8 @@ export const ru: TranslationCatalog = {
   "settings.fonts.sourceWeb": "веб",
   "settings.fonts.loadError": "Не удалось загрузить шрифт: {error}",
   "settings.fonts.setNicknameAria": "Задать псевдоним шрифта",
+  "settings.fonts.moreOptionsAria": "Дополнительные параметры для {name}",
+  "settings.fonts.disableHeaderBold": "Отключить жирный шрифт в заголовках",
   "settings.fonts.deleteFontAria": "Удалить шрифт",
   "settings.fonts.removeFontAria": "Убрать шрифт",
   "settings.fonts.nicknameModalTitle": "Псевдоним шрифта",

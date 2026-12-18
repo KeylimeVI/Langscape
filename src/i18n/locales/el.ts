@@ -66,6 +66,8 @@ export const el: TranslationCatalog = {
   "settings.fonts.sourceWeb": "ιστός",
   "settings.fonts.loadError": "Δεν ήταν δυνατή η φόρτωση της γραμματοσειράς: {error}",
   "settings.fonts.setNicknameAria": "Ορισμός ψευδωνύμου γραμματοσειράς",
+  "settings.fonts.moreOptionsAria": "Περισσότερες επιλογές για {name}",
+  "settings.fonts.disableHeaderBold": "Απενεργοποίηση έντονων σε επικεφαλίδες",
   "settings.fonts.deleteFontAria": "Διαγραφή γραμματοσειράς",
   "settings.fonts.removeFontAria": "Αφαίρεση γραμματοσειράς",
   "settings.fonts.nicknameModalTitle": "Ψευδώνυμο γραμματοσειράς",

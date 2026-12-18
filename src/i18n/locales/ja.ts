@@ -61,6 +61,8 @@ export const ja: TranslationCatalog = {
   "settings.fonts.sourceWeb": "Web",
   "settings.fonts.loadError": "フォントを読み込めませんでした：{error}",
   "settings.fonts.setNicknameAria": "フォントのニックネームを設定",
+  "settings.fonts.moreOptionsAria": "{name} のその他のオプション",
+  "settings.fonts.disableHeaderBold": "見出しの太字を無効にする",
   "settings.fonts.deleteFontAria": "フォントを削除",
   "settings.fonts.removeFontAria": "フォントを取り除く",
   "settings.fonts.nicknameModalTitle": "フォントのニックネーム",

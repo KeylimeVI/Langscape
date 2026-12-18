@@ -63,6 +63,8 @@ export const vi: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Không thể tải phông chữ: {error}",
   "settings.fonts.setNicknameAria": "Đặt bí danh phông chữ",
+  "settings.fonts.moreOptionsAria": "Tùy chọn khác cho {name}",
+  "settings.fonts.disableHeaderBold": "Tắt chữ đậm trong tiêu đề",
   "settings.fonts.deleteFontAria": "Xóa phông chữ",
   "settings.fonts.removeFontAria": "Gỡ bỏ phông chữ",
   "settings.fonts.nicknameModalTitle": "Bí danh phông chữ",

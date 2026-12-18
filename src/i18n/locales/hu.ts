@@ -65,6 +65,8 @@ export const hu: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Nem sikerült betölteni a betűtípust: {error}",
   "settings.fonts.setNicknameAria": "Betűtípus rövid nevének beállítása",
+  "settings.fonts.moreOptionsAria": "További beállítások: {name}",
+  "settings.fonts.disableHeaderBold": "Félkövér tiltása a címsorokban",
   "settings.fonts.deleteFontAria": "Betűtípus törlése",
   "settings.fonts.removeFontAria": "Betűtípus eltávolítása",
   "settings.fonts.nicknameModalTitle": "Betűtípus rövid neve",

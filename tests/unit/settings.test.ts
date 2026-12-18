@@ -10,10 +10,18 @@ describe("settings", () => {
     const settings = mergeSettings({
       fontNicknames: { "Fonts/a.ttf": "a" },
       fontAliases: { "Fonts/a.ttf": "A" },
+      fontDisableHeaderBold: {
+        "Fonts/a.ttf": true,
+        "Fonts/b.ttf": false,
+        "Fonts/c.ttf": "yes" as any,
+      },
       testWords: { "Changes/a.lsc": "apa" },
     });
     expect(settings.fontNicknames["Fonts/a.ttf"]).toBe("a");
     expect(settings.fontAliases["Fonts/a.ttf"]).toBe("A");
+    expect(settings.fontDisableHeaderBold).toEqual({
+      "Fonts/a.ttf": true,
+    });
     expect(settings.testWords["Changes/a.lsc"]).toBe("apa");
     expect(settings.traceByDefault).toBe(DEFAULT_SETTINGS.traceByDefault);
   });

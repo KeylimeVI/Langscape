@@ -61,6 +61,8 @@ export const fa: TranslationCatalog = {
   "settings.fonts.sourceWeb": "وب",
   "settings.fonts.loadError": "بارگذاری فونت ممکن نشد: {error}",
   "settings.fonts.setNicknameAria": "تنظیم نام کوتاه فونت",
+  "settings.fonts.moreOptionsAria": "گزینه‌های بیشتر برای {name}",
+  "settings.fonts.disableHeaderBold": "غیرفعال کردن پررنگ در عنوان‌ها",
   "settings.fonts.deleteFontAria": "حذف فونت",
   "settings.fonts.removeFontAria": "برداشتن فونت",
   "settings.fonts.nicknameModalTitle": "نام کوتاه فونت",

@@ -63,6 +63,8 @@ export const es: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "No se pudo cargar la fuente: {error}",
   "settings.fonts.setNicknameAria": "Definir alias de la fuente",
+  "settings.fonts.moreOptionsAria": "Más opciones para {name}",
+  "settings.fonts.disableHeaderBold": "Desactivar negrita en encabezados",
   "settings.fonts.deleteFontAria": "Eliminar fuente",
   "settings.fonts.removeFontAria": "Quitar fuente",
   "settings.fonts.nicknameModalTitle": "Alias de la fuente",

@@ -61,6 +61,8 @@ export const th: TranslationCatalog = {
   "settings.fonts.sourceWeb": "เว็บ",
   "settings.fonts.loadError": "ไม่สามารถโหลดฟอนต์ได้: {error}",
   "settings.fonts.setNicknameAria": "ตั้งชื่อย่อฟอนต์",
+  "settings.fonts.moreOptionsAria": "ตัวเลือกเพิ่มเติมสำหรับ {name}",
+  "settings.fonts.disableHeaderBold": "ปิดตัวหนาในหัวเรื่อง",
   "settings.fonts.deleteFontAria": "ลบฟอนต์",
   "settings.fonts.removeFontAria": "นำฟอนต์ออก",
   "settings.fonts.nicknameModalTitle": "ชื่อย่อฟอนต์",

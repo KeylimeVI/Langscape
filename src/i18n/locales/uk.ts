@@ -65,6 +65,8 @@ export const uk: TranslationCatalog = {
   "settings.fonts.sourceWeb": "веб",
   "settings.fonts.loadError": "Не вдалося завантажити шрифт: {error}",
   "settings.fonts.setNicknameAria": "Задати псевдонім шрифту",
+  "settings.fonts.moreOptionsAria": "Додаткові параметри для {name}",
+  "settings.fonts.disableHeaderBold": "Вимкнути жирний шрифт у заголовках",
   "settings.fonts.deleteFontAria": "Видалити шрифт",
   "settings.fonts.removeFontAria": "Прибрати шрифт",
   "settings.fonts.nicknameModalTitle": "Псевдонім шрифту",

@@ -59,6 +59,8 @@ export const en = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Could not load font: {error}",
   "settings.fonts.setNicknameAria": "Set font nickname",
+  "settings.fonts.moreOptionsAria": "More options for {name}",
+  "settings.fonts.disableHeaderBold": "Disable bolding in headers",
   "settings.fonts.deleteFontAria": "Delete font",
   "settings.fonts.removeFontAria": "Remove font",
   "settings.fonts.nicknameModalTitle": "Font nickname",

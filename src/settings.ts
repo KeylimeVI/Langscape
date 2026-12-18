@@ -5,6 +5,7 @@ export interface LangscapeSettings {
   // Fonts
   fontNicknames: Record<string, string>;
   fontAliases: Record<string, string>;
+  fontDisableHeaderBold: Record<string, boolean>;
   customFonts: CustomFontConfig[];
 
   treeAlignment: TreeAlignment;
@@ -22,6 +23,7 @@ export interface LangscapeSettings {
 export const DEFAULT_SETTINGS: LangscapeSettings = {
   fontNicknames: {},
   fontAliases: {},
+  fontDisableHeaderBold: {},
   customFonts: [],
 
   treeAlignment: "center",
@@ -46,6 +48,15 @@ function stringMap(value: unknown): Record<string, string> {
   return result;
 }
 
+function booleanTrueMap(value: unknown): Record<string, boolean> {
+  if (!isRecord(value)) return {};
+  const result: Record<string, boolean> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry === true) result[key] = true;
+  }
+  return result;
+}
+
 export function mergeSettings(raw: unknown): LangscapeSettings {
   const loaded = isRecord(raw) ? raw : undefined;
   return {
@@ -64,6 +75,10 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
         : DEFAULT_SETTINGS.lexurgyPanelWidth,
     fontNicknames: { ...DEFAULT_SETTINGS.fontNicknames, ...stringMap(loaded?.fontNicknames) },
     fontAliases: { ...DEFAULT_SETTINGS.fontAliases, ...stringMap(loaded?.fontAliases) },
+    fontDisableHeaderBold: {
+      ...DEFAULT_SETTINGS.fontDisableHeaderBold,
+      ...booleanTrueMap(loaded?.fontDisableHeaderBold),
+    },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },
     customFonts: Array.isArray(loaded?.customFonts)
       ? loaded.customFonts

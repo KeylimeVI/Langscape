@@ -65,6 +65,8 @@ export const ro: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Nu s-a putut încărca fontul: {error}",
   "settings.fonts.setNicknameAria": "Setează aliasul fontului",
+  "settings.fonts.moreOptionsAria": "Mai multe opțiuni pentru {name}",
+  "settings.fonts.disableHeaderBold": "Dezactivează aldinele în anteturi",
   "settings.fonts.deleteFontAria": "Șterge fontul",
   "settings.fonts.removeFontAria": "Elimină fontul",
   "settings.fonts.nicknameModalTitle": "Alias de font",

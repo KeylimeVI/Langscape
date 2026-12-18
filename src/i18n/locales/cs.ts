@@ -65,6 +65,8 @@ export const cs: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Písmo se nepodařilo načíst: {error}",
   "settings.fonts.setNicknameAria": "Nastavit alias písma",
+  "settings.fonts.moreOptionsAria": "Další možnosti pro {name}",
+  "settings.fonts.disableHeaderBold": "Zakázat tučné písmo v nadpisech",
   "settings.fonts.deleteFontAria": "Smazat písmo",
   "settings.fonts.removeFontAria": "Odebrat písmo",
   "settings.fonts.nicknameModalTitle": "Alias písma",
