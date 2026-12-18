@@ -14,6 +14,7 @@ export type RecorderState = "idle" | "starting" | "recording" | "recorded" | "sa
 
 export interface AudioRecorderModalOptions {
   sourcePath: string;
+  audioFolder?: string;
   onInserted: (file: TFile) => void;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   createMediaRecorder?: (stream: MediaStream, options?: MediaRecorderOptions) => MediaRecorder;
@@ -413,7 +414,8 @@ export class AudioRecorderModal extends Modal {
         this.app,
         buffer,
         filename,
-        this.options.sourcePath
+        this.options.sourcePath,
+        this.options.audioFolder
       );
       if (this.closed) return;
       this.close();

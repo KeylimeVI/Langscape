@@ -53,4 +53,11 @@ describe("settings", () => {
     expect(settings.lashSkipOverwriteWarning).toBe(true);
     expect(settings.lashConfirmedScripts).toEqual(["Scripts/a.lash", "Scripts/b.lash"]);
   });
+
+  it("defaults audioFolder to Audio and preserves custom or blank values", () => {
+    expect(DEFAULT_SETTINGS.audioFolder).toBe("Audio");
+    expect(mergeSettings({}).audioFolder).toBe("Audio");
+    expect(mergeSettings({ audioFolder: "  Media/Recordings  " }).audioFolder).toBe("Media/Recordings");
+    expect(mergeSettings({ audioFolder: "" }).audioFolder).toBe("");
+  });
 });

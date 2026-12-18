@@ -131,8 +131,18 @@ function parentFolderOf(filePath: string): string {
   return slash > 0 ? normalized.slice(0, slash) : "";
 }
 
-function fallbackAttachmentPath(app: App, filename: string, sourcePath: string): string {
-  const folder = parentFolderOf(sourcePath);
+export function normalizeAudioFolder(folder: string | undefined): string {
+  if (!folder) return "";
+  const stripped = folder.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!stripped || stripped === ".") return "";
+  const safeParts = stripped
+    .split("/")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && part !== "." && part !== "..");
+  return safeParts.length > 0 ? normalizePath(safeParts.join("/")) : "";
+}
+
+function uniquePathInFolder(app: App, folder: string, filename: string): string {
   const dot = filename.lastIndexOf(".");
   const stem = dot > 0 ? filename.slice(0, dot) : filename;
   const ext = dot > 0 ? filename.slice(dot) : "";
@@ -150,15 +160,22 @@ export async function saveAudioAttachment(
   app: App,
   data: ArrayBuffer,
   filename: string,
-  sourcePath: string
+  sourcePath: string,
+  audioFolder?: string
 ): Promise<TFile> {
-  const fileManager = app.fileManager as
-    | { getAvailablePathForAttachment?: (name: string, source?: string) => Promise<string> }
-    | undefined;
-  const targetPath =
-    typeof fileManager?.getAvailablePathForAttachment === "function"
-      ? normalizePath(await fileManager.getAvailablePathForAttachment(filename, sourcePath))
-      : fallbackAttachmentPath(app, filename, sourcePath);
+  const configuredFolder = normalizeAudioFolder(audioFolder);
+  let targetPath: string;
+  if (configuredFolder) {
+    targetPath = uniquePathInFolder(app, configuredFolder, filename);
+  } else {
+    const fileManager = app.fileManager as
+      | { getAvailablePathForAttachment?: (name: string, source?: string) => Promise<string> }
+      | undefined;
+    targetPath =
+      typeof fileManager?.getAvailablePathForAttachment === "function"
+        ? normalizePath(await fileManager.getAvailablePathForAttachment(filename, sourcePath))
+        : uniquePathInFolder(app, parentFolderOf(sourcePath), filename);
+  }
   const folder = parentFolderOf(targetPath);
   if (folder) {
     await ensureVaultFolder(app, folder);

@@ -12,6 +12,7 @@ import {
 
 export interface AudioFilePickerOptions {
   sourcePath: string;
+  audioFolder?: string;
   onSelect: (file: TFile) => void;
   listAudioFiles?: () => Promise<TFile[]>;
 }
@@ -262,7 +263,8 @@ export class AudioFilePickerModal extends Modal {
         this.app,
         buffer,
         filename,
-        this.options.sourcePath
+        this.options.sourcePath,
+        this.options.audioFolder
       );
       if (this.closed) return;
       this.chooseFile(saved);

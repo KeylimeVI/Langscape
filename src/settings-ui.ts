@@ -11,11 +11,13 @@ import {
   Notice,
   PluginSettingTab,
   TFile,
+  normalizePath,
   setIcon,
   type SettingDefinitionItem,
 } from "obsidian";
 import type { LexurgyService } from "./lexurgy/service";
 import type LangscapePlugin from "./main";
+import { DEFAULT_SETTINGS } from "./settings";
 import { JAVA_DOWNLOAD_URL } from "./lexurgy/java";
 import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "./lexurgy/setup";
 import { confirmAction, promptText } from "./ui/modals";
@@ -83,6 +85,22 @@ export class LangscapeSettingTab extends PluginSettingTab {
                 if (this.fontChangeUnsub === unsub) this.fontChangeUnsub = null;
                 if (this.fontListContainer === host) this.fontListContainer = null;
               };
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.audio.heading"),
+        items: [
+          {
+            name: t("settings.audio.folderName"),
+            desc: t("settings.audio.folderDesc"),
+            aliases: ["audio", "recording", "microphone", "folder", "attachments"],
+            control: {
+              type: "text",
+              key: "audioFolder",
+              placeholder: DEFAULT_SETTINGS.audioFolder,
             },
           },
         ],
@@ -168,12 +186,20 @@ export class LangscapeSettingTab extends PluginSettingTab {
   }
 
   getControlValue(key: string): unknown {
+    if (key === "audioFolder") return this.plugin.settings.audioFolder;
     if (key === "javaPath") return this.plugin.settings.javaPath;
     if (key === "lexurgyPath") return this.plugin.settings.lexurgyPath;
     return undefined;
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === "audioFolder") {
+      const raw = typeof value === "string" ? value.trim() : "";
+      const cleaned = raw.replace(/^\/+|\/+$/g, "");
+      this.plugin.settings.audioFolder = cleaned ? normalizePath(cleaned) : "";
+      await this.plugin.saveSettings();
+      return;
+    }
     if (key !== "javaPath" && key !== "lexurgyPath") return;
     const trimmed = typeof value === "string" ? value.trim() : "";
     if (key === "javaPath") this.plugin.settings.javaPath = trimmed;

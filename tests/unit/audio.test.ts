@@ -10,10 +10,13 @@ import {
   insertAudioEmbed,
   isAudioFile,
   listVaultAudioFiles,
+  normalizeAudioFolder,
   pickRecorderFormat,
   sanitizeAudioFilename,
   saveAudioAttachment,
 } from "../../src/audio/media";
+import { DEFAULT_SETTINGS } from "../../src/settings";
+import { LangscapeSettingTab } from "../../src/settings-ui";
 import { AudioRecorderModal } from "../../src/audio/recorder-modal";
 import { AudioFilePickerModal } from "../../src/audio/select-modal";
 
@@ -68,14 +71,16 @@ function createMockApp(options?: {
 }) {
   const created = new Map<string, ArrayBuffer>();
   const createdFolders: string[] = [];
-  const files = new Map<string, TFile>();
+  const files = new Map<string, TFile | TFolder>();
 
   const app = {
     vault: {
       getAbstractFileByPath: (path: string) => files.get(path) ?? null,
       createFolder: vi.fn(async (path: string) => {
         createdFolders.push(path);
-        return new TFolder(path);
+        const folder = new TFolder(path);
+        files.set(path, folder);
+        return folder;
       }),
       createBinary: vi.fn(async (path: string, data: ArrayBuffer) => {
         if (options?.createBinaryError) throw options.createBinaryError;
@@ -187,6 +192,49 @@ describe("audio media helpers", () => {
     );
   });
 
+  it("saves audio into the configured audioFolder and deduplicates colliding filenames", async () => {
+    expect(normalizeAudioFolder("Audio")).toBe("Audio");
+    expect(normalizeAudioFolder(" /Media/Recordings/ ")).toBe("Media/Recordings");
+    expect(normalizeAudioFolder("../Audio/./Clips")).toBe("Audio/Clips");
+    expect(normalizeAudioFolder("   ")).toBe("");
+
+    const { app, created, createdFolders } = createMockApp({ attachmentDir: "Attachments" });
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+
+    const first = await saveAudioAttachment(app, bytes, "Recording 2026-12-18 02-05-09.webm", "Words/kalama.md", "Audio");
+    const second = await saveAudioAttachment(app, bytes, "Recording 2026-12-18 02-05-09.webm", "Words/kalama.md", "Audio");
+
+    expect(first.path).toBe("Audio/Recording 2026-12-18 02-05-09.webm");
+    expect(second.path).toBe("Audio/Recording 2026-12-18 02-05-09 2.webm");
+    expect(createdFolders).toEqual(["Audio"]);
+    expect(created.has(first.path)).toBe(true);
+    expect(created.has(second.path)).toBe(true);
+    expect((app.fileManager.getAvailablePathForAttachment as any)).not.toHaveBeenCalled();
+  });
+
+  it("exposes and updates the Audio recordings folder in plugin settings", async () => {
+    const saveSettings = vi.fn(async () => {});
+    const restart = vi.fn(async () => {});
+    const plugin = {
+      app: {},
+      manifest: { version: "1.0.7" },
+      settings: { ...DEFAULT_SETTINGS },
+      saveSettings,
+      lexurgy: { restart },
+      fontManager: { list: () => [], attachDocument: () => {}, onChange: () => () => {} },
+    };
+    const tab = new LangscapeSettingTab(plugin as any);
+    expect(tab.getControlValue("audioFolder")).toBe("Audio");
+
+    await tab.setControlValue("audioFolder", " /Media/Voice/ ");
+    expect(plugin.settings.audioFolder).toBe("Media/Voice");
+    expect(saveSettings).toHaveBeenCalledTimes(1);
+    expect(restart).not.toHaveBeenCalled();
+
+    await tab.setControlValue("audioFolder", "   ");
+    expect(plugin.settings.audioFolder).toBe("");
+  });
+
   it("lists only audio files in the vault", async () => {
     const root = new TFolder("/");
     const audioDir = new TFolder("Audio");
@@ -224,6 +272,7 @@ describe("AudioRecorderModal", () => {
 
     const modal = new AudioRecorderModal(app, {
       sourcePath: "Lexicon/kalama.md",
+      audioFolder: "Audio",
       onInserted,
       getUserMedia,
       isTypeSupported: (mime) => mime === "audio/webm;codecs=opus",
@@ -262,11 +311,11 @@ describe("AudioRecorderModal", () => {
     insertBtn!.click();
 
     await vi.waitFor(() => {
-      expect(created.has("Attachments/Recording 2026-12-18 09-30-00.webm")).toBe(true);
+      expect(created.has("Audio/Recording 2026-12-18 09-30-00.webm")).toBe(true);
     });
-    expect(created.get("Attachments/Recording 2026-12-18 09-30-00.webm")?.byteLength).toBe(4);
+    expect(created.get("Audio/Recording 2026-12-18 09-30-00.webm")?.byteLength).toBe(4);
     expect(onInserted).toHaveBeenCalledTimes(1);
-    expect(onInserted.mock.calls[0][0].path).toBe("Attachments/Recording 2026-12-18 09-30-00.webm");
+    expect(onInserted.mock.calls[0][0].path).toBe("Audio/Recording 2026-12-18 09-30-00.webm");
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:recording-1");
   });
 

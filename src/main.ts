@@ -298,6 +298,7 @@ export default class LangscapePlugin extends Plugin {
     const sourcePath = view?.file?.path ?? this.app.workspace.getActiveFile?.()?.path ?? "";
     new AudioRecorderModal(this.app, {
       sourcePath,
+      audioFolder: this.settings.audioFolder,
       onInserted: (file) => {
         insertAudioEmbed(this.app, target, file, sourcePath);
       },
@@ -314,6 +315,7 @@ export default class LangscapePlugin extends Plugin {
     const sourcePath = view?.file?.path ?? this.app.workspace.getActiveFile?.()?.path ?? "";
     new AudioFilePickerModal(this.app, {
       sourcePath,
+      audioFolder: this.settings.audioFolder,
       onSelect: (file) => {
         insertAudioEmbed(this.app, target, file, sourcePath);
       },

@@ -9,6 +9,9 @@ export interface LangscapeSettings {
   fontDirections: Record<string, FontDirection>;
   customFonts: CustomFontConfig[];
 
+  // Audio
+  audioFolder: string;
+
   treeAlignment: TreeAlignment;
 
   // Lexurgy
@@ -30,6 +33,8 @@ export const DEFAULT_SETTINGS: LangscapeSettings = {
   fontAliases: {},
   fontDirections: {},
   customFonts: [],
+
+  audioFolder: "Audio",
 
   treeAlignment: "center",
   javaPath: "",
@@ -73,6 +78,10 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
   const loaded = isRecord(raw) ? raw : undefined;
   return {
     ...DEFAULT_SETTINGS,
+    audioFolder:
+      typeof loaded?.audioFolder === "string"
+        ? loaded.audioFolder.trim()
+        : DEFAULT_SETTINGS.audioFolder,
     javaPath: typeof loaded?.javaPath === "string" ? loaded.javaPath : DEFAULT_SETTINGS.javaPath,
     lexurgyPath:
       typeof loaded?.lexurgyPath === "string" ? loaded.lexurgyPath : DEFAULT_SETTINGS.lexurgyPath,

@@ -140,6 +140,10 @@ export const lashEn = {
   "audio.picker.noMatches": "No matching audio files.",
   "audio.picker.playPreview": "Play {name}",
   "audio.picker.pausePreview": "Pause {name}",
+  "settings.audio.heading": "Audio",
+  "settings.audio.folderName": "Recordings folder",
+  "settings.audio.folderDesc":
+    "Vault folder where new recordings and imported audio files are saved. Leave blank to use Obsidian's default attachment location.",
   "propertyModal.title": "Add property",
   "propertyModal.nameLabel": "Property name",
   "propertyModal.namePlaceholder": "e.g., proto, gloss, pos",
