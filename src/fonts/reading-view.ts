@@ -1,6 +1,7 @@
 import type { MarkdownPostProcessorContext } from "obsidian";
 import {
   applyFontDirectionAttribute,
+  applyFontHeaderBoldAttribute,
   fontDirection,
   fontFamilyAttribute,
   fontFamilyValue,
@@ -105,6 +106,7 @@ function applyFontElementAttrs(
   el.setAttribute("spellcheck", "false");
   el.dataset.langscapeFont = record.displayName;
   applyFontDirectionAttribute(el, record);
+  applyFontHeaderBoldAttribute(el, record);
 }
 
 function collectInlinePieces(
@@ -609,6 +611,7 @@ export function decorateFontSpans(
       if (isMultiline) span.classList.add("langscape-font-multiline");
       span.dataset.langscapeFont = record.displayName;
       applyFontDirectionAttribute(span, record);
+      applyFontHeaderBoldAttribute(span, record);
     }
     node.replaceWith(fragment);
   }
@@ -630,6 +633,7 @@ export function applyFrontmatterFont(
   el.setCssProps({ "--langscape-font-family": fontFamilyValue(record) });
   el.dataset.langscapeFont = record.displayName;
   applyFontDirectionAttribute(el, record);
+  applyFontHeaderBoldAttribute(el, record);
 }
 
 /** Compute character ranges of Markdown fenced code blocks (``` or ~~~). */

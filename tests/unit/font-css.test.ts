@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   applyFontDirectionAttribute,
+  applyFontHeaderBoldAttribute,
   fontFaceSource,
   fontFamilyAttribute,
   fontDirection,
   fontDirectionAttributes,
+  fontHeaderBoldAttributes,
   classNameForId,
   escapeCssString,
   fontFormatFromPath,
@@ -86,5 +88,22 @@ describe("font CSS generation", () => {
     expect(attrs.get("data-langscape-dir")).toBe("vertical-lr");
     applyFontDirectionAttribute(fakeEl, record({ direction: "ltr" }));
     expect(attrs.has("data-langscape-dir")).toBe(false);
+  });
+
+  it("builds and applies header bolding attributes", () => {
+    expect(fontHeaderBoldAttributes(record())).toEqual({});
+    expect(fontHeaderBoldAttributes(record({ disableHeaderBold: true }))).toEqual({
+      "data-langscape-no-header-bold": "true",
+    });
+
+    const attrs = new Map<string, string>();
+    const fakeEl = {
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      removeAttribute: (k: string) => attrs.delete(k),
+    } as unknown as HTMLElement;
+    applyFontHeaderBoldAttribute(fakeEl, record({ disableHeaderBold: true }));
+    expect(attrs.get("data-langscape-no-header-bold")).toBe("true");
+    applyFontHeaderBoldAttribute(fakeEl, record({ disableHeaderBold: false }));
+    expect(attrs.has("data-langscape-no-header-bold")).toBe(false);
   });
 });

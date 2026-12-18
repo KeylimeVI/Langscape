@@ -31,7 +31,10 @@ export class Menu {
         item.icon = icon;
         return item;
       },
-      setChecked: () => item,
+      setChecked: (checked: boolean) => {
+        item.checked = checked;
+        return item;
+      },
       setDisabled: (disabled: boolean) => {
         item.disabled = disabled;
         return item;

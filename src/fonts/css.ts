@@ -20,6 +20,8 @@ export interface FontRecord {
   nickname?: string;
   /** Per-font writing direction (defaults to `"ltr"`). */
   direction?: FontDirection;
+  /** When true, headings using this font render at normal weight instead of bold. */
+  disableHeaderBold?: boolean;
   /** Generated CSS class carrying the font-family rule. */
   className: string;
   source: FontSourceKind;
@@ -132,6 +134,23 @@ export function applyFontDirectionAttribute(
     el.removeAttribute("data-langscape-dir");
   } else {
     el.setAttribute("data-langscape-dir", dir);
+  }
+}
+
+export function fontHeaderBoldAttributes(
+  record: Pick<FontRecord, "disableHeaderBold">
+): Record<string, string> {
+  return record.disableHeaderBold ? { "data-langscape-no-header-bold": "true" } : {};
+}
+
+export function applyFontHeaderBoldAttribute(
+  el: HTMLElement,
+  record: Pick<FontRecord, "disableHeaderBold">
+): void {
+  if (record.disableHeaderBold) {
+    el.setAttribute("data-langscape-no-header-bold", "true");
+  } else {
+    el.removeAttribute("data-langscape-no-header-bold");
   }
 }
 

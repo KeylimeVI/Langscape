@@ -18,6 +18,11 @@ describe("settings", () => {
         "Fonts/d.ttf": "ltr",
         "Fonts/e.ttf": "upside-down",
       },
+      fontDisableHeaderBold: {
+        "Fonts/a.ttf": true,
+        "Fonts/b.ttf": false,
+        "Fonts/c.ttf": "yes" as any,
+      },
       testWords: { "Changes/a.lsc": "apa" },
     });
     expect(settings.fontNicknames["Fonts/a.ttf"]).toBe("a");
@@ -27,6 +32,9 @@ describe("settings", () => {
       "Fonts/a2.ttf": "rtl-native",
       "Fonts/b.ttf": "vertical-rl",
       "Fonts/c.ttf": "vertical-lr",
+    });
+    expect(settings.fontDisableHeaderBold).toEqual({
+      "Fonts/a.ttf": true,
     });
     expect(settings.testWords["Changes/a.lsc"]).toBe("apa");
     expect(settings.traceByDefault).toBe(DEFAULT_SETTINGS.traceByDefault);

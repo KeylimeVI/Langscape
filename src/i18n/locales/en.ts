@@ -159,6 +159,8 @@ export const lashEn = {
   "settings.fonts.directionRtlNative": "Right to left (native script)",
   "settings.fonts.directionVerticalRl": "Top to bottom (R→L)",
   "settings.fonts.directionVerticalLr": "Top to bottom (L→R)",
+  "settings.fonts.moreOptionsAria": "More options for {name}",
+  "settings.fonts.disableHeaderBold": "Disable bolding in headers",
   "fonts.directionBadge.rtl": "RTL",
   "fonts.directionBadge.rtlNative": "RTL (native)",
   "fonts.directionBadge.verticalRl": "Vertical R→L",

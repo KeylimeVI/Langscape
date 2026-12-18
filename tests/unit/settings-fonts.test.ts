@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { TFile, TFolder } from "obsidian";
+import { Menu, TFile, TFolder } from "obsidian";
 import { FontManager } from "../../src/fonts/manager";
 import { DEFAULT_SETTINGS, type LangscapeSettings } from "../../src/settings";
 import { LangscapeSettingTab } from "../../src/settings-ui";
@@ -96,6 +96,7 @@ describe("LangscapeSettingTab fonts UI", () => {
       fontNicknames: { [fontFile.path]: "rl" },
       fontAliases: { [fontFile.path]: "Reedline" },
       fontDirections: {},
+      fontDisableHeaderBold: {},
       customFonts: [],
     };
     const fontManager = new FontManager(app, () => settings);
@@ -155,6 +156,38 @@ describe("LangscapeSettingTab fonts UI", () => {
     });
     expect(settings.fontDirections[fontFile.path]).toBe("vertical-rl");
 
+    // Opening the ... menu lets the user toggle disabling bolding in headers.
+    const openedMenus: any[] = [];
+    const showPosSpy = vi.spyOn(Menu.prototype, "showAtPosition").mockImplementation(function (this: any) {
+      openedMenus.push(this);
+      return this;
+    });
+    const moreButton = tab.containerEl.querySelector(
+      'button[aria-label="More options for Reedline"]'
+    ) as HTMLButtonElement;
+    expect(moreButton).toBeTruthy();
+    moreButton.click();
+    expect(openedMenus).toHaveLength(1);
+    const headerBoldItem = openedMenus[0].items.find(
+      (item: any) => item.title === "Disable bolding in headers"
+    );
+    expect(headerBoldItem).toBeTruthy();
+    expect(headerBoldItem.checked).toBe(false);
+    headerBoldItem.handler();
+    await vi.waitFor(() => {
+      expect(fontManager.list()[0]?.disableHeaderBold).toBe(true);
+    });
+    expect(settings.fontDisableHeaderBold[fontFile.path]).toBe(true);
+
+    // Re-opening the menu shows the option checked, and clicking it again clears it, then re-enables before delete.
+    const refreshedMore = tab.containerEl.querySelector(
+      'button[aria-label="More options for Reedline"]'
+    ) as HTMLButtonElement;
+    refreshedMore.click();
+    expect(openedMenus).toHaveLength(2);
+    expect(openedMenus[1].items[0].checked).toBe(true);
+    showPosSpy.mockRestore();
+
     const deleteButton = tab.containerEl.querySelector(
       'button[aria-label="Delete font"]'
     ) as HTMLButtonElement;
@@ -167,6 +200,7 @@ describe("LangscapeSettingTab fonts UI", () => {
     expect(settings.fontNicknames[fontFile.path]).toBeUndefined();
     expect(settings.fontAliases[fontFile.path]).toBeUndefined();
     expect(settings.fontDirections[fontFile.path]).toBeUndefined();
+    expect(settings.fontDisableHeaderBold[fontFile.path]).toBeUndefined();
     expect(plugin.saveSettings).toHaveBeenCalled();
     expect(plugin.refreshFonts).toHaveBeenCalled();
     expect(fontManager.list()).toHaveLength(0);

@@ -27,6 +27,7 @@ export interface FontManagerSettings {
   fontNicknames: Record<string, string>;
   fontAliases: Record<string, string>;
   fontDirections?: Record<string, FontDirection>;
+  fontDisableHeaderBold?: Record<string, boolean>;
   customFonts: CustomFontConfig[];
 }
 
@@ -201,6 +202,7 @@ export class FontManager {
             format: fontFormatFromPath(config.url),
             nickname: settings.fontNicknames[config.id]?.trim() || undefined,
             direction: direction && direction !== "ltr" ? direction : undefined,
+            disableHeaderBold: settings.fontDisableHeaderBold?.[config.id] === true || undefined,
             customId: config.id,
             loadStatus: "unloaded",
           },
@@ -474,6 +476,7 @@ export class FontManager {
       format: entry.detectedFormat ?? fontFormatFromPath(file.path),
       nickname: settings.fontNicknames[file.path]?.trim() || undefined,
       direction: direction && direction !== "ltr" ? direction : undefined,
+      disableHeaderBold: settings.fontDisableHeaderBold?.[file.path] === true || undefined,
       customId,
       autoSample: entry.autoSample,
       loadStatus: entry.error ? "error" : "unloaded",

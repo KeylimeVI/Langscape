@@ -54,7 +54,18 @@ const verticalRecord: FontRecord = {
   path: "Fonts/vert.ttf",
 };
 
-const allRecords = [record, rtlRecord, rtlNativeRecord, verticalRecord];
+const noHeaderBoldRecord: FontRecord = {
+  id: "plainhead",
+  family: "Plain Header Script",
+  displayName: "Plain Header Script",
+  nickname: "plainhead",
+  disableHeaderBold: true,
+  className: "langscape-font-plainhead",
+  source: "vault",
+  path: "Fonts/plainhead.ttf",
+};
+
+const allRecords = [record, rtlRecord, rtlNativeRecord, verticalRecord, noHeaderBoldRecord];
 
 const manager = {
   find(name: string): FontRecord | undefined {
@@ -633,6 +644,49 @@ describe("font Live Preview editing", () => {
       expect(lines[3].classList.contains("langscape-font-line-rtl-native")).toBe(true);
     } finally {
       nativeView.destroy();
+    }
+  });
+
+  it("marks inline spans and note-wide fonts when disableHeaderBold is enabled", () => {
+    const readingRoot = document.createElement("div");
+    readingRoot.innerHTML = "<h1>{plainhead: title}</h1><p>{gothic: body}</p>";
+    decorateFontSpans(readingRoot, manager);
+    expect(
+      readingRoot.querySelector('h1 .langscape-font[data-langscape-no-header-bold="true"]')?.textContent
+    ).toBe("title");
+    expect(readingRoot.querySelector("p .langscape-font")?.getAttribute("data-langscape-no-header-bold")).toBeNull();
+
+    const fmRoot = document.createElement("div");
+    fmRoot.innerHTML = "<h1>Heading</h1>";
+    applyFrontmatterFont(fmRoot, { "langscape-font": "plainhead" }, manager);
+    expect(fmRoot.getAttribute("data-langscape-no-header-bold")).toBe("true");
+
+    const lpView = new EditorView({
+      state: EditorState.create({
+        doc: "# {plainhead: heading}",
+        extensions: [createFontLivePreviewExtension(manager)],
+      }),
+    });
+    try {
+      expect(
+        lpView.dom.querySelector('.langscape-font[data-langscape-no-header-bold="true"]')?.textContent
+      ).toBe("heading");
+    } finally {
+      lpView.destroy();
+    }
+
+    const noteView = new EditorView({
+      state: EditorState.create({
+        doc: "---\nlangscape-font: plainhead\n---\n# Heading",
+        extensions: [createNoteFontExtension(manager)],
+      }),
+    });
+    try {
+      expect(
+        noteView.dom.querySelector('.langscape-note-font[data-langscape-no-header-bold="true"]')
+      ).toBeTruthy();
+    } finally {
+      noteView.destroy();
     }
   });
 });

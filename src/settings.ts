@@ -7,6 +7,7 @@ export interface LangscapeSettings {
   fontNicknames: Record<string, string>;
   fontAliases: Record<string, string>;
   fontDirections: Record<string, FontDirection>;
+  fontDisableHeaderBold: Record<string, boolean>;
   customFonts: CustomFontConfig[];
 
   // Audio
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: LangscapeSettings = {
   fontNicknames: {},
   fontAliases: {},
   fontDirections: {},
+  fontDisableHeaderBold: {},
   customFonts: [],
 
   audioFolder: "Audio",
@@ -70,6 +72,15 @@ function fontDirectionMap(value: unknown): Record<string, FontDirection> {
     if (typeof entry === "string" && valid.has(entry) && entry !== "ltr") {
       result[key] = entry as FontDirection;
     }
+  }
+  return result;
+}
+
+function booleanTrueMap(value: unknown): Record<string, boolean> {
+  if (!isRecord(value)) return {};
+  const result: Record<string, boolean> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry === true) result[key] = true;
   }
   return result;
 }
@@ -117,6 +128,10 @@ export function mergeSettings(raw: unknown): LangscapeSettings {
     fontDirections: {
       ...DEFAULT_SETTINGS.fontDirections,
       ...fontDirectionMap(loaded?.fontDirections),
+    },
+    fontDisableHeaderBold: {
+      ...DEFAULT_SETTINGS.fontDisableHeaderBold,
+      ...booleanTrueMap(loaded?.fontDisableHeaderBold),
     },
     testWords: { ...DEFAULT_SETTINGS.testWords, ...stringMap(loaded?.testWords) },
     customFonts: Array.isArray(loaded?.customFonts)

@@ -22,9 +22,11 @@ import {
 import type { FontManager } from "./manager";
 import {
   applyFontDirectionAttribute,
+  applyFontHeaderBoldAttribute,
   fontDirection,
   fontDirectionAttributes,
   fontFamilyAttribute,
+  fontHeaderBoldAttributes,
   isRtlDirection,
   isVerticalDirection,
   type FontDirection,
@@ -102,6 +104,7 @@ export function createNoteFontExtension(manager: FontManager) {
                 style: fontFamilyAttribute(record),
                 "data-langscape-font": record.displayName,
                 ...fontDirectionAttributes(record),
+                ...fontHeaderBoldAttributes(record),
               },
             }).range(bodyStart, view.state.doc.length)
           );
@@ -318,6 +321,7 @@ class DirectionalFontBlockWidget extends WidgetType {
       other.record.id === this.record.id &&
       other.record.family === this.record.family &&
       other.record.direction === this.record.direction &&
+      other.record.disableHeaderBold === this.record.disableHeaderBold &&
       other.content === this.content &&
       other.contentEnd === this.contentEnd &&
       other.isBlock === this.isBlock
@@ -337,6 +341,7 @@ class DirectionalFontBlockWidget extends WidgetType {
     el.setAttribute("data-langscape-font", this.record.displayName);
     el.setAttribute("spellcheck", "false");
     applyFontDirectionAttribute(el, this.record);
+    applyFontHeaderBoldAttribute(el, this.record);
 
     const normalized = this.content.replace(/^\r?\n|\r?\n$/g, "");
     const paragraphs = normalized.split(/\r?\n\s*\r?\n/);
@@ -857,6 +862,7 @@ function build(
             attributes: {
               "data-langscape-font": record.displayName,
               ...fontDirectionAttributes(record),
+              ...fontHeaderBoldAttributes(record),
               style: fontFamilyAttribute(record),
               spellcheck: "false",
             },
