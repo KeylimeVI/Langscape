@@ -13,6 +13,7 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Tutorial/showcase video
 - [ ] Static site service
 - [ ] Phoneme statistics viewer
+- [ ] Historical language timeline
 
 ## In Progress
 
