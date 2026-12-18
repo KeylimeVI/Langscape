@@ -36,6 +36,12 @@
 - Do **not** rely on an agent's ephemeral built-in/session task list (`todo_write` or equivalent) to store persistent roadmap items—reserve that strictly for per-turn implementation steps, since later tasks overwrite it and it does not persist across sessions.
 - When the user asks to add, reprioritize, or complete roadmap/backlog goals (or when you finish a roadmap feature), update `ROADMAP.md` and commit it to `beta`.
 
+## Subagents
+
+- Use subagents when they can help with independent, well-scoped work such as research, review, or testing. Work directly on small tasks; when delegating, usually use one or two subagents and no more than three at a time.
+- Prefer a lower-cost model such as Gemini Hydrogen or GPT 6.2 Sol when available and suited to the task. If neither is available, use a comparable low-cost model or work directly.
+- Keep parallel edits in separate files or worktrees. The lead agent reviews and verifies the combined result before committing.
+
 ## Container Tools & Dependencies
 
 - You are allowed to install any CLI tools, system libraries, or build/test dependencies you need inside the container (e.g., via `apt-get`, `npm`, `cargo`, etc.).
