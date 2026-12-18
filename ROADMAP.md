@@ -4,14 +4,18 @@ Persistent backlog of future goals and planned features for Langscape.
 
 > **For agents:** Keep this file updated as roadmap items are added, started, or completed. Use any built-in/session task list only for temporary per-turn implementation steps—not as a replacement for this file.
 
+## Release 1.1
+
+- [ ] Tutorial/showcase video
+- [ ] Static site service
+- [ ] New trailer
+
 ## Backlog
 
 - [ ] Built-in Aligner
 - [ ] Automatically pull IPA audio from Wikipedia
 - [ ] Lisc sound change applier (Rust WASM)
 - [ ] Built-in word generator
-- [ ] Tutorial/showcase video
-- [ ] Static site service
 - [ ] Historical language timeline
 
 ## In Progress
