@@ -252,10 +252,12 @@ describe("localized plugin UI surfaces", () => {
     addLangscapeFileMenu(fileMenu, {
       onNewLexurgyFile: vi.fn(),
       onNewLashFile: vi.fn(),
+      onNewPhonemeStats: vi.fn(),
     });
     expect((fileMenu as any).items[0].submenu.items.map((item: any) => item.title)).toEqual([
       getCatalog("fr")["menus.newLexurgyFile"],
       en["lash.newScript"],
+      en["phonstats.newFile"],
     ]);
 
     const settingTab = new LangscapeSettingTab({

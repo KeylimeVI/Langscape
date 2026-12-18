@@ -225,8 +225,9 @@ describe("Langscape context submenus", () => {
     const menu = new Menu();
     const onNewLexurgyFile = vi.fn();
     const onNewLashFile = vi.fn();
+    const onNewPhonemeStats = vi.fn();
 
-    addLangscapeFileMenu(menu, { onNewLexurgyFile, onNewLashFile });
+    addLangscapeFileMenu(menu, { onNewLexurgyFile, onNewLashFile, onNewPhonemeStats });
 
     const topItems = (menu as any).items;
     expect(topItems).toHaveLength(1);
@@ -238,6 +239,7 @@ describe("Langscape context submenus", () => {
     expect(subItems.map((entry: any) => entry.title)).toEqual([
       "New Lexurgy file",
       "New Lash script",
+      "New phoneme statistics",
     ]);
 
     subItems[0].handler();
@@ -245,6 +247,9 @@ describe("Langscape context submenus", () => {
 
     subItems[1].handler();
     expect(onNewLashFile).toHaveBeenCalledTimes(1);
+
+    subItems[2].handler();
+    expect(onNewPhonemeStats).toHaveBeenCalledTimes(1);
   });
 
   it("inserts an empty font span without placeholder text and places the cursor inside", () => {

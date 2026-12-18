@@ -319,8 +319,9 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
 }
 
 export interface FileMenuActions {
-  onNewLexurgyFile: () => void;
-  onNewLashFile: () => void;
+  onNewLexurgyFile?: () => void;
+  onNewLashFile?: () => void;
+  onNewPhonemeStats?: () => void;
 }
 
 /**
@@ -328,6 +329,7 @@ export interface FileMenuActions {
  * the File Explorer folder tree.
  */
 export function addLangscapeFileMenu(menu: Menu, actions: FileMenuActions): void {
+  if (!actions.onNewLexurgyFile && !actions.onNewLashFile && !actions.onNewPhonemeStats) return;
   menu.addItem((item) => {
     item
       .setTitle(LANGSCAPE_MENU_TITLE)
@@ -336,17 +338,32 @@ export function addLangscapeFileMenu(menu: Menu, actions: FileMenuActions): void
     const submenu = getItemSubmenu(item);
     if (!submenu) return;
 
-    submenu.addItem((sub) => {
-      sub
-        .setTitle(t("menus.newLexurgyFile"))
-        .setIcon("languages")
-        .onClick(() => actions.onNewLexurgyFile());
-    });
-    submenu.addItem((sub) => {
-      sub
-        .setTitle(t("lash.newScript"))
-        .setIcon("terminal")
-        .onClick(() => actions.onNewLashFile());
-    });
+    if (actions.onNewLexurgyFile) {
+      const handler = actions.onNewLexurgyFile;
+      submenu.addItem((sub) => {
+        sub
+          .setTitle(t("menus.newLexurgyFile"))
+          .setIcon("languages")
+          .onClick(() => handler());
+      });
+    }
+    if (actions.onNewLashFile) {
+      const handler = actions.onNewLashFile;
+      submenu.addItem((sub) => {
+        sub
+          .setTitle(t("lash.newScript"))
+          .setIcon("terminal")
+          .onClick(() => handler());
+      });
+    }
+    if (actions.onNewPhonemeStats) {
+      const handler = actions.onNewPhonemeStats;
+      submenu.addItem((sub) => {
+        sub
+          .setTitle(t("phonstats.newFile"))
+          .setIcon("bar-chart-2")
+          .onClick(() => handler());
+      });
+    }
   });
 }

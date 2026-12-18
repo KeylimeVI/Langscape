@@ -4404,6 +4404,524 @@ body.langscape-v-dragging * {
   white-space: nowrap;
 }
 
+/* ==========================================================================
+   Phoneme statistics viewer (.phonstats)
+   ========================================================================== */
+
+.langscape-phonstats-view {
+  overflow: auto;
+  padding: clamp(14px, 3%, 28px);
+}
+
+.langscape-ps-shell {
+  max-width: 960px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.langscape-ps-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.langscape-ps-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.langscape-ps-icon {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-accent);
+}
+
+.langscape-ps-header h2 {
+  margin: 0;
+  font-size: var(--font-ui-large);
+  line-height: 1.25;
+}
+
+.langscape-ps-header p {
+  margin: 2px 0 0;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-ps-config {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 12px;
+}
+
+.langscape-ps-card {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.langscape-ps-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.langscape-ps-card-head h3,
+.langscape-ps-subcard h4 {
+  margin: 0;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.langscape-ps-hint {
+  margin: 0;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.langscape-ps-chips,
+.langscape-ps-option-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.langscape-ps-input-chip.is-wide {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.langscape-ps-chip-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.langscape-ps-text-input {
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 26px;
+  padding: 2px 8px;
+  font-size: var(--font-ui-small);
+  font-family: var(--font-monospace);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+
+.langscape-ps-case-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.langscape-ps-mode {
+  align-self: flex-start;
+}
+
+.langscape-ps-phoneme-input {
+  width: 100%;
+  min-height: 54px;
+  resize: vertical;
+  padding: 8px 10px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+}
+
+.langscape-ps-lsc-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.langscape-ps-lsc-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.langscape-ps-pill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.langscape-ps-phoneme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-s);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+}
+
+.langscape-ps-phoneme-pill.is-muted {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.langscape-ps-phoneme-pill.is-unmatched {
+  border-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.45);
+  background: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.12);
+}
+
+button.langscape-ps-phoneme-pill.is-clickable {
+  height: auto;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+button.langscape-ps-phoneme-pill.is-clickable:hover {
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+.langscape-ps-add-icon {
+  display: inline-flex;
+  color: var(--text-accent);
+}
+
+.langscape-ps-add-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.langscape-ps-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.langscape-ps-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  border: 1px solid rgba(var(--color-yellow-rgb, 224, 172, 0), 0.4);
+  background: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.1);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-normal);
+}
+
+.langscape-ps-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.langscape-ps-stat {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.langscape-ps-stat-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.langscape-ps-stat-value {
+  font-size: 1.35em;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+.langscape-ps-stat-sub {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.langscape-ps-table-card {
+  background: var(--background-primary);
+  padding: 0;
+  overflow: hidden;
+}
+
+.langscape-ps-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.langscape-ps-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.langscape-ps-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.langscape-ps-tab:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.langscape-ps-tab.is-active {
+  background: var(--background-primary);
+  border-color: var(--background-modifier-border);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.langscape-ps-tab-count {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.langscape-ps-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.langscape-ps-cat-group {
+  display: inline-flex;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.langscape-ps-cat-btn {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--background-primary);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.langscape-ps-cat-btn.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.langscape-ps-search {
+  width: 130px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: var(--font-ui-smaller);
+  border-radius: var(--radius-s);
+}
+
+.langscape-ps-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+.langscape-ps-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.langscape-ps-table-wrap {
+  overflow-x: auto;
+}
+
+.langscape-ps-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-ui-small);
+}
+
+.langscape-ps-table th,
+.langscape-ps-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.langscape-ps-table th {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  background: var(--background-primary-alt, var(--background-secondary));
+  white-space: nowrap;
+}
+
+.langscape-ps-table th.is-num,
+.langscape-ps-table td.is-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.langscape-ps-table td.is-muted {
+  color: var(--text-muted);
+}
+
+.langscape-ps-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.langscape-ps-table tbody tr:hover {
+  background: var(--background-modifier-hover);
+}
+
+.langscape-ps-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  height: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.langscape-ps-sort-btn.is-active {
+  color: var(--text-accent);
+}
+
+.langscape-ps-phoneme-cell {
+  white-space: nowrap;
+}
+
+.langscape-ps-phoneme-token {
+  font-family: var(--font-monospace);
+  font-size: 1.05em;
+  font-weight: var(--font-semibold);
+}
+
+.langscape-ps-cat-pill {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: var(--font-semibold);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.langscape-ps-cat-pill.is-vowel {
+  color: var(--color-blue, var(--text-accent));
+  border-color: rgba(var(--color-blue-rgb, 80, 140, 240), 0.4);
+}
+
+.langscape-ps-bar-cell {
+  min-width: 150px;
+  width: 34%;
+}
+
+.langscape-ps-bar-track {
+  display: inline-block;
+  vertical-align: middle;
+  width: calc(100% - 48px);
+  height: 8px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+  margin-inline-end: 8px;
+}
+
+.langscape-ps-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--interactive-accent);
+}
+
+.langscape-ps-bar-pct {
+  display: inline-block;
+  width: 40px;
+  text-align: end;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.langscape-ps-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-ps-subcard.is-warning {
+  border-color: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.35);
+}
+
+.langscape-ps-recovery {
+  gap: 10px;
+}
+
 /* Keep code editors, file paths, syntax snippets, and syntax-tree geometry LTR
    when Obsidian uses an RTL interface language (such as Arabic, Hebrew, or Persian). */
 .langscape-lsc-editor,
@@ -4425,7 +4943,11 @@ body.langscape-v-dragging * {
 .langscape-recipe-change-path,
 .langscape-path-label,
 .langscape-audio-timer,
-.langscape-audio-picker-folder {
+.langscape-audio-picker-folder,
+.langscape-ps-phoneme-input,
+.langscape-ps-text-input,
+.langscape-ps-phoneme-token,
+.langscape-ps-phoneme-pill {
   direction: ltr;
   unicode-bidi: isolate;
 }

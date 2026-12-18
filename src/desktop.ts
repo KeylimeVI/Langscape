@@ -70,6 +70,7 @@ export function registerDesktopFeatures(plugin: LangscapePlugin): LexurgyService
     addLangscapeFileMenu(menu, {
       onNewLexurgyFile: () => void createSoundChangeFile(file),
       onNewLashFile: () => void createLashFile(file),
+      onNewPhonemeStats: () => void plugin.createPhonemeStatsFile(file),
     });
   }));
 

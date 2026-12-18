@@ -22,6 +22,8 @@
 
 You can also **merge and split cells in Markdown tables** without converting the table to HTML.
 
+Use **Langscape: Create phoneme statistics** (or right-click a folder → **Langscape → New phoneme statistics**) to create a `.phonstats` file that analyzes phoneme frequencies, positions, bigrams, and word lengths from your notes using custom phonemes/digraphs or a Lexurgy `.lsc` phonology.
+
 On desktop, use **Langscape: Create Lash script** (or right-click a folder → **Langscape → New Lash script**) to create a `.lash` automation script.
 
 ## Get started

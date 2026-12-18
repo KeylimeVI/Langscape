@@ -4,6 +4,8 @@ import {
   Notice,
   Platform,
   Plugin,
+  TFolder,
+  normalizePath,
 } from "obsidian";
 import { createStarterVault } from "./demo";
 import { installFontClipboard } from "./fonts/clipboard";
@@ -38,11 +40,18 @@ import {
 } from "./trees/editor";
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
-import { addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
+import { addLangscapeFileMenu, addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { AddPropertyModal } from "./ui/property-modal";
 import { insertAudioEmbed } from "./audio/media";
 import { AudioRecorderModal } from "./audio/recorder-modal";
 import { AudioFilePickerModal } from "./audio/select-modal";
+import { createEmptyPhonemeStatsDoc, serializePhonemeStatsDoc } from "./phonstats/model";
+import {
+  PHONEME_STATS_EXTENSION,
+  PHONEME_STATS_VIEW_TYPE,
+  PhonemeStatsView,
+} from "./phonstats/view";
+import { describeError } from "./utils/errors";
 import { t } from "./i18n";
 
 export default class LangscapePlugin extends Plugin {
@@ -75,9 +84,21 @@ export default class LangscapePlugin extends Plugin {
     });
     this.fontDomDecorator = new FontDomDecorator(this.app, this.fontManager);
 
+    this.registerView(PHONEME_STATS_VIEW_TYPE, (leaf) => new PhonemeStatsView(leaf));
+    this.registerExtensions([PHONEME_STATS_EXTENSION], PHONEME_STATS_VIEW_TYPE);
+
     if (Platform.isDesktopApp) {
       const { registerDesktopFeatures } = await import("./desktop");
       this.lexurgy = registerDesktopFeatures(this);
+    } else {
+      this.registerEvent(
+        this.app.workspace.on("file-menu", (menu, file, source) => {
+          if (source !== "file-explorer-context-menu" || !(file instanceof TFolder)) return;
+          addLangscapeFileMenu(menu, {
+            onNewPhonemeStats: () => void this.createPhonemeStatsFile(file),
+          });
+        })
+      );
     }
     this.addSettingTab(new LangscapeSettingTab(this));
 
@@ -350,6 +371,29 @@ export default class LangscapePlugin extends Plugin {
     await createStarterVault(this.app);
   }
 
+  async createPhonemeStatsFile(folder = this.app.workspace.getActiveFile()?.parent): Promise<void> {
+    const { vault, workspace } = this.app;
+    const name = t("phonstats.defaultFileName");
+    const base = normalizePath(folder && !folder.isRoot() ? `${folder.path}/${name}` : name);
+    let path = `${base}.${PHONEME_STATS_EXTENSION}`;
+    let index = 2;
+    while (vault.getAbstractFileByPath(path)) path = `${base} ${index++}.${PHONEME_STATS_EXTENSION}`;
+    try {
+      const file = await vault.create(
+        path,
+        serializePhonemeStatsDoc(createEmptyPhonemeStatsDoc())
+      );
+      await workspace.getLeaf("tab").openFile(file);
+    } catch (error) {
+      new Notice(
+        t("notices.createFileFailed", {
+          extension: PHONEME_STATS_EXTENSION,
+          error: describeError(error),
+        })
+      );
+    }
+  }
+
   private registerFontEvents(): void {
     const refresh = () => {
       if (this.fontRefreshTimer) window.clearTimeout(this.fontRefreshTimer);
@@ -485,6 +529,12 @@ export default class LangscapePlugin extends Plugin {
             })
           );
         }),
+    });
+
+    this.addCommand({
+      id: "create-phoneme-stats",
+      name: t("phonstats.createCommand"),
+      callback: () => void this.createPhonemeStatsFile(),
     });
 
     this.addCommand({
