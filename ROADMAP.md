@@ -17,6 +17,7 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Lisc sound change applier (Rust WASM)
 - [ ] Built-in word generator
 - [ ] Historical language timeline
+- [ ] Vault template
 
 ## In Progress
 
