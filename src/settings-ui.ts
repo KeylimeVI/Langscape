@@ -39,6 +39,22 @@ export class LangscapeSettingTab extends PluginSettingTab {
     const lexurgySetupHint = getLexurgySetupHint();
     const items: SettingDefinitionItem[] = [
       {
+        name: "Langscape",
+        searchable: false,
+        render: (setting) => {
+          this.containerEl.addClass("langscape-settings");
+          setting.settingEl.addClass("langscape-settings-header");
+          setting.infoEl.empty();
+          setting.controlEl.detach();
+          const titleRow = setting.infoEl.createDiv({ cls: "langscape-settings-title-row" });
+          titleRow.createSpan({ cls: "langscape-settings-title", text: "Langscape" });
+          titleRow.createSpan({
+            cls: "langscape-settings-version",
+            text: `v${this.plugin.manifest.version}`,
+          });
+        },
+      },
+      {
         type: "group",
         heading: t("settings.fonts.heading"),
         items: [
@@ -177,11 +193,6 @@ export class LangscapeSettingTab extends PluginSettingTab {
       });
     }
 
-    items.push({
-      name: `Langscape ${this.plugin.manifest.version}`,
-      searchable: false,
-    });
-
     return items;
   }
 
@@ -267,16 +278,12 @@ export class LangscapeSettingTab extends PluginSettingTab {
     const list = host.createDiv({ cls: "langscape-font-settings-list" });
     for (const font of fonts) {
       const row = list.createDiv({ cls: "langscape-font-setting" });
-      const preview = row.createDiv({
-        cls: `langscape-font-setting-preview ${font.className}`,
-      });
-      preview.setCssProps({ "--langscape-font-family": fontFamilyValue(font) });
-      applyFontDirectionAttribute(preview, font);
-      preview.setText(this.plugin.fontManager.sampleFor(font));
-      const info = row.createDiv({ cls: "langscape-font-setting-info" });
-      info.createDiv({ cls: "langscape-font-setting-name", text: font.displayName });
+      const head = row.createDiv({ cls: "langscape-font-setting-head" });
+      const info = head.createDiv({ cls: "langscape-font-setting-info" });
+      const titleRow = info.createDiv({ cls: "langscape-font-setting-title-row" });
+      titleRow.createSpan({ cls: "langscape-font-setting-name", text: font.displayName });
       const code = font.nickname?.trim() || font.displayName.replace(/\s+/g, "-");
-      info.createDiv({
+      titleRow.createSpan({
         cls: "langscape-font-setting-nickname",
         text: `{${code}: text}`,
       });
@@ -293,7 +300,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
           text: t("settings.fonts.loadError", { error: font.loadError }),
         });
       }
-      const actions = row.createDiv({ cls: "langscape-font-setting-actions" });
+      const actions = head.createDiv({ cls: "langscape-font-setting-actions" });
       const directionSelect = actions.createEl("select", {
         cls: "dropdown langscape-font-direction-select",
         attr: {
@@ -341,6 +348,13 @@ export class LangscapeSettingTab extends PluginSettingTab {
           void this.deleteFont(font, isVaultFont, custom);
         });
       }
+
+      const preview = row.createDiv({
+        cls: `langscape-font-setting-preview ${font.className}`,
+      });
+      preview.setCssProps({ "--langscape-font-family": fontFamilyValue(font) });
+      applyFontDirectionAttribute(preview, font);
+      preview.setText(this.plugin.fontManager.sampleFor(font));
     }
   }
 

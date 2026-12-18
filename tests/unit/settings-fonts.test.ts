@@ -238,8 +238,11 @@ describe("LangscapeSettingTab fonts UI", () => {
 
     const tab = new LangscapeSettingTab(plugin);
     const defs = tab.getSettingDefinitions();
+    expect((defs[0] as any).name).toBe("Langscape");
     expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Fonts")).toBe(true);
+    expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Audio")).toBe(true);
     expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Lexurgy")).toBe(true);
+    expect(String((defs[defs.length - 1] as any).name ?? "")).not.toContain("Langscape");
     expect(tab.getControlValue("javaPath")).toBe("/usr/bin/java");
 
     await tab.setControlValue("lexurgyPath", "  /opt/lexurgy  ");

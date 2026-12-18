@@ -265,7 +265,8 @@ describe("localized plugin UI surfaces", () => {
       fontManager: { list: () => [], attachDocument: () => {}, onChange: () => () => {} },
     } as any);
     const definitions = settingTab.getSettingDefinitions();
-    expect((definitions[0] as any).heading).toBe(getCatalog("fr")["settings.fonts.heading"]);
+    const fontsGroup = definitions.find((item: any) => item.type === "group");
+    expect((fontsGroup as any)?.heading).toBe(getCatalog("fr")["settings.fonts.heading"]);
 
     const tree = parseSyntaxTreeLine("{tree: S(NP, VP)}");
     expect(tree).not.toBeNull();

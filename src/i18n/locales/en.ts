@@ -143,7 +143,7 @@ export const lashEn = {
   "settings.audio.heading": "Audio",
   "settings.audio.folderName": "Recordings folder",
   "settings.audio.folderDesc":
-    "Vault folder where new recordings and imported audio files are saved. Leave blank to use Obsidian's default attachment location.",
+    "Where new recordings are saved. Blank uses Obsidian's default.",
   "propertyModal.title": "Add property",
   "propertyModal.nameLabel": "Property name",
   "propertyModal.namePlaceholder": "e.g., proto, gloss, pos",
@@ -237,13 +237,13 @@ export const en = {
   "settings.fonts.heading": "Fonts",
   "settings.fonts.vaultFontsName": "Vault fonts",
   "settings.fonts.vaultFontsDesc":
-    "Fonts are discovered everywhere in the vault. Set a short nickname to use {nickname: text} in notes.",
+    "Auto-loaded from your vault. Use {nickname: text} in notes.",
   "settings.fonts.rescan": "Rescan",
   "settings.fonts.discoveredName": "Discovered fonts",
   "settings.fonts.loadedOne": "Loaded 1 font.",
   "settings.fonts.loadedMany": "Loaded {count} fonts.",
   "settings.fonts.empty":
-    "No fonts found. Drop a .ttf/.otf/.woff/.woff2 file anywhere in the vault, then press Rescan.",
+    "No fonts found. Drop a font file in your vault and click Rescan.",
   "settings.fonts.sourceVault": "vault",
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Could not load font: {error}",
@@ -275,9 +275,9 @@ export const en = {
   "settings.lexurgy.lexurgyPathDesc": "Install directory, bin script, or .jar.",
   "settings.lexurgy.thirdPartyName": "Third-party notice",
   "settings.lexurgy.thirdPartyDesc":
-    "Lexurgy is a separate GPL-3.0 program and is not bundled with Langscape.",
+    "Lexurgy is GPL-3.0 and not bundled with Langscape.",
   "settings.lexurgy.desktopOnly":
-    "Lexurgy and sound-change recipes are available on desktop only.",
+    "Lexurgy is available on desktop only.",
   "settings.lexurgy.getJava": "Get Java",
 
   // Fonts
@@ -383,7 +383,7 @@ export const en = {
 
   // Lexurgy docs & environment
   "lexurgy.setupHint":
-    "Download and extract the official Lexurgy CLI yourself, then set the Lexurgy path in Langscape settings or add lexurgy to PATH.",
+    "Install Lexurgy separately, then set its path below or add it to PATH.",
   "lexurgy.docs.title": "Lexurgy Docs",
   "lexurgy.docs.contents": "Contents",
   "lexurgy.docs.jumpToSection": "Jump to section",

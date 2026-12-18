@@ -690,34 +690,57 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
 .langscape-font-settings-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 8px 0 18px;
+  gap: 8px;
+  margin: 0;
 }
 
 .langscape-font-setting {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
 }
 
+.langscape-font-setting-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .langscape-font-setting-preview {
-  flex: 0 0 38%;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border-hover);
   font-size: 18px;
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .langscape-font-setting-info {
-  flex: 1 1 auto;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.langscape-font-setting-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
 .langscape-font-setting-name {
   font-weight: 600;
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .langscape-font-setting-nickname,
@@ -748,15 +771,16 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
 .langscape-font-setting-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: 0 0 auto;
+  max-width: 100%;
 }
 
 .langscape-font-direction-select {
-  max-width: 205px;
+  max-width: 175px;
   font-size: var(--font-ui-smaller);
   height: 28px;
-  padding: 0 8px;
+  padding: 0 24px 0 8px;
 }
 
 .langscape-font-delete:hover {
@@ -1081,15 +1105,64 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
    Settings
    ========================================================================== */
 
-.langscape-settings .setting-item.langscape-setting-block-row {
+.setting-items .setting-item.langscape-settings-header,
+.setting-item.langscape-settings-header {
+  border: none;
+  background: transparent;
+  padding: 0 0 4px;
+  margin: 0;
+}
+
+.setting-items:has(> .langscape-settings-header) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.setting-group:has(.langscape-settings-header) {
+  margin: 0 0 14px;
+}
+
+.langscape-settings-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.langscape-settings-title {
+  font-size: var(--font-ui-large);
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.langscape-settings-version {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.setting-items .setting-item.langscape-setting-block-row,
+.setting-item.langscape-setting-block-row {
   display: block;
-  padding-top: 8px;
+  padding-top: 12px;
+}
+
+.langscape-font-settings-host {
+  width: 100%;
+  min-width: 0;
 }
 
 .langscape-lexurgy-setting-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.langscape-lexurgy-setting-block p {
+  margin: 0;
 }
 
 .langscape-lexurgy-setting-actions {
@@ -1111,7 +1184,7 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
   background: var(--background-secondary);
   border-radius: var(--radius-m);
   padding: 10px;
-  margin: 10px 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
