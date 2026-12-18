@@ -116,11 +116,7 @@ export class PhonemeStatsView extends TextFileView {
 
     const scheduleVaultRefresh = (path?: string, oldPath?: string) => {
       this.vaultCache = null;
-      if (path && this.file && path === this.file.path) {
-        const titleEl = this.contentEl.querySelector<HTMLElement>(".langscape-ps-title-wrap h2");
-        if (titleEl) titleEl.textContent = this.getDisplayText();
-        return;
-      }
+      if (path && this.file && path === this.file.path) return;
       const relevant =
         (!path && !oldPath) ||
         (!!path && /\.(md|lsc)$/i.test(path)) ||
@@ -367,29 +363,11 @@ export class PhonemeStatsView extends TextFileView {
     if (!this.doc && this.parseError === null) return;
 
     const shell = this.contentEl.createDiv({ cls: "langscape-ps-shell" });
-    const header = shell.createEl("header", { cls: "langscape-ps-header" });
-    const titleWrap = header.createDiv({ cls: "langscape-ps-title-wrap" });
-    setIcon(
-      titleWrap.createSpan({ cls: "langscape-ps-icon", attr: { "aria-hidden": "true" } }),
-      this.getIcon()
-    );
-    titleWrap.createEl("h2", { text: this.getDisplayText() });
 
     if (!this.doc) {
       this.renderRecovery(shell);
       return;
     }
-
-    const menuBtn = header.createEl("button", {
-      cls: "clickable-icon langscape-ps-menu-btn",
-      attr: {
-        type: "button",
-        "aria-label": t("phonstats.menuAria"),
-        "data-ps-menu": "true",
-      },
-    });
-    setIcon(menuBtn, "more-vertical");
-    menuBtn.addEventListener("click", (event) => this.openOptionsMenu(event, menuBtn));
 
     const configGrid = shell.createDiv({ cls: "langscape-ps-config" });
     this.renderInputsCard(configGrid, this.doc);
@@ -1259,87 +1237,92 @@ export class PhonemeStatsView extends TextFileView {
   private renderChartCard(host: HTMLElement, report: PhonemeStatsReport): void {
     const card = host.createEl("section", { cls: "langscape-ps-card langscape-ps-chart-card" });
 
-    // Top bar: group filter dropdown, color legend, and non-default view/metric indicator
-    const hasControls =
-      (this.chartView === "phonemes" && report.legend.length > 0) ||
-      this.chartView !== "phonemes" ||
-      this.metric !== "all";
+    // Top bar: optional group filter + color legend on left, active badge + ... menu on right.
+    const topBar = card.createDiv({ cls: "langscape-ps-chart-bar" });
 
-    if (hasControls) {
-      const topBar = card.createDiv({ cls: "langscape-ps-chart-bar" });
+    if (this.chartView === "phonemes" && report.legend.length > 0) {
+      const filterSelect = topBar.createEl("select", {
+        cls: "dropdown langscape-ps-select langscape-ps-group-filter",
+        attr: {
+          "data-ps-group-filter": "true",
+          "aria-label": t("phonstats.groupFilterAria"),
+        },
+      });
+      const allOpt = filterSelect.createEl("option", {
+        value: GROUP_ALL,
+        text: t("phonstats.allPhonemes"),
+      });
+      if (this.groupFilter === GROUP_ALL) allOpt.selected = true;
+      for (const entry of report.legend) {
+        const opt = filterSelect.createEl("option", {
+          value: entry.key,
+          text: entry.label,
+        });
+        if (this.groupFilter === entry.key) opt.selected = true;
+      }
+      filterSelect.addEventListener("change", () => {
+        this.groupFilter = filterSelect.value;
+        this.renderResults();
+      });
 
-      if (this.chartView === "phonemes" && report.legend.length > 0) {
-        const filterSelect = topBar.createEl("select", {
-          cls: "dropdown langscape-ps-select langscape-ps-group-filter",
+      const legendEl = topBar.createDiv({ cls: "langscape-ps-legend" });
+      for (const entry of report.legend) {
+        const active = this.groupFilter === entry.key;
+        const item = legendEl.createEl("button", {
+          cls: `langscape-ps-legend-item${active ? " is-selected" : ""}`,
           attr: {
-            "data-ps-group-filter": "true",
-            "aria-label": t("phonstats.groupFilterAria"),
+            type: "button",
+            "data-ps-legend": entry.key,
           },
         });
-        const allOpt = filterSelect.createEl("option", {
-          value: GROUP_ALL,
-          text: t("phonstats.allPhonemes"),
-        });
-        if (this.groupFilter === GROUP_ALL) allOpt.selected = true;
-        for (const entry of report.legend) {
-          const opt = filterSelect.createEl("option", {
-            value: entry.key,
-            text: entry.label,
-          });
-          if (this.groupFilter === entry.key) opt.selected = true;
-        }
-        filterSelect.addEventListener("change", () => {
-          this.groupFilter = filterSelect.value;
-          this.renderResults();
-        });
-
-        const legendEl = topBar.createDiv({ cls: "langscape-ps-legend" });
-        for (const entry of report.legend) {
-          const active = this.groupFilter === entry.key;
-          const item = legendEl.createEl("button", {
-            cls: `langscape-ps-legend-item${active ? " is-selected" : ""}`,
-            attr: {
-              type: "button",
-              "data-ps-legend": entry.key,
-            },
-          });
-          const dot = item.createSpan({ cls: "langscape-ps-legend-dot" });
-          dot.style.background = entry.color;
-          item.createSpan({ text: entry.label });
-          item.addEventListener("click", () => {
-            this.groupFilter = this.groupFilter === entry.key ? GROUP_ALL : entry.key;
-            this.renderResults();
-          });
-        }
-      }
-
-      if (this.chartView !== "phonemes" || this.metric !== "all") {
-        const metricLabels: Record<ChartMetric, string> = {
-          all: t("phonstats.metric.all"),
-          words: t("phonstats.metric.words"),
-          initial: t("phonstats.metric.initial"),
-          medial: t("phonstats.metric.medial"),
-          final: t("phonstats.metric.final"),
-        };
-        const badgeLabel =
-          this.chartView === "bigrams"
-            ? t("phonstats.tab.bigrams")
-            : this.chartView === "lengths"
-              ? t("phonstats.tab.lengths")
-              : metricLabels[this.metric];
-        const badge = topBar.createEl("button", {
-          cls: "langscape-ps-mode-badge",
-          attr: { type: "button", "data-ps-reset-view": "true" },
-        });
-        badge.createSpan({ text: badgeLabel });
-        setIcon(badge.createSpan({ cls: "langscape-ps-badge-x", attr: { "aria-hidden": "true" } }), "x");
-        badge.addEventListener("click", () => {
-          this.chartView = "phonemes";
-          this.metric = "all";
+        const dot = item.createSpan({ cls: "langscape-ps-legend-dot" });
+        dot.style.background = entry.color;
+        item.createSpan({ text: entry.label });
+        item.addEventListener("click", () => {
+          this.groupFilter = this.groupFilter === entry.key ? GROUP_ALL : entry.key;
           this.renderResults();
         });
       }
     }
+
+    const actions = topBar.createDiv({ cls: "langscape-ps-chart-actions" });
+    if (this.chartView !== "phonemes" || this.metric !== "all") {
+      const metricLabels: Record<ChartMetric, string> = {
+        all: t("phonstats.metric.all"),
+        words: t("phonstats.metric.words"),
+        initial: t("phonstats.metric.initial"),
+        medial: t("phonstats.metric.medial"),
+        final: t("phonstats.metric.final"),
+      };
+      const badgeLabel =
+        this.chartView === "bigrams"
+          ? t("phonstats.tab.bigrams")
+          : this.chartView === "lengths"
+            ? t("phonstats.tab.lengths")
+            : metricLabels[this.metric];
+      const badge = actions.createEl("button", {
+        cls: "langscape-ps-mode-badge",
+        attr: { type: "button", "data-ps-reset-view": "true" },
+      });
+      badge.createSpan({ text: badgeLabel });
+      setIcon(badge.createSpan({ cls: "langscape-ps-badge-x", attr: { "aria-hidden": "true" } }), "x");
+      badge.addEventListener("click", () => {
+        this.chartView = "phonemes";
+        this.metric = "all";
+        this.renderResults();
+      });
+    }
+
+    const menuBtn = actions.createEl("button", {
+      cls: "clickable-icon langscape-ps-menu-btn",
+      attr: {
+        type: "button",
+        "aria-label": t("phonstats.menuAria"),
+        "data-ps-menu": "true",
+      },
+    });
+    setIcon(menuBtn, "more-horizontal");
+    menuBtn.addEventListener("click", (event) => this.openOptionsMenu(event, menuBtn));
 
     const bars = this.buildChartBars(report);
     if (bars.length === 0) {
@@ -1405,6 +1388,27 @@ export class PhonemeStatsView extends TextFileView {
     const hideTooltip = () => {
       tooltip.addClass("is-hidden");
     };
+
+    // Translate mouse-wheel scrolling over the graph into sideways scrolling.
+    chartWrap.addEventListener(
+      "wheel",
+      (event) => {
+        const maxScroll = plotScroll.scrollWidth - plotScroll.clientWidth;
+        if (maxScroll <= 0) return;
+        const rawDelta =
+          Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        if (rawDelta === 0) return;
+        const scale =
+          event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? plotScroll.clientWidth : 1;
+        const next = Math.max(0, Math.min(maxScroll, plotScroll.scrollLeft + rawDelta * scale));
+        if (next !== plotScroll.scrollLeft) {
+          event.preventDefault();
+          plotScroll.scrollLeft = next;
+        }
+      },
+      { passive: false }
+    );
+    plotScroll.addEventListener("scroll", hideTooltip, { passive: true });
 
     for (const datum of bars) {
       const col = barsRow.createEl("button", {

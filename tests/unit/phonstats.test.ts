@@ -293,8 +293,8 @@ describe("PhonemeStatsView UI", () => {
     );
     expect(groupNames).toEqual(["Consonants", "Vowels"]);
 
-    // No top toolbar clutter — single 3-dots menu button in header
-    expect(view.contentEl.querySelector("[data-ps-menu]")).toBeTruthy();
+    // No header or top toolbar clutter
+    expect(view.contentEl.querySelector(".langscape-ps-header")).toBeNull();
     expect(view.contentEl.querySelector(".langscape-ps-toolbar")).toBeNull();
 
     // Enter words into multiline textarea
@@ -304,6 +304,20 @@ describe("PhonemeStatsView UI", () => {
     await vi.waitFor(() => {
       expect(view.contentEl.querySelectorAll("[data-ps-bar]").length).toBe(5);
     });
+
+    // 3-dots menu button lives inside the graph panel
+    expect(view.contentEl.querySelector(".langscape-ps-chart-card [data-ps-menu]")).toBeTruthy();
+
+    // Mouse wheel over the graph scrolls the plot container sideways
+    const chartWrap = view.contentEl.querySelector<HTMLElement>(".langscape-ps-chart")!;
+    const plotScroll = view.contentEl.querySelector<HTMLElement>(".langscape-ps-plot-scroll")!;
+    Object.defineProperty(plotScroll, "scrollWidth", { value: 900, configurable: true });
+    Object.defineProperty(plotScroll, "clientWidth", { value: 300, configurable: true });
+    plotScroll.scrollLeft = 0;
+    const wheelEvent = new WheelEvent("wheel", { deltaY: 120, cancelable: true, bubbles: true });
+    chartWrap.dispatchEvent(wheelEvent);
+    expect(wheelEvent.defaultPrevented).toBe(true);
+    expect(plotScroll.scrollLeft).toBe(120);
 
     // Single compact summary panel
     expect(view.contentEl.querySelectorAll(".langscape-ps-summary-panel")).toHaveLength(1);

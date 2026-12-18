@@ -4421,39 +4421,6 @@ body.langscape-v-dragging * {
   gap: 12px;
 }
 
-.langscape-ps-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.langscape-ps-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.langscape-ps-icon {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  border-radius: var(--radius-s);
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  color: var(--text-accent);
-}
-
-.langscape-ps-header h2 {
-  margin: 0;
-  font-size: var(--font-ui-medium);
-  font-weight: var(--font-semibold);
-  line-height: 1.2;
-}
-
 .langscape-ps-menu-btn {
   flex: none;
 }
@@ -4854,13 +4821,20 @@ body.langscape-v-dragging * {
   margin-inline-end: 2px;
 }
 
+.langscape-ps-chart-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  flex: none;
+}
+
 .langscape-ps-mode-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 22px;
   padding: 0 8px;
-  margin-inline-start: auto;
   border-radius: 999px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
@@ -4886,7 +4860,7 @@ body.langscape-v-dragging * {
 
 .langscape-ps-chart {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 4px;
   padding-top: 8px;
 }
@@ -4913,8 +4887,28 @@ body.langscape-v-dragging * {
 .langscape-ps-plot-scroll {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
+  overflow-x: scroll;
   overflow-y: hidden;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.langscape-ps-plot-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+
+.langscape-ps-plot-scroll::-webkit-scrollbar-track {
+  background: var(--scrollbar-bg, transparent);
+  border-radius: 999px;
+}
+
+.langscape-ps-plot-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-bg, var(--background-modifier-border-hover));
+  border-radius: 999px;
+}
+
+.langscape-ps-plot-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-active-thumb-bg, var(--text-faint));
 }
 
 .langscape-ps-plot {
@@ -4953,7 +4947,7 @@ body.langscape-v-dragging * {
 
 .langscape-ps-bar-col {
   flex: 1 1 0;
-  min-width: 28px;
+  min-width: 34px;
   max-width: 56px;
   display: flex;
   flex-direction: column;
