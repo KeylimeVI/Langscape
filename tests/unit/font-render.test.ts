@@ -537,19 +537,22 @@ describe("font Live Preview editing", () => {
     }
   });
 
-  it("applies RTL line and mark direction attributes and renders multi-line vertical blocks as clickable widgets", () => {
+  it("keeps RTL spans left-positioned and renders multi-line RTL and vertical blocks as compact clickable widgets", () => {
     const rtlDoc = "{rtlscript: line one\nline two}\n";
     const rtlView = createFontEditor(rtlDoc, rtlDoc.length);
     try {
-      const rtlLines = rtlView.dom.querySelectorAll(
-        '.cm-line.langscape-font-line-rtl-mirror[data-langscape-dir="rtl"]'
-      );
-      expect(rtlLines.length).toBe(2);
-      const rtlMark = rtlView.dom.querySelector('.cm-line .langscape-font[data-langscape-dir="rtl"]');
-      expect(rtlMark?.textContent).toBe("line one");
+      // Multi-line mirrored RTL stays compact on the left via a clickable block widget instead of
+      // flipping the full-width .cm-line to the far right edge of the page.
+      expect(rtlView.dom.querySelector(".cm-line.langscape-font-line-rtl-mirror")).toBeNull();
+      const rtlWidget = rtlView.dom.querySelector(
+        '.langscape-font-block-widget[data-langscape-dir="rtl"]'
+      ) as HTMLElement;
+      expect(rtlWidget).toBeTruthy();
+      expect(rtlWidget.classList.contains("langscape-font-block")).toBe(true);
+      expect(rtlWidget.innerHTML).toContain("line one<br>line two");
 
-      // Moving cursor inside shows RTL direction on the live preview tooltip.
-      rtlView.dispatch({ selection: { anchor: rtlDoc.indexOf("line one") + 2 } });
+      // Clicking the RTL block enters plaintext editing with the mirrored live preview tooltip.
+      rtlWidget.click();
       const preview = rtlView.dom.querySelector(".langscape-font-live-preview-text");
       expect(preview?.getAttribute("data-langscape-dir")).toBe("rtl");
       expect(preview?.textContent).toBe("line one\nline two");
@@ -557,26 +560,16 @@ describe("font Live Preview editing", () => {
       rtlView.destroy();
     }
 
-    // Native RTL uses its own line class and data-langscape-dir="rtl-native".
+    // Single-line native RTL stays inline in the normal line flow without pushing to the right edge.
     const nativeDoc = "{arabic: سلام}\n";
     const nativeView = createFontEditor(nativeDoc, nativeDoc.length);
     try {
       expect(
-        nativeView.dom.querySelector(
-          '.cm-line.langscape-font-line-rtl-native[data-langscape-dir="rtl-native"]'
-        )
+        nativeView.dom.querySelector('.cm-line .langscape-font[data-langscape-dir="rtl-native"]')
       ).toBeTruthy();
+      expect(nativeView.dom.querySelector(".cm-line.langscape-font-line-rtl-native")).toBeNull();
     } finally {
       nativeView.destroy();
-    }
-
-    // Multi-line mirrored RTL with surrounding prose on the first/last line does not mirror those lines.
-    const mixedDoc = "Intro {rtlscript: one\ntwo} outro\n";
-    const mixedView = createFontEditor(mixedDoc, mixedDoc.length);
-    try {
-      expect(mixedView.dom.querySelector(".cm-line.langscape-font-line-rtl-mirror")).toBeNull();
-    } finally {
-      mixedView.destroy();
     }
 
     const vertDoc = "{vert: col one\ncol two}\n";

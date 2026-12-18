@@ -212,13 +212,14 @@ function isSpanSelectedForEdit(
   );
 }
 
-function isVerticalBlockWidgetSpan(
+function isDirectionalBlockWidgetSpan(
   state: EditorState,
   span: ResolvedFontSpan,
   focused: boolean
 ): boolean {
+  const dir = fontDirection(span.record);
   return (
-    isVerticalDirection(fontDirection(span.record)) &&
+    (isVerticalDirection(dir) || isRtlDirection(dir)) &&
     span.content.includes("\n") &&
     span.content.trim().length > 0 &&
     !isSpanSelectedForEdit(state, span, focused)
@@ -302,7 +303,7 @@ class EmptyFontPlaceholderWidget extends WidgetType {
   }
 }
 
-class VerticalFontBlockWidget extends WidgetType {
+class DirectionalFontBlockWidget extends WidgetType {
   constructor(
     private readonly record: FontRecord,
     private readonly content: string,
@@ -312,7 +313,7 @@ class VerticalFontBlockWidget extends WidgetType {
     super();
   }
 
-  eq(other: VerticalFontBlockWidget): boolean {
+  eq(other: DirectionalFontBlockWidget): boolean {
     return (
       other.record.id === this.record.id &&
       other.record.family === this.record.family &&
@@ -326,7 +327,10 @@ class VerticalFontBlockWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const doc = view.dom.ownerDocument;
     const el = doc.createElement(this.isBlock ? "div" : "span");
-    el.className = `langscape-font langscape-font-vertical-widget ${
+    const isVertical = isVerticalDirection(fontDirection(this.record));
+    el.className = `langscape-font langscape-font-block-widget ${
+      isVertical ? "langscape-font-vertical-widget " : ""
+    }${
       this.isBlock ? "langscape-font-block " : ""
     }${this.record.className}`;
     el.setAttribute("style", fontFamilyAttribute(this.record));
@@ -452,16 +456,16 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
     },
   });
 
-  const buildVerticalBlockDecorations = (state: EditorState): DecorationSet => {
+  const buildDirectionalBlockDecorations = (state: EditorState): DecorationSet => {
     if (isSourceMode(state)) return Decoration.none;
     const focused = state.field(focusField);
     const ranges = [];
     for (const span of state.field(fontSpansField)) {
-      if (!isVerticalBlockWidgetSpan(state, span, focused)) continue;
+      if (!isDirectionalBlockWidgetSpan(state, span, focused)) continue;
       const isBlock = isStandaloneSpan(state, span);
       ranges.push(
         Decoration.replace({
-          widget: new VerticalFontBlockWidget(span.record, span.content, span.contentEnd, isBlock),
+          widget: new DirectionalFontBlockWidget(span.record, span.content, span.contentEnd, isBlock),
           block: isBlock,
         }).range(span.start, span.end)
       );
@@ -469,9 +473,9 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
     return Decoration.set(ranges, true);
   };
 
-  const verticalBlockField = StateField.define<DecorationSet>({
+  const directionalBlockField = StateField.define<DecorationSet>({
     create(state) {
-      return buildVerticalBlockDecorations(state);
+      return buildDirectionalBlockDecorations(state);
     },
     update(value, tr) {
       const refresh = tr.effects.some(
@@ -485,7 +489,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
       ) {
         return value;
       }
-      return buildVerticalBlockDecorations(tr.state);
+      return buildDirectionalBlockDecorations(tr.state);
     },
     provide: (field) => EditorView.decorations.from(field),
   });
@@ -780,7 +784,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
     fontSpansField,
     activeFontSpanField,
     fontTooltipField,
-    verticalBlockField,
+    directionalBlockField,
     decorationsPlugin,
     fontEditKeymap,
   ];
@@ -798,14 +802,14 @@ function build(
 
   const decorations: Array<{ from: number; to: number; decoration: Decoration }> = [];
   const atomicEntries: Array<{ from: number; to: number; decoration: Decoration }> = [];
-  const fontLines = new Map<number, { rtlDir?: "rtl" | "rtl-native" }>();
+  const fontLines = new Set<number>();
   const selection = state.selection.ranges;
   const focused = isViewFocused(view);
   const stateFocused = state.field(focusField);
   const visibleRanges = view.visibleRanges;
 
   for (const span of state.field(fontSpansField)) {
-    if (isVerticalBlockWidgetSpan(state, span, stateFocused)) continue;
+    if (isDirectionalBlockWidgetSpan(state, span, stateFocused)) continue;
     if (
       visibleRanges.length > 0 &&
       !visibleRanges.some((range) => span.end >= range.from && span.start <= range.to)
@@ -817,23 +821,11 @@ function build(
     const editing =
       focused &&
       selection.some((range) => range.from >= contentStart && range.to <= contentEnd);
-    const dir = fontDirection(record);
     const isMultiline = span.content.includes("\n");
-    const startLine = state.doc.lineAt(start);
-    const endLine = state.doc.lineAt(end);
-    const cleanStart = startLine.text.slice(0, start - startLine.from).trim().length === 0;
-    const cleanEnd = endLine.text.slice(end - endLine.from).trim().length === 0;
-
-    const firstLine = startLine.number;
-    const lastLine = endLine.number;
+    const firstLine = state.doc.lineAt(start).number;
+    const lastLine = state.doc.lineAt(end).number;
     for (let lineNo = firstLine; lineNo <= lastLine; lineNo++) {
-      const lineFrom = state.doc.line(lineNo).from;
-      const existing = fontLines.get(lineFrom);
-      const pureSpanLine =
-        (lineNo > firstLine || cleanStart) && (lineNo < lastLine || cleanEnd);
-      const rtlLineDir: "rtl" | "rtl-native" | undefined =
-        !editing && isRtlDirection(dir) && pureSpanLine ? dir : undefined;
-      fontLines.set(lineFrom, { rtlDir: existing?.rtlDir ?? rtlLineDir });
+      fontLines.add(state.doc.line(lineNo).from);
     }
 
     // Always hide `{fontname: ` and `}` in Live Preview and keep them atomic
@@ -888,20 +880,12 @@ function build(
     }
   }
 
-  for (const [from, meta] of fontLines) {
+  for (const from of fontLines) {
     decorations.push({
       from,
       to: from,
       decoration: Decoration.line({
-        class:
-          meta.rtlDir === "rtl"
-            ? "langscape-font-line-rtl-mirror"
-            : meta.rtlDir === "rtl-native"
-              ? "langscape-font-line-rtl-native"
-              : undefined,
-        attributes: meta.rtlDir
-          ? { spellcheck: "false", "data-langscape-dir": meta.rtlDir }
-          : { spellcheck: "false" },
+        attributes: { spellcheck: "false" },
       }),
     });
   }

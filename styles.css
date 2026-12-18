@@ -885,6 +885,10 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
 
 .langscape-font-block[data-langscape-dir="rtl"] {
   display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: auto;
   transform: scaleX(-1);
 }
 
@@ -952,6 +956,13 @@ body .langscape-font-setting-preview.langscape-font-setting-preview {
   text-align: right;
 }
 
+.langscape-font-block[data-langscape-dir="rtl-native"] {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: auto;
+}
+
 .langscape-font[data-langscape-dir="rtl-native"] code,
 .langscape-font[data-langscape-dir="rtl-native"] pre,
 .langscape-note-font[data-langscape-dir="rtl-native"] code,
@@ -991,8 +1002,10 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
 }
 
 .langscape-font-block[data-langscape-dir^="vertical-"] {
-  width: 100%;
+  width: fit-content;
   max-width: 100%;
+  margin-left: 0;
+  margin-right: auto;
   max-height: min(65vh, 28em);
   overflow-x: auto;
   overflow-y: hidden;
@@ -1013,13 +1026,21 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
   margin-block-end: 0;
 }
 
-.langscape-font-vertical-widget {
+.langscape-font-block-widget {
   cursor: text;
   border-radius: var(--radius-s);
 }
 
-.langscape-font-vertical-widget:hover {
+.langscape-font-block-widget:hover {
   background: var(--background-modifier-hover);
+}
+
+.langscape-font-block-widget:not([data-langscape-dir^="vertical-"]) > p {
+  margin: 0 0 0.5em;
+}
+
+.langscape-font-block-widget:not([data-langscape-dir^="vertical-"]) > p:last-child {
+  margin-bottom: 0;
 }
 
 .langscape-font-preview[data-langscape-dir^="vertical-"],
