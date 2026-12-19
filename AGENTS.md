@@ -39,7 +39,7 @@
 ## Subagents
 
 - Use subagents when they can help with independent, well-scoped work such as research, review, or testing. Work directly on small tasks; when delegating, usually use one or two subagents and no more than three at a time.
-- Prefer a lower-cost model such as Gemini Hydrogen or GPT 6.2 Sol when available and suited to the task. If neither is available, use a comparable low-cost model or work directly.
+- Prefer a lower-cost model such as Gemini Helium or GPT 6.2 Sol when available and suited to the task. If neither is available, use a comparable low-cost model or work directly.
 - Keep parallel edits in separate files or worktrees. The lead agent reviews and verifies the combined result before committing.
 
 ## Container Tools & Dependencies
