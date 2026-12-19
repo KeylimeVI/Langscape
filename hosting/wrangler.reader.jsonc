@@ -1,0 +1,10 @@
+{
+  "name": "langscape-sites",
+  "main": "reader.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {"SITES_ORIGIN": "https://langscape-sites.REPLACE.workers.dev"},
+  "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "REPLACE_D1_ID" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-snapshots" }]
+}

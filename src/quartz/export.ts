@@ -22,7 +22,7 @@ interface FontSource extends Source {
 }
 
 export interface QuartzExport {
-  notes: Source[];
+  notes: (Source & { embeds: TFile[] })[];
   media: Source[];
   fonts: FontSource[];
   treeAlignment: TreeAlignment;
@@ -52,7 +52,7 @@ export async function planQuartzExport(
   const files = await listVaultFiles(app.vault, (file) =>
     portable(file.path) && (file.extension === "md" || isMedia(file) || isFontFile(file.path))
   );
-  const notes: Source[] = [];
+  const notes: QuartzExport["notes"] = [];
   const fonts: FontSource[] = [];
   const localFonts = new Map(records.filter((r) => r.source === "vault").map((r) => [r.path, r]));
   const embedded = new Set<TFile>();
@@ -64,15 +64,33 @@ export async function planQuartzExport(
     if (file.extension !== "md") continue;
     const cache = app.metadataCache.getFileCache(file);
     if (!publishable(cache?.frontmatter)) continue;
-    notes.push(snapshot(file));
+    const embeds: TFile[] = [];
     for (const embed of cache?.embeds ?? []) {
       const target = app.metadataCache.getFirstLinkpathDest(embed.link.split("#")[0], file.path);
-      if (target) embedded.add(target);
+      if (target && isMedia(target)) {
+        embedded.add(target);
+        embeds.push(target);
+      }
     }
+    notes.push({ ...snapshot(file), embeds });
   }
   // Only the guarded traversal can admit files, never a link or a custom font path.
   const media = files.filter((file) => isMedia(file) && embedded.has(file)).map(snapshot);
   return { notes, media, fonts, treeAlignment };
+}
+
+/** Folder rules cover descendants, except `/` which means root-level files only. */
+export function selectQuartzFiles(plan: QuartzExport, include: string[], exclude: string[]): QuartzExport {
+  const matches = (folders: string[], path: string) => folders.some((folder) =>
+    folder === "/" ? !path.includes("/") : path.startsWith(`${folder}/`)
+  );
+  const allowed = ({ path }: Source) => !matches(exclude, path);
+  const notes = plan.notes.filter((note) => allowed(note) && (!include.length || matches(include, note.path)));
+  const media = new Set(notes.flatMap((note) => note.embeds));
+  return {
+    ...plan, notes, fonts: plan.fonts.filter(allowed),
+    media: plan.media.filter((item) => media.has(item.file) && allowed(item)),
+  };
 }
 
 // Put bundled fonts outside content so Quartz's attachment emitter won't copy them twice.

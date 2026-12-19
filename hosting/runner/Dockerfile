@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+FROM node:24-bookworm AS setup
+WORKDIR /runner
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY setup.mjs configuration.mjs ./
+RUN npm run setup
+
+FROM node:24-bookworm-slim
+WORKDIR /runner
+COPY --from=setup /runner/node_modules ./node_modules
+COPY --from=setup /runner/.engine/node_modules ./.engine/node_modules
+COPY --from=setup /runner/.engine/quartz ./.engine/quartz
+COPY --from=setup /runner/.engine/.quartz ./.engine/.quartz
+COPY --from=setup /runner/.engine/public/static/resource-after-7d864288.js ./.engine/public/static/
+COPY --from=setup /runner/.engine/package.json /runner/.engine/quartz.config.default.yaml ./.engine/
+COPY --chmod=644 build.mjs configuration.mjs input.mjs output.mjs server.mjs ./
+COPY --chmod=644 test/*.mjs ./test/
+ENV HOST=0.0.0.0 PORT=8080
+EXPOSE 8080
+USER node
+# Confirm the final image can build without Git, outbound access or write
+# access to its template. No application secrets are ever required here.
+RUN --network=none node --test test/*.test.mjs
+CMD ["node", "server.mjs"]

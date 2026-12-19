@@ -10,7 +10,8 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Static site service
   - [x] Verify the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz) on a real Quartz site.
   - [x] [Export for Quartz](docs/quartz.md) — local ZIP of public notes, embedded media and opt-in fonts, plus a settings-only option.
-  - [ ] Prototype publishing from Obsidian: preview, publish, update and unpublish a hosted site without requiring Git or Node.js.
+  - [x] Prototype publishing from Obsidian: invite-only [Publish with Langscape](docs/quartz.md#publish-with-langscape-invite-only) with online preview, publish/update, unpublish and an opt-in public catalogue ([hosting service](hosting/README.md), tested locally).
+  - [ ] Deploy the hosting service to Cloudflare and run it with a few invited users.
   - [ ] Measure storage and bandwidth costs; validate a 10 MB free tier and optional ~$2/month plan before adding billing.
 - [ ] New trailer
 

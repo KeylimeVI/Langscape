@@ -4,7 +4,7 @@ import { type TFile } from "obsidian";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import type { FontRecord } from "../../src/fonts/css";
 import {
-  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, saveQuartzExport,
+  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, saveQuartzExport, selectQuartzFiles,
 } from "../../src/quartz/export";
 import { QuartzExportModal } from "../../src/quartz/modal";
 import { vault } from "./memory-vault";
@@ -49,6 +49,26 @@ function setup() {
 }
 
 describe("Quartz export", () => {
+  it("filters subtrees on path boundaries and drops embeds exclusive to hidden notes", async () => {
+    const { app, records } = setup();
+    for (const path of ["Home.md", "Words/Hidden/A.md", "Wordsmith/B.md"]) {
+      await app.vault.create(path, "---\npublish: true\n---\nHello");
+    }
+    const original = app.metadataCache.getFileCache;
+    app.metadataCache.getFileCache = (file) => file.path === "Words/Long name.md"
+      ? original(file) : { ...original(file), embeds: [] };
+    const plan = await planQuartzExport(app, records, "center");
+    const words = selectQuartzFiles(plan, ["Words"], ["Words/Hidden", "Fonts", "Audio"]);
+    expect(words.notes.map((n) => n.path)).toEqual(["Words/Long name.md"]);
+    expect(words.media.map((m) => m.path)).toEqual(["Photo.png"]);
+    expect(words.fonts).toHaveLength(0);
+    const others = selectQuartzFiles(plan, [], ["Words"]);
+    expect(others.notes.map((n) => n.path).sort()).toEqual(["Home.md", "Wordsmith/B.md"]);
+    expect(others.media).toHaveLength(0);
+    expect(selectQuartzFiles(plan, ["/"], []).notes.map((n) => n.path)).toEqual(["Home.md"]);
+    expect(selectQuartzFiles(plan, ["Words/Hidden"], ["Words"]).notes).toHaveLength(0);
+  });
+
   it("exports only public notes, direct media, selected fonts and portable settings", async () => {
     const { app, records, values } = setup();
     const plan = await planQuartzExport(app, records, "left");

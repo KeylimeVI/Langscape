@@ -1,0 +1,46 @@
+# Langscape hosting (invite-only alpha)
+
+Server side of **Langscape: Publish with Langscape**. Obsidian uploads a stored ZIP in the same format as **Export for Quartz**. The service builds it with pinned Quartz 5.5 and the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz), stores the result in R2 and serves it on a separate origin.
+
+| Part | File | Role |
+| --- | --- | --- |
+| Catalogue/API Worker | `worker.mjs`, `service.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), public catalogue, snapshot clean-up cron |
+| Sites Worker | `reader.mjs` | Serves live sites and 30-minute previews. No API, cookies or catalogue on this origin |
+| Builder container | `runner/` | Builds one site at a time with no outbound network. See [runner/README.md](runner/README.md) |
+| Moderation CLI | `admin.mjs` | Invite, rotate a token, delist, suspend |
+
+D1 stores sites, invitation token **hashes** and snapshot indexes. R2 stores one immutable ZIP per snapshot; pages are served from byte ranges of it.
+
+## Local development
+
+Use Node 24 on Linux. Start the builder from `runner/` (see its README for setup), then the Worker from this folder:
+
+```sh
+(cd runner && npm ci && npm run setup && PORT=8788 npm start)
+npm ci
+npx wrangler d1 migrations apply langscape-local --local --config wrangler.local.jsonc
+npm run admin -- invite demo-site --local   # prints a personal token once
+npm run dev                                 # http://127.0.0.1:8787
+```
+
+In Obsidian, run **Langscape: Publish with Langscape** with server `http://127.0.0.1:8787` and the printed token. `npm test` runs the API, catalogue, preview, quota and moderation tests against Miniflare.
+
+## Deploying to Cloudflare
+
+This needs a Cloudflare account with Workers Paid (for Containers) and a running Docker daemon to build the image.
+
+1. `npm ci`, then `npx wrangler login`.
+2. `npx wrangler d1 create langscape` and copy the database ID into **both** `wrangler.jsonc` and `wrangler.reader.jsonc`. Apply the schema: `npx wrangler d1 migrations apply langscape --remote`.
+3. `npx wrangler r2 bucket create langscape-snapshots`.
+4. Set `CATALOGUE_ORIGIN` and `SITES_ORIGIN` to two **different** origins (for example the two `workers.dev` addresses) and `ABUSE_EMAIL` to a contact address. For one subdomain per site, set `SITE_DOMAIN` (for example `langscape.site`) on both Workers and route `*.langscape.site/*` to the Sites Worker. Never serve sites from the catalogue/API origin.
+5. `npx wrangler deploy --config wrangler.reader.jsonc`, then `npm run deploy`.
+6. `npm run admin -- invite <slug> --remote` and send the printed token privately. The slug becomes the site address.
+
+Moderation: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting.
+
+## Limits
+
+10,000,000-byte upload, 20 MiB / 750-file built site, 12 builds per site per hour, one build at a time, 30-second build timeout. Old snapshots are deleted by the cron trigger every 15 minutes.
+
+> [!NOTE]
+> The Cloudflare deployment itself hasn't been tested yet: `wrangler deploy --dry-run` validates the configuration, but the container image and Durable Object container API need a real account and Docker. Everything else was tested locally with `wrangler dev`, the Node builder and real Obsidian.

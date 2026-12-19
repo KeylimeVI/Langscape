@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "langscape",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "CATALOGUE_ORIGIN": "https://langscape.REPLACE.workers.dev",
+    "SITES_ORIGIN": "https://langscape-sites.REPLACE.workers.dev",
+    "ABUSE_EMAIL": ""
+  },
+  "containers": [{
+    "class_name": "QuartzBuilder",
+    "scheduling_policy": "durable_object",
+    "images": { "runner": { "dockerfile": "./runner/Dockerfile", "build_context": "./runner" } }
+  }],
+  "durable_objects": {"bindings":[{"name":"BUILDER","class_name":"QuartzBuilder"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["QuartzBuilder"]}],
+  "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "REPLACE_D1_ID" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-snapshots" }],
+  "triggers": {"crons":["*/15 * * * *"]}
+}

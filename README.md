@@ -28,6 +28,8 @@ On desktop, use **Langscape: Create Lash script** (or right-click a folder → *
 
 Use **[Langscape: Export for Quartz](docs/quartz.md)** to prepare a website from notes marked `publish: true`, their embedded media and the vault fonts you select. The export runs locally and doesn't upload your vault.
 
+With an invitation, **[Langscape: Publish with Langscape](docs/quartz.md#publish-with-langscape-invite-only)** uploads the same selection to a Langscape hosting server and publishes it as a website. Hosting is optional; it needs an invitation token and isn't required for any other feature.
+
 ## Get started
 
 1. On desktop Obsidian **1.15.0 or later**, open **Settings → Community plugins**, search for **Langscape**, then install and enable it.
@@ -43,3 +45,5 @@ Langscape is open source under the [MIT license](LICENSE), but I accept pull req
 ## Privacy
 
 Langscape checks local paths for Java and Lexurgy, including locations outside your vault, and runs them as local processes. Rules and words are passed to Lexurgy locally, not uploaded. The in-app Docs tab fetches public manual pages from [lexurgy.com](https://www.lexurgy.com/sc/docs) and examples from `raw.githubusercontent.com`. Vault fonts load locally; older font entries configured with a URL still load from that host. Langscape has no telemetry.
+
+**Publish with Langscape** contacts only the server address you enter, and only after you click **Connect**. It sends your invitation token and, when you click **Preview online** or **Publish**, the notes, media, selected fonts and site details you reviewed. The token is stored in Obsidian's Secret Storage. Nothing is uploaded otherwise.

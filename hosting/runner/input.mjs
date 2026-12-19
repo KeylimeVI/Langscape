@@ -1,0 +1,120 @@
+import { crc32 } from 'node:zlib';
+import { parse } from 'yaml';
+
+export const INPUT_LIMIT = 10_000_000;
+export const OUTPUT_LIMIT = 20 * 1024 * 1024;
+export const FILE_LIMIT = 750;
+export const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|bmp|mp3|wav|webm|ogg|m4a|flac|3gp)$/i;
+export const FONT = /\.(?:ttf|ttc|otf|woff2?)$/i;
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+export class InvalidExport extends Error {}
+function requireValid(ok) {
+  if (!ok) throw new InvalidExport();
+}
+
+export function validBaseUrl(value) {
+  if (!value || value.length > 512 || !/^[a-z0-9.-]+(?::[0-9]{1,5})?(?:\/[a-z0-9_-]+)*$/i.test(value)) return false;
+  try {
+    const url = new URL(`https://${value}`);
+    return url.port !== '0' && url.hostname.split('.').every(label =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+  } catch { return false; }
+}
+
+export function validPath(path) {
+  const parts = path.split('/');
+  return Buffer.byteLength(path) <= 768 && parts.length <= 32 && !/[\x00-\x1f\x7f\\:?#%<>"|*]/.test(path) &&
+    parts.every(part => part.trim() && !part.startsWith('.') && !part.endsWith('.') &&
+      !/^(node_modules|__proto__|constructor|prototype)$/i.test(part) && Buffer.byteLength(part) <= 240);
+}
+
+// Accept only fflate's level:0 subset. Check BOTH headers, offsets and CRCs;
+// never ask an inflater or generic archive extractor to process untrusted data.
+function storedEntries(buf) {
+  const end = buf.length - 22;
+  const u16 = i => buf.readUInt16LE(i);
+  const u32 = i => buf.readUInt32LE(i);
+  requireValid(buf.length <= INPUT_LIMIT && end >= 0 && u32(end) === 0x06054b50 &&
+    u32(end + 4) === 0 && u16(end + 20) === 0);
+  const count = u16(end + 10);
+  const start = u32(end + 16);
+  requireValid(count <= FILE_LIMIT && count === u16(end + 8) && start + u32(end + 12) === end);
+  const files = new Map();
+  const names = new Set();
+  let local = 0;
+  let dir = start;
+  for (let i = 0; i < count; i++) {
+    requireValid(dir + 46 <= end && local + 30 <= start && u32(dir) === 0x02014b50 &&
+      u32(local) === 0x04034b50 && u32(dir + 42) === local);
+    const size = u32(dir + 20);
+    const length = u16(dir + 28);
+    const data = local + 30 + length;
+    const name = buf.subarray(dir + 46, dir + 46 + length);
+    requireValid(dir + 46 + length <= end && data + size <= start &&
+      [0, 0x800].includes(u16(dir + 8)) && u16(dir + 10) === 0 && size === u32(dir + 24) &&
+      buf.subarray(dir + 6, dir + 32).equals(buf.subarray(local + 4, local + 30)) &&
+      u32(dir + 30) === 0 && u32(dir + 34) === 0 && u32(dir + 38) === 0 &&
+      name.equals(buf.subarray(local + 30, data)));
+    const path = utf8.decode(name);
+    const key = path.normalize('NFC').toLowerCase();
+    requireValid(validPath(path) && !names.has(key) && (path === 'langscape.json' ||
+      (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path))) ||
+      (path.startsWith('langscape-fonts/') && FONT.test(path))));
+    const bytes = buf.subarray(data, data + size);
+    requireValid(crc32(bytes) === u32(dir + 16));
+    names.add(key);
+    files.set(path, bytes);
+    local = data + size;
+    dir += 46 + length;
+  }
+  requireValid(local === start && dir === end && files.has('content/index.md') && files.has('langscape.json'));
+  return files;
+}
+
+function exactKeys(obj, allowed) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).every(k => allowed.includes(k));
+}
+
+function settings(files) {
+  const config = JSON.parse(utf8.decode(files.get('langscape.json')));
+  requireValid(exactKeys(config, ['fonts', 'treeAlignment']) && ['center', 'left'].includes(config.treeAlignment) &&
+    Array.isArray(config.fonts));
+  const unclaimed = new Set([...files.keys()].filter(name => name.startsWith('langscape-fonts/')));
+  for (const font of config.fonts) {
+    requireValid(exactKeys(font, ['path', 'alias', 'nickname', 'direction', 'disableHeaderBold']) &&
+      unclaimed.delete(font.path) && (font.disableHeaderBold === undefined || typeof font.disableHeaderBold === 'boolean') &&
+      [undefined, 'ltr', 'rtl', 'rtl-native', 'vertical-rl', 'vertical-lr'].includes(font.direction));
+    for (const text of [font.alias, font.nickname]) {
+      requireValid(text === undefined || (typeof text === 'string' && text.length <= 256 && !/[\x00-\x1f\\";{}<>]/.test(text)));
+    }
+  }
+  requireValid(!unclaimed.size);
+  return config;
+}
+
+function publishedNote(bytes) {
+  const text = utf8.decode(bytes).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const header = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
+  requireValid(header && header[1].length <= 65536);
+  const data = parse(header[1], { maxAliasCount: 0, logLevel: 'error' });
+  requireValid(data?.publish === true && !data.draft && !data.private && !data.password);
+  // Never pass arbitrary frontmatter to Quartz: notably aliases, permalinks,
+  // redirect paths, HTML, and alternate frontmatter languages aren't settings.
+  const safe = { publish: true };
+  for (const key of ['title', 'langscape-font']) {
+    if (typeof data[key] === 'string') safe[key] = data[key].slice(0, 512);
+  }
+  return `---\n${JSON.stringify(safe)}\n---\n${text.slice(header[0].length)}`;
+}
+
+export function parseExport(buf) {
+  try {
+    const files = storedEntries(buf);
+    const config = settings(files);
+    for (const [path, data] of files) {
+      if (path.endsWith('.md')) files.set(path, publishedNote(data));
+    }
+    return { files, config };
+  } catch { throw new InvalidExport(); }
+}

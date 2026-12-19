@@ -43,6 +43,7 @@ import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import { addLangscapeFileMenu, addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { AddPropertyModal } from "./ui/property-modal";
 import { QuartzExportModal } from "./quartz/modal";
+import { PublishModal } from "./quartz/publish-modal";
 import { insertAudioEmbed } from "./audio/media";
 import { AudioRecorderModal } from "./audio/recorder-modal";
 import { AudioFilePickerModal } from "./audio/select-modal";
@@ -523,6 +524,12 @@ export default class LangscapePlugin extends Plugin {
       id: "export-for-quartz",
       name: t("quartz.command"),
       callback: () => new QuartzExportModal(this.app, this.fontManager.list(), this.settings.treeAlignment).open(),
+    });
+
+    this.addCommand({
+      id: "publish-with-langscape",
+      name: t("publish.command"),
+      callback: () => new PublishModal(this.app, this.fontManager.list(), this.settings.treeAlignment).open(),
     });
 
     this.addCommand({

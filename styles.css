@@ -4434,6 +4434,66 @@ body.langscape-v-dragging * {
   cursor: pointer;
 }
 
+.langscape-publish fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.langscape-publish [hidden] {
+  display: none !important;
+}
+
+.langscape-publish .setting-item-description {
+  margin-block: var(--size-4-1) var(--size-4-3);
+}
+
+.langscape-publish-field {
+  display: grid;
+  gap: var(--size-4-1);
+  margin-block: var(--size-4-3);
+  font-weight: var(--font-medium);
+}
+
+.langscape-publish-field :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  font-weight: var(--font-normal);
+}
+
+.langscape-publish details {
+  margin-block: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+}
+
+.langscape-publish summary {
+  cursor: pointer;
+  font-weight: var(--font-medium);
+}
+
+.langscape-publish .langscape-quartz-files {
+  margin-block: var(--size-4-2);
+}
+
+.langscape-publish-site:not(:empty) {
+  margin-block: var(--size-4-2);
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-publish-site a {
+  display: block;
+}
+
+.langscape-publish .modal-button-container {
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
 /* ==========================================================================
    Phoneme statistics viewer (.phonstats)
    ========================================================================== */

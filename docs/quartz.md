@@ -2,6 +2,8 @@
 
 **Langscape: Export for Quartz** saves a local copy of the notes you choose to publish. The [Langscape plugin for Quartz](https://github.com/KeylimeVI/langscape-quartz) renders writing systems, syntax trees, merged tables and WebM audio on the site. You can preview the result without opening a hosting account.
 
+Have an invitation to Langscape hosting? Skip Git and Node.js and use [Publish with Langscape](#publish-with-langscape-invite-only) instead.
+
 ## 1. Choose your pages in Obsidian
 
 Add a checkbox property named `publish` to each page you want to share and check it. In Markdown source, a minimal page looks like this:
@@ -76,3 +78,19 @@ Open the local address printed by Quartz. Check page links, scripts, trees and r
 ## Settings only
 
 Already maintaining a site by hand? **Export settings (JSON)** saves `langscape.json` without copying notes, media or font binaries. It includes tree alignment and the selected fonts' vault-relative paths, family names, nicknames, directions and heading preferences. Place it at the Quartz project root, rename any numbered copy to `langscape.json`, and supply the selected fonts at those paths relative to the project root or edit the paths to match your site.
+
+## Publish with Langscape (invite-only)
+
+Langscape hosting is an invite-only test. With an invitation, Obsidian sends the same files as **Export for Quartz** to a Langscape server. The server builds the site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
+
+1. Run **Langscape: Publish with Langscape**. Enter the server address and personal token from your invitation, then click **Connect**. Obsidian keeps the token in Secret Storage for that server. Connecting doesn't upload anything.
+2. Enter a site title. Under **Choose folders**, you can restrict publishing to some folders or exclude folders. Exclusions always win, including for media and fonts. Select only fonts licensed for web use.
+3. Expand **Review files to upload** and check the list. Notes are uploaded in full, including properties, comments and links.
+4. Click **Preview online**. Anyone with the preview link can view it for 30 minutes. It doesn't change your live site or catalogue listing.
+5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
+
+**Catalogue:** Sites are unlisted by default. Check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, exclude it or uncheck `publish`.
+
+**Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
+
+Limits during the test: one site per invitation, an upload of at most 10 MB, a built site of at most 20 MiB and 750 files, and 12 builds per hour. Sites can't run their own scripts, styles, themes or Quartz plugins.
