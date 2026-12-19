@@ -42,6 +42,7 @@ import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import { addLangscapeFileMenu, addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { AddPropertyModal } from "./ui/property-modal";
+import { QuartzExportModal } from "./quartz/modal";
 import { insertAudioEmbed } from "./audio/media";
 import { AudioRecorderModal } from "./audio/recorder-modal";
 import { AudioFilePickerModal } from "./audio/select-modal";
@@ -516,6 +517,12 @@ export default class LangscapePlugin extends Plugin {
             : t("notices.loadedFontsMany", { count })
         );
       },
+    });
+
+    this.addCommand({
+      id: "export-for-quartz",
+      name: t("quartz.command"),
+      callback: () => new QuartzExportModal(this.app, this.fontManager.list(), this.settings.treeAlignment).open(),
     });
 
     this.addCommand({

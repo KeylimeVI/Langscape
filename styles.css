@@ -4420,6 +4420,20 @@ body.langscape-v-dragging * {
   white-space: nowrap;
 }
 
+.langscape-quartz-files {
+  max-height: 24vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.langscape-quartz-font {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding-block: var(--size-4-1);
+  cursor: pointer;
+}
+
 /* ==========================================================================
    Phoneme statistics viewer (.phonstats)
    ========================================================================== */

@@ -1,0 +1,153 @@
+import { getFrontMatterInfo, type App, type TFile } from "obsidian";
+import { parse } from "yaml";
+import { strToU8, zipSync } from "fflate";
+import { isAudioFile } from "../audio/media";
+import { isFontFile, type FontRecord } from "../fonts/css";
+import { t } from "../i18n";
+import type { TreeAlignment } from "../trees/render";
+import { listVaultFiles } from "../utils/vault";
+
+// Both input and output occupy memory until Obsidian finishes writing the ZIP.
+export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
+
+interface Source {
+  file: TFile;
+  path: string;
+  size: number;
+  mtime: number;
+}
+
+interface FontSource extends Source {
+  font: FontRecord;
+}
+
+export interface QuartzExport {
+  notes: Source[];
+  media: Source[];
+  fonts: FontSource[];
+  treeAlignment: TreeAlignment;
+}
+
+function publishable(data: Record<string, unknown> | undefined): boolean {
+  return data?.publish === true && !data.draft && !data.private;
+}
+
+function portable(path: string): boolean {
+  return !/[\\:\x00-\x1f]/.test(path) && path.split("/").every((part) =>
+    part && !part.startsWith(".") && part !== "node_modules"
+  );
+}
+
+function isMedia(file: TFile): boolean {
+  return isAudioFile(file) || /^(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.extension);
+}
+
+function snapshot(file: TFile): Source {
+  return { file, path: file.path, size: file.stat.size, mtime: file.stat.mtime };
+}
+
+export async function planQuartzExport(
+  app: App, records: FontRecord[], treeAlignment: TreeAlignment
+): Promise<QuartzExport> {
+  const files = await listVaultFiles(app.vault, (file) =>
+    portable(file.path) && (file.extension === "md" || isMedia(file) || isFontFile(file.path))
+  );
+  const notes: Source[] = [];
+  const fonts: FontSource[] = [];
+  const localFonts = new Map(records.filter((r) => r.source === "vault").map((r) => [r.path, r]));
+  const embedded = new Set<TFile>();
+  for (const file of files) {
+    if (isFontFile(file.path)) {
+      const font = localFonts.get(file.path);
+      if (font) fonts.push({ ...snapshot(file), font });
+    }
+    if (file.extension !== "md") continue;
+    const cache = app.metadataCache.getFileCache(file);
+    if (!publishable(cache?.frontmatter)) continue;
+    notes.push(snapshot(file));
+    for (const embed of cache?.embeds ?? []) {
+      const target = app.metadataCache.getFirstLinkpathDest(embed.link.split("#")[0], file.path);
+      if (target) embedded.add(target);
+    }
+  }
+  // Only the guarded traversal can admit files, never a link or a custom font path.
+  const media = files.filter((file) => isMedia(file) && embedded.has(file)).map(snapshot);
+  return { notes, media, fonts, treeAlignment };
+}
+
+// Put bundled fonts outside content so Quartz's attachment emitter won't copy them twice.
+function bundleFontPath(source: FontSource): string {
+  return `langscape-fonts/${source.path}`;
+}
+
+export function quartzSettings(plan: QuartzExport, bundled = false): string {
+  const fonts = plan.fonts.map((source) => ({
+    path: bundled ? bundleFontPath(source) : source.path,
+    alias: source.font.family,
+    nickname: source.font.nickname,
+    direction: source.font.direction,
+    disableHeaderBold: source.font.disableHeaderBold,
+  }));
+  return JSON.stringify({ treeAlignment: plan.treeAlignment, fonts }, null, 2) + "\n";
+}
+
+export function exportSize(plan: QuartzExport): number {
+  return [...plan.notes, ...plan.media, ...plan.fonts].reduce((sum, item) => sum + item.size, 0);
+}
+
+function homePage(notes: Source[]): string {
+  const links = notes.map(({ path }) => {
+    const label = path.slice(0, -3).replace(/[\\`*_\[\]<>!&]/g, "\\$&");
+    const href = path.split("/").map(encodeURIComponent).join("/");
+    return `- [${label}](<${href}>)`;
+  });
+  return `---\ntitle: ${JSON.stringify(t("quartz.home"))}\npublish: true\n---\n\n${links.join("\n")}\n`;
+}
+
+export async function quartzArchive(app: App, plan: QuartzExport): Promise<Uint8Array> {
+  if (!plan.notes.length) throw new Error(t("quartz.noNotes"));
+  if (exportSize(plan) > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+  const archive: Record<string, Uint8Array> = { "langscape.json": strToU8(quartzSettings(plan, true)) };
+  let bytes = 0;
+  const read = async (source: Source): Promise<Uint8Array> => {
+    const { file, path, size, mtime } = source;
+    if (!portable(path) || file.path !== path || file.stat.size !== size || file.stat.mtime !== mtime ||
+        app.vault.getAbstractFileByPath(path) !== file) {
+      throw new Error(t("quartz.changed", { path }));
+    }
+    const data = new Uint8Array(await app.vault.readBinary(file));
+    bytes += data.byteLength;
+    if (bytes > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+    return data;
+  };
+  for (const note of plan.notes) {
+    // The metadata cache can lag behind edits. Check the exact bytes being exported.
+    const data = await read(note);
+    const info = getFrontMatterInfo(new TextDecoder().decode(data));
+    if (!info.exists || !publishable(parse(info.frontmatter))) {
+      throw new Error(t("quartz.changed", { path: note.path }));
+    }
+    // Quartz lowercases page URLs. Don't generate a second home for e.g. Index.md.
+    const path = note.path.toLowerCase() === "index.md" ? "index.md" : note.path;
+    if (archive[`content/${path}`]) throw new Error(t("quartz.duplicateHome"));
+    archive[`content/${path}`] = data;
+  }
+  if (!archive["content/index.md"]) archive["content/index.md"] = strToU8(homePage(plan.notes));
+  for (const item of plan.media) archive[`content/${item.path}`] = await read(item);
+  for (const item of plan.fonts) archive[bundleFontPath(item)] = await read(item);
+  return zipSync(archive, { level: 0 });
+}
+
+export async function saveQuartzExport(app: App, plan: QuartzExport, bundle: boolean): Promise<string> {
+  const name = bundle ? "langscape-quartz" : "langscape";
+  const ext = bundle ? "zip" : "json";
+  let path = `${name}.${ext}`;
+  for (let n = 2; await app.vault.adapter.exists(path); n++) path = `${name} ${n}.${ext}`;
+  if (bundle) {
+    const data = await quartzArchive(app, plan);
+    await app.vault.createBinary(path, data.buffer as ArrayBuffer);
+  } else {
+    await app.vault.create(path, quartzSettings(plan));
+  }
+  return path;
+}

@@ -8,6 +8,10 @@ Persistent backlog of future goals and planned features for Langscape.
 
 - [ ] Tutorial/showcase video
 - [ ] Static site service
+  - [x] Verify the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz) on a real Quartz site.
+  - [x] [Export for Quartz](docs/quartz.md) — local ZIP of public notes, embedded media and opt-in fonts, plus a settings-only option.
+  - [ ] Prototype publishing from Obsidian: preview, publish, update and unpublish a hosted site without requiring Git or Node.js.
+  - [ ] Measure storage and bandwidth costs; validate a 10 MB free tier and optional ~$2/month plan before adding billing.
 - [ ] New trailer
 
 ## Backlog

@@ -26,6 +26,8 @@ Use **Langscape: Create phoneme statistics** (or right-click a folder → **Lang
 
 On desktop, use **Langscape: Create Lash script** (or right-click a folder → **Langscape → New Lash script**) to create a `.lash` automation script.
 
+Use **[Langscape: Export for Quartz](docs/quartz.md)** to prepare a website from notes marked `publish: true`, their embedded media and the vault fonts you select. The export runs locally and doesn't upload your vault.
+
 ## Get started
 
 1. On desktop Obsidian **1.15.0 or later**, open **Settings → Community plugins**, search for **Langscape**, then install and enable it.
