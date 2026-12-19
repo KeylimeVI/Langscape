@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:f
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { INPUT_LIMIT, OUTPUT_LIMIT, validBaseUrl } from './input.mjs';
+import { INPUT_LIMIT, OUTPUT_LIMIT, validBaseUrl, validTitle } from './input.mjs';
 
 const root = import.meta.dirname;
 const engine = join(root, '.engine');
@@ -14,7 +14,7 @@ function fail(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
-async function build(buf, baseUrl, res) {
+async function build(buf, baseUrl, pageTitle, res) {
   const job = await mkdtemp(join(tmpdir(), 'langscape-'));
   const cwd = join(job, 'project');
   try {
@@ -34,6 +34,7 @@ async function build(buf, baseUrl, res) {
       ...[...writable, 'langscape.json', 'quartz.config.yaml'].map(name =>
         `--allow-fs-write=${join(cwd, name)}`),
       `--allow-fs-write=${join(job, 'result.zip')}`, join(root, 'build.mjs'), baseUrl,
+      pageTitle,
     ], { cwd, stdio: 'ignore', env: { CI: 'true', HOME: job, TMPDIR: job, TZ: 'UTC' } });
     // No inherited credentials, shell, child process or worker permission.
     const abort = () => child.kill('SIGKILL');
@@ -66,7 +67,11 @@ export function createRunner() {
     if (req.method !== 'POST' || !req.url.startsWith('/build?')) return fail(res, 404, 'Not found.');
     const params = new URLSearchParams(req.url.slice(7));
     const baseUrl = params.get('baseUrl');
-    if (params.size !== 1 || !validBaseUrl(baseUrl)) return fail(res, 400, 'Invalid baseUrl.');
+    const rawTitle = params.get('title');
+    const allowedParamCount = rawTitle !== null ? 2 : 1;
+    if (params.size !== allowedParamCount || !validBaseUrl(baseUrl)) return fail(res, 400, 'Invalid baseUrl.');
+    if (rawTitle !== null && !validTitle(rawTitle)) return fail(res, 400, 'Invalid title.');
+    const pageTitle = rawTitle ? rawTitle.trim() : 'Langscape';
     if (req.headers['content-type'] !== 'application/zip' || req.headers['content-encoding']) {
       return fail(res, 415, 'Expected an application/zip export.');
     }
@@ -81,7 +86,7 @@ export function createRunner() {
         if (length > INPUT_LIMIT) return fail(res, 413, 'Export exceeds 10 MB.');
         chunks.push(chunk);
       }
-      const result = await build(Buffer.concat(chunks), baseUrl, res);
+      const result = await build(Buffer.concat(chunks), baseUrl, pageTitle, res);
       if (!result || res.destroyed) return;
       const { code, zip } = result;
       if (code === 2) return fail(res, 400, 'Invalid Langscape export. Check published notes, fonts and file paths.');

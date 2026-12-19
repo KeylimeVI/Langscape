@@ -1,6 +1,6 @@
 # Publish Langscape notes with Quartz
 
-**Langscape: Export for Quartz** saves a local copy of the notes you choose to publish. The [Langscape plugin for Quartz](https://github.com/KeylimeVI/langscape-quartz) renders writing systems, syntax trees, merged tables and WebM audio on the site. You can preview the result without opening a hosting account.
+**Langscape: Export for Quartz** saves a local copy of the notes you choose to publish. The [Langscape plugin for Quartz](https://github.com/KeylimeVI/langscape-quartz) renders writing systems, syntax trees, merged tables, WebM audio, phoneme statistics (`.phonstats`), read-only Lash scripts (`.lash`), and Lexurgy sound changes (`.lsc`) alongside Quartz's built-in Explorer folder tree, Search, and Obsidian Bases (`.base`) dictionaries. You can preview the result without opening a hosting account.
 
 Have an invitation to Langscape hosting? Skip Git and Node.js and use [Publish with Langscape](#publish-with-langscape-invite-only) instead.
 
@@ -28,6 +28,7 @@ Langscape doesn't upload anything. Your usual vault sync or backup service may c
 
 - **Notes:** Only `publish: true` (a boolean, not quoted text) qualifies. `draft: true` or `private: true` excludes a note. Links and transclusions don't opt other notes in. Each included Markdown file is copied in full, including properties, comments, link targets and any private text within it.
 - **Media:** Direct local embeds resolved by Obsidian are included for audio (MP3, WAV, WebM, OGG, M4A, FLAC, 3GP) and images (PNG, JPEG, GIF, WebP, AVIF, BMP). Inspect these files and their metadata too. External links remain in the Markdown.
+- **Bases, phoneme stats & scripts:** `.base`, `.phonstats`, `.lash`, and `.lsc` files are opt-in checkboxes in the export/publish dialog (files linked or embedded from published notes start checked; uncheck any you want to keep private). Exclusions always win.
 - **Fonts:** No fonts are selected initially. Only selected vault fonts are bundled, not remote fonts. Visitors can download the fonts your site serves.
 
 The ZIP limit is **64 MiB of source files** because the archive is assembled in memory. This isn't a hosting quota.

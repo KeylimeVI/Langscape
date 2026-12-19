@@ -125,8 +125,16 @@ export class PublishModal extends Modal {
     // Keep missing selections visible so a renamed folder cannot silently widen an allowlist.
     const include = choices(allowed, "include", [...new Set(["/", ...noteFolders, ...includes])], includes);
     folders.createEl("strong", { text: t("publish.exclude") });
-    const allFolders = folderPaths([...plan.notes, ...plan.media, ...plan.fonts]);
+    const allFolders = folderPaths([...plan.notes, ...plan.media, ...plan.views, ...plan.fonts]);
     const exclude = choices(folders, "exclude", [...new Set(["/", ...allFolders, ...excludes])], excludes);
+
+    const views = section(form, t("quartz.views"));
+    views.hidden = !plan.views.length;
+    hint(views, t("quartz.viewsHint"));
+    const initialViews = Array.isArray(saved?.views)
+      ? paths(saved.views)
+      : plan.views.filter((v) => v.referenced).map((v) => v.path);
+    const selectedViews = choices(views, "view", plan.views.map((v) => v.path), initialViews);
 
     const fonts = section(form, t("quartz.fonts"));
     fonts.hidden = !plan.fonts.length;
@@ -170,15 +178,20 @@ export class PublishModal extends Modal {
       const allow = only.checked ? include() : [];
       const filtered = selectQuartzFiles(plan, allow, exclude());
       const fonts = new Set(selectedFonts());
-      selection = { ...filtered, fonts: filtered.fonts.filter(({ path }) => fonts.has(path)) };
-      if (only.checked && !allow.length) selection = { ...selection, notes: [], media: [] };
-      const eligible = folderPaths(selection.notes);
+      const pickedViews = new Set(selectedViews());
+      selection = {
+        ...filtered,
+        views: filtered.views.filter(({ path }) => pickedViews.has(path)),
+        fonts: filtered.fonts.filter(({ path }) => fonts.has(path)),
+      };
+      if (only.checked && !allow.length) selection = { ...selection, notes: [], media: [], views: [] };
+      const eligible = folderPaths([...selection.notes, ...selection.views]);
       const previous = highlighted();
       catalogue.empty();
       highlights.hidden = !eligible.length;
       highlighted = choices(catalogue, "highlight", eligible, previous);
       fileList.empty();
-      const sources = [...selection.notes, ...selection.media, ...selection.fonts];
+      const sources = [...selection.notes, ...selection.views, ...selection.media, ...selection.fonts];
       for (const file of sources) fileList.createEl("li", { text: file.path });
       if (selection.notes.length) {
         fileList.createEl("li", { text: t("publish.settingsFile") });
@@ -192,7 +205,7 @@ export class PublishModal extends Modal {
       info.textContent = !selection.notes.length ? t("publish.noNotes") : size > site.limit ? t("publish.tooLarge", { limit }) :
         t("publish.size", { count: selection.notes.length, size: size.toLocaleString(), limit });
     };
-    for (const el of [folders, fonts]) el.addEventListener("change", update);
+    for (const el of [folders, views, fonts]) el.addEventListener("change", update);
     listed.addEventListener("change", () => listing.hidden = !listed.checked);
     update();
 
@@ -231,7 +244,10 @@ export class PublishModal extends Modal {
         result.textContent = t("publish.building");
         const url = await publisher.upload(action, zip, metadata);
         this.app.saveLocalStorage(key, {
-          include: only.checked ? include() : [], exclude: exclude(), fonts: selection.fonts.map((f) => f.path),
+          include: only.checked ? include() : [],
+          exclude: exclude(),
+          views: selection.views.map((v) => v.path),
+          fonts: selection.fonts.map((f) => f.path),
         });
         if (action === "publish") {
           site.published = true;

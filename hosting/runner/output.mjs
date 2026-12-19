@@ -1,4 +1,6 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse, parseFragment, serializeOuter } from 'parse5';
 import { zipSync } from 'fflate';
 import { FILE_LIMIT, FONT, MEDIA, OUTPUT_LIMIT, validPath } from './input.mjs';
@@ -8,9 +10,17 @@ const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.c
 const elements = new Set(('div span main article header section nav footer aside details summary ' +
   'h1 h2 h3 h4 h5 h6 a abbr b bdi bdo blockquote br cite code dd del dfn dl dt em figcaption ' +
   'figure hr i ins kbd li mark ol p pre q rp rt ruby s samp small strong sub sup time u ul var wbr ' +
-  'table thead tbody tfoot tr td th caption col colgroup img audio video source').split(' '));
+  'table thead tbody tfoot tr td th caption col colgroup img audio video source ' +
+  'button input label select option template').split(' '));
 const attributes = new Set(('class id title dir lang role alt controls preload width height colspan rowspan ' +
-  'scope align start open datetime loading').split(' '));
+  'scope align start open datetime loading type name value checked disabled hidden placeholder ' +
+  'autocomplete spellcheck tabindex for selected').split(' '));
+const svgElements = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon']);
+const svgAttributes = new Set(('class viewBox width height fill stroke stroke-width stroke-linecap ' +
+  'stroke-linejoin stroke-dasharray d x y x1 y1 x2 y2 cx cy r rx ry points transform opacity ' +
+  'role focusable xmlns').split(' '));
+const SAFE_INPUT_TYPES = new Set(['text', 'search', 'checkbox']);
+const BLOCKED_DATA_ATTRS = new Set(['data-data-fns']);
 
 // Resolve against the virtual *site* root, not the service origin. Keep internal
 // links within the supplied mount even for root-relative and ../ links.
@@ -26,14 +36,35 @@ function link(value, page, prefix, anchor) {
 }
 
 // Sanitize the FINAL rendered DOM (including transclusions). Never pass through
-// authored scripts, event attributes, styles, forms, base URLs or arbitrary SVG.
+// authored scripts, event attributes, styles, forms, base URLs or active SVG.
+function cleanSvgChildren(parent) {
+  parent.childNodes = parent.childNodes.filter(node => {
+    if (node.nodeName === '#text') return false;
+    const tag = node.tagName;
+    if (!svgElements.has(tag)) return false;
+    node.attrs = node.attrs.filter(attr =>
+      !attr.namespace && (svgAttributes.has(attr.name) || attr.name.startsWith('aria-')),
+    );
+    cleanSvgChildren(node);
+    return true;
+  });
+}
+
 function cleanChildren(parent, page, prefix) {
   parent.childNodes = parent.childNodes.filter(node => {
     if (node.nodeName === '#text') return true;
     const tag = node.tagName;
-    if (tag === 'svg' && node.attrs.some(a => a.name === 'class' && a.value === 'langscape-tree-edges')) {
-      node.attrs = [{ name: 'class', value: 'langscape-tree-edges' }];
-      node.childNodes = [];
+    if (tag === 'svg') {
+      const isTreeEdges = node.attrs.some(a => a.name === 'class' && a.value === 'langscape-tree-edges');
+      if (isTreeEdges) {
+        node.attrs = [{ name: 'class', value: 'langscape-tree-edges' }];
+        node.childNodes = [];
+        return true;
+      }
+      node.attrs = node.attrs.filter(attr =>
+        !attr.namespace && (svgAttributes.has(attr.name) || attr.name.startsWith('aria-')),
+      );
+      cleanSvgChildren(node);
       return true;
     }
     if (!elements.has(tag) || node.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
@@ -43,14 +74,24 @@ function cleanChildren(parent, page, prefix) {
         attr.value = link(attr.value, page, prefix, tag === 'a');
         return Boolean(attr.value);
       }
-      return attributes.has(attr.name) || /^(?:aria-|data-langscape-|data-quartz-)/.test(attr.name);
+      if (tag === 'input' && attr.name === 'type') {
+        return SAFE_INPUT_TYPES.has(attr.value.toLowerCase());
+      }
+      if (BLOCKED_DATA_ATTRS.has(attr.name)) return false;
+      return attributes.has(attr.name) || /^(?:aria-[a-z0-9-]+|data-[a-z0-9-]+)$/.test(attr.name);
     });
+    if (tag === 'input' && !node.attrs.some(a => a.name === 'type')) {
+      node.attrs.push({ name: 'type', value: 'text' });
+    }
+    if (tag === 'template' && node.content) {
+      cleanChildren(node.content, page, prefix);
+    }
     cleanChildren(node, page, prefix);
     return true;
   });
 }
 
-export function cleanPage(html, page, prefix, styles) {
+export function cleanPage(html, page, prefix, styles, scripts) {
   const doc = parse(html);
   const root = doc.childNodes.find(node => node.tagName === 'html');
   const head = root.childNodes.find(node => node.tagName === 'head');
@@ -63,7 +104,11 @@ export function cleanPage(html, page, prefix, styles) {
   // Both prefix and filenames come from narrow allowlists, never authored HTML.
   head.childNodes = parseFragment('<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     styles.map(file => `<link rel="stylesheet" href="${prefix}/${file}">`).join('') +
-    `<script defer src="${prefix}/static/tree.js"></script>`).childNodes;
+    scripts.prescripts.map(file => `<script src="${prefix}/${file}"></script>`).join('') +
+    scripts.beforeResources.map(file => `<script src="${prefix}/${file}"></script>`).join('') +
+    `<script src="${prefix}/static/fetch-data.js"></script>` +
+    scripts.afterResources.map(file => `<script defer src="${prefix}/${file}"></script>`).join('') +
+    scripts.postscripts.map(file => `<script type="module" src="${prefix}/${file}"></script>`).join('')).childNodes;
   if (title) {
     title.attrs = [];
     head.childNodes.push(title);
@@ -71,13 +116,52 @@ export function cleanPage(html, page, prefix, styles) {
   return '<!doctype html>' + serializeOuter(root);
 }
 
+async function loadTrustedEngineScripts() {
+  const enginePublic = fileURLToPath(new URL('./.engine/public', import.meta.url));
+  const entries = await readdir(enginePublic, { recursive: true, withFileTypes: true });
+  const map = Object.create(null);
+  const prescripts = [];
+  const postscripts = [];
+  const beforeResources = [];
+  const afterResources = [];
+  const allowed = /^(?:(?:prescript|postscript)-[a-f0-9]+\.js|static\/scripts\/script-\d+-[a-f0-9]+\.js|static\/resource-(?:before|after)-[a-f0-9]+\.js)$/;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const abs = join(entry.parentPath, entry.name);
+    const rel = relative(enginePublic, abs).replace(/\\/g, '/');
+    if (!allowed.test(rel)) continue;
+    map[rel] = await readFile(abs);
+    if (rel.startsWith('prescript-')) prescripts.push(rel);
+    else if (rel.startsWith('postscript-')) postscripts.push(rel);
+    else if (rel.startsWith('static/resource-before-')) beforeResources.push(rel);
+    else if (rel.startsWith('static/resource-after-')) afterResources.push(rel);
+  }
+  prescripts.sort();
+  postscripts.sort();
+  beforeResources.sort();
+  afterResources.sort();
+  if (!postscripts.length || !afterResources.length) {
+    throw new Error('Missing precompiled engine scripts');
+  }
+  return { files: map, prescripts, postscripts, beforeResources, afterResources };
+}
+
 export async function siteZip(baseUrl) {
   const prefix = new URL(`https://${baseUrl}`).pathname.replace(/\/$/, '');
   const files = Object.create(null);
-  // Only executable asset: tree layout from the known-good image fixture.
-  const tree = await readFile(new URL('./.engine/public/static/resource-after-7d864288.js', import.meta.url));
-  files['static/tree.js'] = tree;
-  let size = tree.length;
+  // Copy ONLY trusted executable scripts compiled during the offline image build.
+  const scripts = await loadTrustedEngineScripts();
+  let size = 0;
+  for (const [name, data] of Object.entries(scripts.files)) {
+    files[name] = data;
+    size += data.length;
+  }
+  const fetchDataJs = Buffer.from(
+    `window.fetchData=fetch(${JSON.stringify(`${prefix}/static/contentIndex.json`)}).then(r=>r.ok?r.json():{}).catch(()=>({}));var fetchData=window.fetchData;\n`,
+  );
+  files['static/fetch-data.js'] = fetchDataJs;
+  size += fetchDataJs.length;
+
   const styles = [];
   const pages = [];
   const emitted = await readdir('public', { recursive: true, withFileTypes: true });
@@ -87,6 +171,14 @@ export async function siteZip(baseUrl) {
     if (!entry.isFile() || !validPath(file)) throw new Error('Unexpected output path');
     if (stylesheet.test(file)) styles.push(file);
     else if (file.endsWith('.html')) pages.push(file);
+    else if (file === 'static/contentIndex.json') {
+      const raw = await readFile(`public/${file}`, 'utf8');
+      const normalized = Buffer.from(JSON.stringify(JSON.parse(raw)));
+      size += normalized.length;
+      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
+      files[file] = normalized;
+      continue;
+    }
     else if (!MEDIA.test(file) && !(file.startsWith('static/plugins/langscape/fonts/') && FONT.test(file))) continue;
     const path = `public/${file}`;
     size += (await stat(path)).size;
@@ -98,7 +190,7 @@ export async function siteZip(baseUrl) {
   styles.sort((a, b) => Number(b.startsWith('index-')) - Number(a.startsWith('index-')) || a.localeCompare(b));
   for (const page of pages) {
     size -= files[page].length;
-    files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles));
+    files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles, scripts));
     size += files[page].length;
     if (size > OUTPUT_LIMIT) throw new SiteTooLarge();
   }

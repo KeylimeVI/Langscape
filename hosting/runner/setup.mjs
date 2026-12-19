@@ -22,11 +22,20 @@ function checkout(dir, repo, revision) {
 }
 
 checkout(engine, 'jackyzha0/quartz', 'ec55051880c91264d6fa1627448aee2d827b83e8'); // v5.5.0
-checkout(plugin, 'KeylimeVI/langscape-quartz', 'ee731664e86e73a3bf125c244c2f5da19fa8f61c');
+checkout(plugin, 'KeylimeVI/langscape-quartz', '16ee5fdc898b44cf5cee6ab45206b157dbf2ffd8'); // v0.2.0
 const run = (command, ...args) => execFileSync(command, args, { cwd: engine, stdio: 'inherit' });
 run('npm', 'ci', '--no-fund', '--no-audit');
 writeFileSync(join(engine, 'quartz.config.yaml'), configuration('example.invalid', 'left'));
 // Separate fixture directory keeps the checkout clean even on repeat setup.
 mkdirSync(join(engine, 'fixture'), { recursive: true });
-writeFileSync(join(engine, 'fixture/index.md'), '---\npublish: true\n---\n{tree: S(NP, VP)}');
+writeFileSync(
+  join(engine, 'fixture/index.md'),
+  '---\npublish: true\ntitle: Home\nword: apa\n---\n{tree: S(NP, VP)}\n\n![[Dict.base]]\n\n![[Stats.phonstats]]\n\n![[Run.lash]]\n',
+);
+writeFileSync(join(engine, 'fixture/Dict.base'), 'views:\n  - type: table\n    name: Words\n    order:\n      - file.name\n      - word\n');
+writeFileSync(
+  join(engine, 'fixture/Stats.phonstats'),
+  JSON.stringify({ inputs: [{ kind: 'text', value: 'apa' }], phonology: { mode: 'custom', groups: [], lexurgyFile: '', lexurgySelectors: [], caseSensitive: true } }),
+);
+writeFileSync(join(engine, 'fixture/Run.lash'), '"apa" > print\n');
 run(process.execPath, 'quartz/bootstrap-cli.mjs', 'build', '-d', 'fixture', '-c', '1');

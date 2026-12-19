@@ -5,6 +5,7 @@ export const INPUT_LIMIT = 10_000_000;
 export const OUTPUT_LIMIT = 20 * 1024 * 1024;
 export const FILE_LIMIT = 750;
 export const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|bmp|mp3|wav|webm|ogg|m4a|flac|3gp)$/i;
+export const VIEW = /\.(?:base|phonstats|lash|lsc)$/i;
 export const FONT = /\.(?:ttf|ttc|otf|woff2?)$/i;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -20,6 +21,10 @@ export function validBaseUrl(value) {
     return url.port !== '0' && url.hostname.split('.').every(label =>
       /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
   } catch { return false; }
+}
+
+export function validTitle(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value);
 }
 
 export function validPath(path) {
@@ -59,7 +64,7 @@ function storedEntries(buf) {
     const path = utf8.decode(name);
     const key = path.normalize('NFC').toLowerCase();
     requireValid(validPath(path) && !names.has(key) && (path === 'langscape.json' ||
-      (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path))) ||
+      (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path) || VIEW.test(path))) ||
       (path.startsWith('langscape-fonts/') && FONT.test(path))));
     const bytes = buf.subarray(data, data + size);
     requireValid(crc32(bytes) === u32(dir + 16));
@@ -93,19 +98,64 @@ function settings(files) {
   return config;
 }
 
+const BLOCKED_FRONTMATTER = new Set([
+  'publish', 'draft', 'private', 'password', 'permalink', 'aliases', 'alias',
+  'redirect', 'redirects', 'cssclasses', 'cssclass', 'comments', 'layout',
+  'frame', 'slug', 'url', 'canonical', 'encrypted', 'unlisted',
+  '__proto__', 'constructor', 'prototype',
+]);
+
+function safeFrontmatterScalar(value) {
+  if (typeof value === 'string') {
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)) return undefined;
+    return value.slice(0, 512);
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'boolean') return value;
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0, 10);
+  return undefined;
+}
+
 function publishedNote(bytes) {
   const text = utf8.decode(bytes).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const header = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
   requireValid(header && header[1].length <= 65536);
   const data = parse(header[1], { maxAliasCount: 0, logLevel: 'error' });
   requireValid(data?.publish === true && !data.draft && !data.private && !data.password);
-  // Never pass arbitrary frontmatter to Quartz: notably aliases, permalinks,
-  // redirect paths, HTML, and alternate frontmatter languages aren't settings.
+  // Forward safe scalar/list user properties for Obsidian Bases & Phonstats while
+  // blocking Quartz control keys (permalinks, aliases, redirects, passwords, cssclasses).
   const safe = { publish: true };
-  for (const key of ['title', 'langscape-font']) {
-    if (typeof data[key] === 'string') safe[key] = data[key].slice(0, 512);
+  let count = 0;
+  for (const [key, raw] of Object.entries(data)) {
+    if (count >= 64) break;
+    const lower = key.toLowerCase();
+    if (BLOCKED_FRONTMATTER.has(lower) || !key || key.length > 64 || /[\x00-\x1f]/.test(key)) continue;
+    if (Array.isArray(raw)) {
+      const list = raw.slice(0, 32).map(safeFrontmatterScalar).filter(v => v !== undefined);
+      safe[key] = list;
+      count++;
+    } else {
+      const scalar = safeFrontmatterScalar(raw);
+      if (scalar !== undefined) {
+        safe[key] = scalar;
+        count++;
+      }
+    }
   }
   return `---\n${JSON.stringify(safe)}\n---\n${text.slice(header[0].length)}`;
+}
+
+function validateViewFile(path, bytes) {
+  requireValid(bytes.byteLength <= 1_000_000);
+  const text = utf8.decode(bytes);
+  if (path.toLowerCase().endsWith('.base')) {
+    const parsed = parse(text, { maxAliasCount: 0, logLevel: 'error' });
+    requireValid(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+  } else if (path.toLowerCase().endsWith('.phonstats')) {
+    const parsed = JSON.parse(text);
+    requireValid(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+  }
+  return bytes;
 }
 
 export function parseExport(buf) {
@@ -114,6 +164,7 @@ export function parseExport(buf) {
     const config = settings(files);
     for (const [path, data] of files) {
       if (path.endsWith('.md')) files.set(path, publishedNote(data));
+      else if (VIEW.test(path)) files.set(path, validateViewFile(path, data));
     }
     return { files, config };
   } catch { throw new InvalidExport(); }

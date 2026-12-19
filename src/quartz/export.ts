@@ -21,9 +21,18 @@ interface FontSource extends Source {
   font: FontRecord;
 }
 
+export type ViewKind = "base" | "phonstats" | "lash" | "lsc";
+
+export interface ViewSource extends Source {
+  kind: ViewKind;
+  /** True when at least one eligible published note embeds or links to this file. */
+  referenced: boolean;
+}
+
 export interface QuartzExport {
-  notes: (Source & { embeds: TFile[] })[];
+  notes: (Source & { embeds: TFile[]; viewRefs?: TFile[] })[];
   media: Source[];
+  views: ViewSource[];
   fonts: FontSource[];
   treeAlignment: TreeAlignment;
 }
@@ -42,6 +51,12 @@ function isMedia(file: TFile): boolean {
   return isAudioFile(file) || /^(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.extension);
 }
 
+export function viewKind(file: TFile): ViewKind | null {
+  const ext = file.extension.toLowerCase();
+  if (ext === "base" || ext === "phonstats" || ext === "lash" || ext === "lsc") return ext;
+  return null;
+}
+
 function snapshot(file: TFile): Source {
   return { file, path: file.path, size: file.stat.size, mtime: file.stat.mtime };
 }
@@ -50,12 +65,13 @@ export async function planQuartzExport(
   app: App, records: FontRecord[], treeAlignment: TreeAlignment
 ): Promise<QuartzExport> {
   const files = await listVaultFiles(app.vault, (file) =>
-    portable(file.path) && (file.extension === "md" || isMedia(file) || isFontFile(file.path))
+    portable(file.path) && (file.extension === "md" || isMedia(file) || isFontFile(file.path) || viewKind(file) !== null)
   );
   const notes: QuartzExport["notes"] = [];
   const fonts: FontSource[] = [];
   const localFonts = new Map(records.filter((r) => r.source === "vault").map((r) => [r.path, r]));
   const embedded = new Set<TFile>();
+  const referencedViews = new Set<TFile>();
   for (const file of files) {
     if (isFontFile(file.path)) {
       const font = localFonts.get(file.path);
@@ -65,18 +81,35 @@ export async function planQuartzExport(
     const cache = app.metadataCache.getFileCache(file);
     if (!publishable(cache?.frontmatter)) continue;
     const embeds: TFile[] = [];
+    const viewRefs: TFile[] = [];
     for (const embed of cache?.embeds ?? []) {
       const target = app.metadataCache.getFirstLinkpathDest(embed.link.split("#")[0], file.path);
       if (target && isMedia(target)) {
         embedded.add(target);
         embeds.push(target);
+      } else if (target && viewKind(target)) {
+        referencedViews.add(target);
+        viewRefs.push(target);
       }
     }
-    notes.push({ ...snapshot(file), embeds });
+    for (const link of cache?.links ?? []) {
+      const target = app.metadataCache.getFirstLinkpathDest(link.link.split("#")[0], file.path);
+      if (target && viewKind(target)) {
+        referencedViews.add(target);
+        viewRefs.push(target);
+      }
+    }
+    notes.push({ ...snapshot(file), embeds, viewRefs });
   }
   // Only the guarded traversal can admit files, never a link or a custom font path.
   const media = files.filter((file) => isMedia(file) && embedded.has(file)).map(snapshot);
-  return { notes, media, fonts, treeAlignment };
+  const views: ViewSource[] = files
+    .map((file) => {
+      const kind = viewKind(file);
+      return kind ? { ...snapshot(file), kind, referenced: referencedViews.has(file) } : null;
+    })
+    .filter((item): item is ViewSource => item !== null);
+  return { notes, media, views, fonts, treeAlignment };
 }
 
 /** Folder rules cover descendants, except `/` which means root-level files only. */
@@ -87,8 +120,12 @@ export function selectQuartzFiles(plan: QuartzExport, include: string[], exclude
   const allowed = ({ path }: Source) => !matches(exclude, path);
   const notes = plan.notes.filter((note) => allowed(note) && (!include.length || matches(include, note.path)));
   const media = new Set(notes.flatMap((note) => note.embeds));
+  const refs = new Set(notes.flatMap((note) => note.viewRefs ?? []));
+  const views = plan.views
+    .filter((item) => allowed(item) && (!include.length || matches(include, item.path) || refs.has(item.file)))
+    .map((item) => ({ ...item, referenced: refs.has(item.file) }));
   return {
-    ...plan, notes, fonts: plan.fonts.filter(allowed),
+    ...plan, notes, views, fonts: plan.fonts.filter(allowed),
     media: plan.media.filter((item) => media.has(item.file) && allowed(item)),
   };
 }
@@ -110,12 +147,12 @@ export function quartzSettings(plan: QuartzExport, bundled = false): string {
 }
 
 export function exportSize(plan: QuartzExport): number {
-  return [...plan.notes, ...plan.media, ...plan.fonts].reduce((sum, item) => sum + item.size, 0);
+  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts].reduce((sum, item) => sum + item.size, 0);
 }
 
-function homePage(notes: Source[]): string {
-  const links = notes.map(({ path }) => {
-    const label = path.slice(0, -3).replace(/[\\`*_\[\]<>!&]/g, "\\$&");
+function homePage(notes: Source[], views: Source[] = []): string {
+  const links = [...notes, ...views].map(({ path }) => {
+    const label = path.replace(/\.md$/i, "").replace(/[\\`*_\[\]<>!&]/g, "\\$&");
     const href = path.split("/").map(encodeURIComponent).join("/");
     return `- [${label}](<${href}>)`;
   });
@@ -150,8 +187,9 @@ export async function quartzArchive(app: App, plan: QuartzExport): Promise<Uint8
     if (archive[`content/${path}`]) throw new Error(t("quartz.duplicateHome"));
     archive[`content/${path}`] = data;
   }
-  if (!archive["content/index.md"]) archive["content/index.md"] = strToU8(homePage(plan.notes));
+  if (!archive["content/index.md"]) archive["content/index.md"] = strToU8(homePage(plan.notes, plan.views));
   for (const item of plan.media) archive[`content/${item.path}`] = await read(item);
+  for (const item of plan.views) archive[`content/${item.path}`] = await read(item);
   for (const item of plan.fonts) archive[bundleFontPath(item)] = await read(item);
   return zipSync(archive, { level: 0 });
 }

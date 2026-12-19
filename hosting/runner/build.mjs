@@ -28,11 +28,12 @@ registerHooks({
 try {
   const { files, config } = parseExport(await readFile('../source.zip'));
   const baseUrl = process.argv[2];
+  const pageTitle = process.argv[3] || 'Langscape';
   for (const [path, data] of files) {
     if (path !== 'langscape.json') await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data, { flag: 'wx' });
   }
-  await writeFile('quartz.config.yaml', configuration(baseUrl, config.treeAlignment), { flag: 'wx' });
+  await writeFile('quartz.config.yaml', configuration(baseUrl, config.treeAlignment, pageTitle), { flag: 'wx' });
   const { default: build } = await import(renderer);
   const { Mutex } = await import('./.engine/node_modules/async-mutex/index.mjs');
   await build({ directory: 'content', output: 'public', concurrency: 1, baseDir: '' }, new Mutex(), () => {});

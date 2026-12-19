@@ -29,7 +29,7 @@ function setup() {
     "Words/Long name.md": note, "Private.md": "secret", "Draft.md": note, "String.md": note,
     "Audio/word.webm": "clip", "Audio/other.mp3": "private", "Photo.png": "image",
     "Fonts/Atlas.ttf": "font", "Fonts/Other.ttf": "not selected", ".obsidian/x.md": note,
-    "nested/Other.md": note, "notes.lash": "secret", "../escape.md": note,
+    "nested/Other.md": note, "notes.txt": "secret", "../escape.md": note,
   }, ["langscape.json"]);
   Object.assign(api.adapter, { stat: async (path: string) =>
     path === "nested/.obsidian" ? { type: "folder" } : null });
@@ -40,7 +40,7 @@ function setup() {
     getFileCache: ({ path }: TFile) => ({
       frontmatter: { publish: path === "String.md" ? "true" : true,
         private: path === "Private.md", draft: path === "Draft.md" },
-      embeds: ["Audio/word.webm", "Audio/word.webm", "Photo.png", "Private.md", "notes.lash", "nested/Other.md"].map((link) => ({ link })),
+      embeds: ["Audio/word.webm", "Audio/word.webm", "Photo.png", "Private.md", "notes.txt", "nested/Other.md"].map((link) => ({ link })),
     }),
     getFirstLinkpathDest: api.getAbstractFileByPath,
   } });
@@ -139,6 +139,53 @@ describe("Quartz export", () => {
     const [name, bytes] = createBinary.mock.calls[0];
     expect(name).toBe("langscape-quartz.zip");
     expect(unzipSync(new Uint8Array(bytes))["langscape-fonts/Fonts/Atlas.ttf"]).toBeDefined();
+    modal.contentEl.remove();
+  });
+
+  it("discovers .base, .phonstats, .lash, and .lsc views, defaults linked ones on in the modal, and respects exclusions", async () => {
+    const { app, records, createBinary } = setup();
+    await app.vault.create("Dictionary.base", "views:\n  - type: table\n    name: Words\n");
+    await app.vault.create("Stats/Velari.phonstats", '{"inputs":[{"kind":"text","value":"aba"}]}');
+    await app.vault.create("Scripts/Evolve.lash", '"apa" > Changes/Shift.lsc > print\n');
+    await app.vault.create("Changes/Shift.lsc", "lenition:\n  p => b\n");
+    const origCache = app.metadataCache.getFileCache;
+    app.metadataCache.getFileCache = (file: TFile) => ({
+      ...origCache(file),
+      links: (file.path === "Words/Long name.md" ? [{ link: "Dictionary.base" }] : []) as never,
+    });
+
+    const plan = await planQuartzExport(app, records, "center");
+    expect(plan.views.map((v) => `${v.path}:${v.referenced}`).sort()).toEqual([
+      "Changes/Shift.lsc:false",
+      "Dictionary.base:true",
+      "Scripts/Evolve.lash:false",
+      "Stats/Velari.phonstats:false",
+    ]);
+
+    // Exclusion always removes matching views
+    const excluded = selectQuartzFiles(plan, [], ["Scripts", "Changes"]);
+    expect(excluded.views.map((v) => v.path).sort()).toEqual(["Dictionary.base", "Stats/Velari.phonstats"]);
+
+    // Modal starts with linked Dictionary.base checked and unlinked files unchecked
+    const modal = new QuartzExportModal(app, records, "center");
+    document.body.appendChild(modal.contentEl);
+    await modal.onOpen();
+    const checkboxes = [...modal.contentEl.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+    const checkedLabels = checkboxes
+      .filter((c) => c.checked)
+      .map((c) => c.parentElement?.textContent ?? "");
+    expect(checkedLabels.some((t) => t.includes("Dictionary.base"))).toBe(true);
+    expect(checkedLabels.some((t) => t.includes("Scripts/Evolve.lash"))).toBe(false);
+
+    // Opt in Stats/Velari.phonstats and export ZIP
+    const statsBox = checkboxes.find((c) => c.parentElement?.textContent?.includes("Stats/Velari.phonstats"))!;
+    statsBox.click();
+    modal.contentEl.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
+    await vi.waitFor(() => expect(createBinary).toHaveBeenCalledOnce());
+    const entries = unzipSync(new Uint8Array(createBinary.mock.calls[0][1]));
+    expect(entries["content/Dictionary.base"]).toBeDefined();
+    expect(entries["content/Stats/Velari.phonstats"]).toBeDefined();
+    expect(entries["content/Scripts/Evolve.lash"]).toBeUndefined();
     modal.contentEl.remove();
   });
 });

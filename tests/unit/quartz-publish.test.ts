@@ -237,4 +237,28 @@ describe("Publishing from Obsidian", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it("allows opting in .base, .phonstats, and .lash views and remembers view choices across sessions", async () => {
+    const { app, open } = setup();
+    await app.vault.create("Dictionary.base", "views:\n  - type: table\n    name: Words\n");
+    await app.vault.create("Stats/Velari.phonstats", '{"inputs":[{"kind":"text","value":"aba"}]}');
+    await app.vault.create("Scripts/Evolve.lash", '"apa" > print\n');
+    const { input, button, connect, modal } = open();
+    await connect();
+    expect(input("view", "Dictionary.base").checked).toBe(false);
+    input("view", "Dictionary.base").click();
+    input("view", "Stats/Velari.phonstats").click();
+    button("Publish").click();
+    await vi.waitFor(() => expect(button("Update site")).toBeDefined());
+    const archive = unzipSync(new Uint8Array(request.mock.calls[1][0].body as ArrayBuffer));
+    expect(archive["content/Dictionary.base"]).toBeDefined();
+    expect(archive["content/Stats/Velari.phonstats"]).toBeDefined();
+    expect(archive["content/Scripts/Evolve.lash"]).toBeUndefined();
+    modal.close();
+    const reopened = open();
+    await reopened.connect();
+    expect(reopened.input("view", "Dictionary.base").checked).toBe(true);
+    expect(reopened.input("view", "Stats/Velari.phonstats").checked).toBe(true);
+    expect(reopened.input("view", "Scripts/Evolve.lash").checked).toBe(false);
+  });
 });

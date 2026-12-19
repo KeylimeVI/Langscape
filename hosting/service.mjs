@@ -63,10 +63,11 @@ async function directory(url, env) {
     'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff'}});
 }
 
-async function render(build, url, bytes) {
+async function render(build, url, bytes, title) {
   const base = new URL(url);
   const endpoint = new URL('http://runner/build');
   endpoint.searchParams.set('baseUrl', base.host + base.pathname.replace(/\/$/, ''));
+  if (title) endpoint.searchParams.set('title', title);
   let result;
   try {
     result = await build(new Request(endpoint, {method:'POST', body:bytes, headers:{'Content-Type':'application/zip'}}));
@@ -92,12 +93,12 @@ async function publish(request, env, build, site, preview) {
   const bytes = await readLimited(request, LIMIT);
   const source = Object.keys(indexZip(bytes));
   for (const folder of meta.folders) {
-    if (!source.some(name => name.startsWith(`content/${folder}/`) && name.endsWith('.md')))
+    if (!source.some(name => name.startsWith(`content/${folder}/`) && /\.(?:md|base|phonstats|lash|lsc)$/i.test(name)))
       throw new Problem(400, 'Only folders containing published notes can appear in the catalogue.');
   }
   const id = crypto.randomUUID();
   const url = siteURL(env, preview ? id : site.slug, preview);
-  const {output, files} = await render(build, url, bytes);
+  const {output, files} = await render(build, url, bytes, meta.title);
   const folderLinks = Object.create(null);
   for (const folder of meta.folders) {
     const path = folder.toLowerCase().replace(/\s/g,'-');

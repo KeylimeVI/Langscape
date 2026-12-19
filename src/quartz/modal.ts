@@ -27,10 +27,13 @@ export class QuartzExportModal extends Modal {
   private review(plan: QuartzExport): void {
     const root = this.contentEl;
     const selected = new Set<string>();
+    const selectedViews = new Set<string>(plan.views.filter((v) => v.referenced).map((v) => v.path));
     const selection = (): QuartzExport => ({
-      ...plan, fonts: plan.fonts.filter(({ path }) => selected.has(path)),
+      ...plan,
+      views: plan.views.filter(({ path }) => selectedViews.has(path)),
+      fonts: plan.fonts.filter(({ path }) => selected.has(path)),
     });
-    const files = [...plan.notes, ...plan.media];
+    const files = [...plan.notes, ...plan.media, ...plan.views.filter((v) => v.referenced)];
     if (plan.notes.length) {
       const details = root.createEl("details");
       details.createEl("summary", { text: t("quartz.contents", {
@@ -41,6 +44,27 @@ export class QuartzExportModal extends Modal {
       root.createEl("p", { cls: "setting-item-description", text: t("quartz.review") });
     } else {
       root.createEl("p", { text: t("quartz.noNotes") });
+    }
+
+    if (plan.views.length) {
+      root.createEl("h3", { text: t("quartz.views") });
+      root.createEl("p", { cls: "setting-item-description", text: t("quartz.viewsHint") });
+      const list = root.createDiv({ cls: "langscape-quartz-files" });
+      for (const item of plan.views) {
+        const row = list.createEl("label", { cls: "langscape-quartz-font" });
+        const box = row.createEl("input", { type: "checkbox" });
+        box.checked = selectedViews.has(item.path);
+        const label = row.createDiv();
+        label.createDiv({ text: item.path });
+        if (item.referenced) {
+          label.createDiv({ cls: "setting-item-description", text: t("quartz.viewReferenced") });
+        }
+        box.addEventListener("change", () => {
+          if (box.checked) selectedViews.add(item.path);
+          else selectedViews.delete(item.path);
+          update();
+        });
+      }
     }
 
     if (plan.fonts.length) {

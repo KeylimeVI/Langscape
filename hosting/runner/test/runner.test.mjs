@@ -50,10 +50,25 @@ test('only referenced local fonts and controlled metadata are accepted', () => {
     'publish: true\npassword: secret', 'publish: true\npublish: false']) {
     assert.throws(() => parseExport(archive({ 'content/index.md': strToU8(`---\n${header}\n---\nSecret`) })), InvalidExport);
   }
-  const markdown = strToU8('---\npublish: true\npermalink: ignored\nlangscape-font: K\nsecret: private\n---\nBody');
+  const markdown = strToU8('---\npublish: true\npermalink: ignored\naliases:\n  - bad\ncssclasses:\n  - evil\nlangscape-font: K\nword: elen\ngloss: star\ntags:\n  - noun\n---\nBody');
   const cleaned = parseExport(archive({ 'content/index.md': markdown })).files.get('content/index.md');
   assert.match(cleaned, /langscape-font/);
-  assert.doesNotMatch(cleaned, /private|ignored/);
+  assert.match(cleaned, /"word":"elen"/);
+  assert.match(cleaned, /"gloss":"star"/);
+  assert.doesNotMatch(cleaned, /permalink|ignored|aliases|cssclasses|evil/);
+  // .base, .phonstats, .lash, and .lsc files are validated and admitted
+  const withViews = archive({
+    'content/Dict.base': strToU8('views:\n  - type: table\n    name: Words\n'),
+    'content/Stats.phonstats': strToU8('{"inputs":[{"kind":"text","value":"apa"}]}'),
+    'content/Run.lash': strToU8('"apa" > print\n'),
+    'content/Rules.lsc': strToU8('lenition:\n  p => b\n'),
+  });
+  assert(parseExport(withViews).files.has('content/Dict.base'));
+  assert(parseExport(withViews).files.has('content/Stats.phonstats'));
+  assert(parseExport(withViews).files.has('content/Run.lash'));
+  assert(parseExport(withViews).files.has('content/Rules.lsc'));
+  assert.throws(() => parseExport(archive({ 'content/Bad.phonstats': strToU8('not-json') })), InvalidExport);
+  assert.throws(() => parseExport(archive({ 'content/Bad.base': strToU8('just a string') })), InvalidExport);
 });
 
 async function start(t) {
@@ -66,6 +81,10 @@ async function start(t) {
     post: (body, target = 'example.org', type = 'application/zip') => fetch(
       `${origin}/build?baseUrl=${encodeURIComponent(target)}`,
       { method: 'POST', headers: { 'content-type': type }, body },
+    ),
+    postWithTitle: (body, target, title) => fetch(
+      `${origin}/build?baseUrl=${encodeURIComponent(target)}&title=${encodeURIComponent(title)}`,
+      { method: 'POST', headers: { 'content-type': 'application/zip' }, body },
     ),
   };
 }
@@ -94,21 +113,29 @@ test('the output file limit includes generated pages and assets', async t => {
   assert.match((await response.json()).error, /750 files/);
 });
 
-test('real Quartz renders isolated sites on both host root and a nested mount', async t => {
-  const { post } = await start(t);
+test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and Lash on root and nested mount', async t => {
+  const { postWithTitle } = await start(t);
   for (const prefix of ['/sites/demo', '']) {
     const alignment = prefix ? 'left' : 'center';
     const extra = prefix ? { 'content/Only First.md': note('Only in first build') } : {};
     const body = archive({
       'langscape.json': config([], alignment),
       'content/index.md': note(`{tree: S(NP, VP)}\n\n[[Grammar Book/Words]]\n\n![[Map.png]]\n\n` +
+        '![[Dict.base]]\n\n![[Stats.phonstats]]\n\n![[Run.lash]]\n\n' +
         '<script>badCode()</script><form><input></form><span onclick="badCode()">Safe text</span>\n\n' +
         '<iframe src="https://invalid.invalid"></iframe><a href="javascript:badCode()">Link</a>'),
-      'content/Grammar Book/Words.md': note('Nested page\n\n[[index]]'),
+      'content/Grammar Book/Words.md': strToU8('---\npublish: true\ntitle: Words\nword: elen\ngloss: star\n---\nNested page\n\n[[index]]'),
+      'content/Dict.base': strToU8('views:\n  - type: table\n    name: Dictionary\n    order:\n      - file.name\n      - word\n      - gloss\n'),
+      'content/Stats.phonstats': strToU8(JSON.stringify({
+        inputs: [{ kind: 'folder-property', folder: 'Grammar Book', property: 'word' }],
+        phonology: { mode: 'custom', groups: [{ name: 'Vowels', phonemes: ['e'], active: true }], lexurgyFile: '', lexurgySelectors: [], caseSensitive: true },
+      })),
+      'content/Run.lash': strToU8('`Grammar Book/$w.md`:word > Rules.lsc > print\n'),
+      'content/Rules.lsc': strToU8('lenition:\n  p => b / a _ a\n'),
       'content/Map.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
       ...extra,
     });
-    const response = await post(body, prefix ? `127.0.0.1:8787${prefix}` : 'demo.example.com');
+    const response = await postWithTitle(body, prefix ? `127.0.0.1:8787${prefix}` : 'demo.example.com', 'Velari Demo');
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
     assert.equal(response.headers.get('content-type'), 'application/zip');
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -120,15 +147,31 @@ test('real Quartz renders isolated sites on both host root and a nested mount', 
       assert(!/^(?:public\/|content\/|langscape\.json)|\.md$/.test(path));
     }
     assert.equal(Boolean(files['only-first.html']), Boolean(prefix));
-    assert.deepEqual(Object.keys(files).filter(path => path.endsWith('.js')), ['static/tree.js']);
+    const jsFiles = Object.keys(files).filter(path => path.endsWith('.js'));
+    assert(jsFiles.includes('static/fetch-data.js'));
+    assert(jsFiles.some(p => /^postscript-[a-f0-9]+\.js$/.test(p)));
+    assert(jsFiles.some(p => /^static\/resource-after-[a-f0-9]+\.js$/.test(p)));
+    assert(files['static/contentIndex.json']);
+    assert(files['dict.base.html']);
+    assert(files['stats.phonstats.html']);
+    assert(files['run.lash.html']);
+    assert(files['rules.lsc.html']);
     const html = strFromU8(files['index.html']);
-    assert(!/invalid\.invalid|badCode|onclick|<form|<iframe|javascript:|<style|<base/i.test(html));
+    assert(!/invalid\.invalid|badCode|onclick|<form|<iframe|javascript:|<style|<base|data-data-fns/i.test(html));
+    assert(html.includes('Velari Demo'));
+    assert(html.includes('class="explorer"'));
+    assert(html.includes('bases-table'));
+    assert(html.includes('langscape-ps-root'));
+    assert(html.includes('langscape-lash-root'));
     assert(html.includes(`data-langscape-tree-align="${alignment}"`));
     assert(html.includes(`href="${prefix}/grammar-book/words"`));
     assert(html.includes(`src="${prefix}/map.png"`));
-    assert(html.includes(`src="${prefix}/static/tree.js"`));
+    assert(html.includes(`src="${prefix}/static/fetch-data.js"`));
     assert(strFromU8(files['grammar-book/index.html']).includes(`href="${prefix}/grammar-book/words"`));
     assert(strFromU8(files['grammar-book/words.html']).includes(`href="${prefix}/"`));
+    assert(strFromU8(files['dict.base.html']).includes('elen'));
+    assert(strFromU8(files['stats.phonstats.html']).includes('langscape-ps-root'));
+    assert(strFromU8(files['run.lash.html']).includes('langscape-lash-pipeline'));
     assert(files['map.png']);
   }
 });
