@@ -92,6 +92,8 @@ Langscape hosting is an invite-only test. With an invitation, Obsidian sends the
 
 **Catalogue:** Sites are unlisted by default. Check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, exclude it or uncheck `publish`.
 
+**Appearance & tiers:** Free hosted sites use Light and Dark mode (with a top-right theme toggle) and display a small **Made with Langscape** link beneath the vault title. Pro sites unlock **Appearance & theme** in the publish modal: 10 curated theme presets (with open-license fonts, artwork, and subtle UI motion), custom accent color, solid background color or vault background image (up to 4 MB), sanitized custom CSS (up to 16 KB, with `@import` and external `url()` directives stripped), and the option to hide the Langscape link.
+
 **Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
 
-Limits during the test: one site per invitation, an upload of at most 10 MB, a built site of at most 20 MiB and 750 files, and 12 builds per hour. Sites can't run their own scripts, styles, themes or Quartz plugins.
+Limits during the test: one site per invitation, an upload of at most 10 MB, a built site of at most 20 MiB and 750 files, and 12 builds per hour. Sites can't run their own scripts, external CSS imports, or arbitrary Quartz plugins.

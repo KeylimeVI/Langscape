@@ -26,9 +26,10 @@ registerHooks({
 });
 
 try {
-  const { files, config } = parseExport(await readFile('../source.zip'));
+  const { files, config, theme, bgFile } = parseExport(await readFile('../source.zip'));
   const baseUrl = process.argv[2];
   const pageTitle = process.argv[3] || 'Langscape';
+  const plan = process.argv[4] === 'paid' ? 'paid' : 'free';
   for (const [path, data] of files) {
     if (path !== 'langscape.json') await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data, { flag: 'wx' });
@@ -37,7 +38,7 @@ try {
   const { default: build } = await import(renderer);
   const { Mutex } = await import('./.engine/node_modules/async-mutex/index.mjs');
   await build({ directory: 'content', output: 'public', concurrency: 1, baseDir: '' }, new Mutex(), () => {});
-  await writeFile('../result.zip', await siteZip(baseUrl), { flag: 'wx' });
+  await writeFile('../result.zip', await siteZip(baseUrl, { plan, theme, bgFile }), { flag: 'wx' });
 } catch (error) {
   // Only numeric classifications cross the process boundary. The server always
   // discards stdout and stderr, which may include private note text or paths.

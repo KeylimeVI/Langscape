@@ -28,8 +28,10 @@ const live = siteURL(env,'alpha');
 
 before(async () => {
   Object.assign(env, {DB:await mf.getD1Database('DB'),FILES:await mf.getR2Bucket('FILES')});
-  const schema = await readFile(new URL('../migrations/0001_catalogue.sql',import.meta.url),'utf8');
-  await env.DB.exec(schema.replace(/^--.*$/gm,'').replaceAll('\n',' ').replaceAll(';',';\n').trim());
+  for (const migration of ['0001_catalogue.sql', '0002_themes_and_plans.sql']) {
+    const schema = await readFile(new URL(`../migrations/${migration}`,import.meta.url),'utf8');
+    await env.DB.exec(schema.replace(/^--.*$/gm,'').replaceAll('\n',' ').replaceAll(';',';\n').trim());
+  }
   await env.DB.prepare('INSERT INTO sites(slug,token_hash) VALUES (?,?)').bind('alpha', createHash('sha256').update(token).digest('hex')).run();
 });
 after(async () => { await mf.dispose(); });
@@ -117,4 +119,52 @@ test('moderation, hourly quotas and wildcard host isolation', async () => {
   assert.equal((await request('/api/site',{headers:auth})).status,403);
   assert.equal((await get('https://alpha.example.org/')).status,404);
   env.SITE_DOMAIN = oldDomain;
+  await env.DB.prepare('UPDATE sites SET suspended=0,delisted=0,builds=0').run();
+});
+
+test('plan tiers enforce free defaults and persist paid theme configuration', async () => {
+  const freeInfo = await (await request('/api/site', { headers: auth })).json();
+  assert.equal(freeInfo.plan, 'free');
+  assert.equal(freeInfo.presets.length, 10);
+  assert.equal(freeInfo.theme.preset, '');
+
+  const themedInput = zip({
+    'content/index.md': 'home',
+    'content/My Words/Detail.md': 'page',
+    'langscape-theme.json': JSON.stringify({
+      preset: 'vellum-codex',
+      accentColor: '#7c2d12',
+      backgroundColor: '#f5efe2',
+      backgroundImage: '',
+      customCss: 'article h1 { letter-spacing: 0.04em; }',
+      hideWatermark: true,
+    }),
+  });
+
+  // Free plan sends plan=free to runner and does not persist paid theme.
+  let seenPlan = '';
+  const freePub = await upload('publish', listing, async req => {
+    seenPlan = new URL(req.url).searchParams.get('plan');
+    return render();
+  }, themedInput);
+  assert.equal(freePub.status, 200);
+  assert.equal(seenPlan, 'free');
+  const afterFree = await (await request('/api/site', { headers: auth })).json();
+  assert.equal(afterFree.theme.preset, '');
+  assert.equal(afterFree.theme.hideWatermark, false);
+
+  // Upgrade to paid plan: sends plan=paid and persists sanitized theme.
+  await env.DB.prepare("UPDATE sites SET plan='paid' WHERE slug='alpha'").run();
+  const paidPub = await upload('publish', listing, async req => {
+    seenPlan = new URL(req.url).searchParams.get('plan');
+    return render();
+  }, themedInput);
+  assert.equal(paidPub.status, 200);
+  assert.equal(seenPlan, 'paid');
+  const afterPaid = await (await request('/api/site', { headers: auth })).json();
+  assert.equal(afterPaid.plan, 'paid');
+  assert.equal(afterPaid.theme.preset, 'vellum-codex');
+  assert.equal(afterPaid.theme.accentColor, '#7c2d12');
+  assert.equal(afterPaid.theme.hideWatermark, true);
+  assert.match(afterPaid.theme.customCss, /letter-spacing/);
 });

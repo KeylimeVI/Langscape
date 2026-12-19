@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { InvalidExport, parseExport, validBaseUrl } from '../input.mjs';
 import { createRunner } from '../server.mjs';
+import { sanitizeCustomCss } from '../themes/css-sanitize.mjs';
+import { THEME_PRESETS } from '../themes/registry.mjs';
 
 const note = body => strToU8(`---\npublish: true\ntitle: Demo\n---\n${body}`);
 const config = (fonts = [], treeAlignment = 'left') => strToU8(JSON.stringify({ fonts, treeAlignment }));
@@ -82,8 +84,8 @@ async function start(t) {
       `${origin}/build?baseUrl=${encodeURIComponent(target)}`,
       { method: 'POST', headers: { 'content-type': type }, body },
     ),
-    postWithTitle: (body, target, title) => fetch(
-      `${origin}/build?baseUrl=${encodeURIComponent(target)}&title=${encodeURIComponent(title)}`,
+    postWithTitle: (body, target, title, plan) => fetch(
+      `${origin}/build?baseUrl=${encodeURIComponent(target)}&title=${encodeURIComponent(title)}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}`,
       { method: 'POST', headers: { 'content-type': 'application/zip' }, body },
     ),
   };
@@ -173,5 +175,87 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(strFromU8(files['stats.phonstats.html']).includes('langscape-ps-root'));
     assert(strFromU8(files['run.lash.html']).includes('langscape-lash-pipeline'));
     assert(files['map.png']);
+    // Free-tier default: watermark is shown below vault title, and darkmode toggle is hoisted out of sidebars.
+    assert(html.includes('class="langscape-watermark"'));
+    assert(html.includes('href="https://keylimevi.github.io/Langscape/"'));
+    assert(html.includes('<button class="darkmode"'));
+    assert(!files['static/theme.css']);
   }
+});
+
+test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy script vectors while preserving safe rules', () => {
+  const safe = sanitizeCustomCss([
+    '/* comment */',
+    '@import url("https://evil.example/a.css");',
+    '@charset "utf-8";',
+    'article h1 { letter-spacing: 0.05em; color: #334455; }',
+    '.evil1 { background: url(https://evil.example/track.png); }',
+    '.evil2 { background: \\75\\72\\6c(https://evil.example/x.png); }',
+    '.evil3 { width: expression(alert(1)); behavior: url(x.htc); -moz-binding: url(x.xml); }',
+    '.evil4 { content: "</style><script>alert(1)</script>"; }',
+  ].join('\n'));
+  assert.match(safe, /letter-spacing:\s*0\.05em/);
+  assert.doesNotMatch(safe, /@import|@charset|evil\.example|expression|behavior|-moz-binding|<\/style/i);
+  assert.equal(THEME_PRESETS.length, 10);
+});
+
+test('free plan ignores paid themes and enforces watermark, while paid plan emits preset assets, background image, custom CSS, and optional watermark removal', async t => {
+  const { postWithTitle, origin } = await start(t);
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+  // Invalid theme inputs are rejected at parse time
+  assert.throws(() => parseExport(archive({ 'langscape-theme/bg.png': pixel })), InvalidExport);
+  assert.throws(() => parseExport(archive({
+    'langscape-theme.json': strToU8(JSON.stringify({ accentColor: 'red' })),
+  })), InvalidExport);
+  assert.throws(() => parseExport(archive({
+    'langscape-theme.json': strToU8(JSON.stringify({ unknownKey: true })),
+  })), InvalidExport);
+
+  // Invalid plan query rejected
+  const badPlan = await fetch(`${origin}/build?baseUrl=demo.example.com&plan=enterprise`, {
+    method: 'POST', headers: { 'content-type': 'application/zip' }, body: archive(),
+  });
+  assert.equal(badPlan.status, 400);
+
+  const themedBody = archive({
+    'langscape-theme.json': strToU8(JSON.stringify({
+      preset: 'celestial-observatory',
+      accentColor: '#c9a227',
+      backgroundColor: '',
+      backgroundImage: 'langscape-theme/bg.png',
+      customCss: '@import url("https://evil.example/x.css");\narticle h1 { letter-spacing: 0.06em; }\n.x { background: url(https://evil.example/p.png); }',
+      hideWatermark: true,
+    })),
+    'langscape-theme/bg.png': pixel,
+  });
+
+  // 1. Free plan ignores paid theme & forces watermark ON
+  const freeRes = await postWithTitle(themedBody, 'demo.example.com', 'Free Vault', 'free');
+  assert.equal(freeRes.status, 200);
+  const freeFiles = unzipSync(Buffer.from(await freeRes.arrayBuffer()));
+  assert.equal(freeFiles['static/theme.css'], undefined);
+  assert.equal(freeFiles['static/theme-bg.png'], undefined);
+  assert(!Object.keys(freeFiles).some(k => k.startsWith('static/theme-assets/')));
+  const freeHtml = strFromU8(freeFiles['index.html']);
+  assert(freeHtml.includes('class="langscape-watermark"'));
+  assert(freeHtml.includes('Made with Langscape'));
+
+  // 2. Paid plan renders preset assets, custom background image, sanitized custom CSS, and hides watermark
+  const paidRes = await postWithTitle(themedBody, 'demo.example.com', 'Paid Vault', 'paid');
+  assert.equal(paidRes.status, 200, paidRes.ok ? '' : await paidRes.text());
+  const paidFiles = unzipSync(Buffer.from(await paidRes.arrayBuffer()));
+  assert(paidFiles['static/theme.css']);
+  assert(paidFiles['static/theme-bg.png']);
+  assert(paidFiles['static/theme-assets/b-carina-nebula.webp']);
+  assert(paidFiles['static/theme-assets/b-marcellus.woff2']);
+  const themeCss = strFromU8(paidFiles['static/theme.css']);
+  assert(themeCss.includes('#c9a227'));
+  assert(themeCss.includes('url("./theme-bg.png")'));
+  assert(themeCss.includes('letter-spacing: 0.06em'));
+  assert.doesNotMatch(themeCss, /evil\.example|@import/i);
+  const paidHtml = strFromU8(paidFiles['index.html']);
+  assert(paidHtml.includes('href="/static/theme.css"'));
+  assert(!paidHtml.includes('langscape-watermark'));
+  assert(paidHtml.includes('<button class="darkmode"'));
 });

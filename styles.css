@@ -4494,6 +4494,129 @@ body.langscape-v-dragging * {
   gap: var(--size-4-2);
 }
 
+.langscape-publish-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  margin-bottom: var(--size-4-2);
+  background: var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.langscape-publish-plan.is-paid {
+  background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+  color: var(--text-accent);
+}
+
+.langscape-theme-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-2);
+}
+
+.langscape-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.langscape-theme-card:hover {
+  border-color: var(--interactive-accent);
+}
+
+.langscape-theme-card.is-selected {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+.langscape-theme-card input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.langscape-theme-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.langscape-theme-card-name {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.langscape-theme-swatches {
+  display: inline-flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.langscape-theme-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 22%, transparent);
+}
+
+.langscape-theme-card-desc {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.langscape-theme-controls {
+  display: grid;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+}
+
+.langscape-theme-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.langscape-theme-row input[type="color"] {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  cursor: pointer;
+}
+
+.langscape-theme-row select {
+  max-width: 100%;
+}
+
+.langscape-theme-css {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  min-height: 76px;
+  resize: vertical;
+}
+
+.langscape-theme-locked {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
 /* ==========================================================================
    Phoneme statistics viewer (.phonstats)
    ========================================================================== */

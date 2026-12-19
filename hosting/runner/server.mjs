@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:f
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { INPUT_LIMIT, OUTPUT_LIMIT, validBaseUrl, validTitle } from './input.mjs';
+import { INPUT_LIMIT, OUTPUT_LIMIT, validBaseUrl, validPlan, validTitle } from './input.mjs';
 
 const root = import.meta.dirname;
 const engine = join(root, '.engine');
@@ -14,7 +14,7 @@ function fail(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
-async function build(buf, baseUrl, pageTitle, res) {
+async function build(buf, baseUrl, pageTitle, plan, res) {
   const job = await mkdtemp(join(tmpdir(), 'langscape-'));
   const cwd = join(job, 'project');
   try {
@@ -34,7 +34,7 @@ async function build(buf, baseUrl, pageTitle, res) {
       ...[...writable, 'langscape.json', 'quartz.config.yaml'].map(name =>
         `--allow-fs-write=${join(cwd, name)}`),
       `--allow-fs-write=${join(job, 'result.zip')}`, join(root, 'build.mjs'), baseUrl,
-      pageTitle,
+      pageTitle, plan,
     ], { cwd, stdio: 'ignore', env: { CI: 'true', HOME: job, TMPDIR: job, TZ: 'UTC' } });
     // No inherited credentials, shell, child process or worker permission.
     const abort = () => child.kill('SIGKILL');
@@ -66,12 +66,21 @@ export function createRunner() {
     }
     if (req.method !== 'POST' || !req.url.startsWith('/build?')) return fail(res, 404, 'Not found.');
     const params = new URLSearchParams(req.url.slice(7));
+    const allowedKeys = new Set(['baseUrl', 'title', 'plan']);
+    for (const key of params.keys()) {
+      if (!allowedKeys.has(key)) return fail(res, 400, 'Invalid query parameter.');
+    }
+    if (params.getAll('baseUrl').length !== 1 || params.getAll('title').length > 1 || params.getAll('plan').length > 1) {
+      return fail(res, 400, 'Invalid query parameter.');
+    }
     const baseUrl = params.get('baseUrl');
     const rawTitle = params.get('title');
-    const allowedParamCount = rawTitle !== null ? 2 : 1;
-    if (params.size !== allowedParamCount || !validBaseUrl(baseUrl)) return fail(res, 400, 'Invalid baseUrl.');
+    const rawPlan = params.get('plan');
+    if (!validBaseUrl(baseUrl)) return fail(res, 400, 'Invalid baseUrl.');
     if (rawTitle !== null && !validTitle(rawTitle)) return fail(res, 400, 'Invalid title.');
+    if (rawPlan !== null && !validPlan(rawPlan)) return fail(res, 400, 'Invalid plan.');
     const pageTitle = rawTitle ? rawTitle.trim() : 'Langscape';
+    const plan = rawPlan ?? 'free';
     if (req.headers['content-type'] !== 'application/zip' || req.headers['content-encoding']) {
       return fail(res, 415, 'Expected an application/zip export.');
     }
@@ -86,7 +95,7 @@ export function createRunner() {
         if (length > INPUT_LIMIT) return fail(res, 413, 'Export exceeds 10 MB.');
         chunks.push(chunk);
       }
-      const result = await build(Buffer.concat(chunks), baseUrl, pageTitle, res);
+      const result = await build(Buffer.concat(chunks), baseUrl, pageTitle, plan, res);
       if (!result || res.destroyed) return;
       const { code, zip } = result;
       if (code === 2) return fail(res, 400, 'Invalid Langscape export. Check published notes, fonts and file paths.');

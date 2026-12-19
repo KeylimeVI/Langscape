@@ -4,15 +4,28 @@ import { fileURLToPath } from 'node:url';
 import { parse, parseFragment, serializeOuter } from 'parse5';
 import { zipSync } from 'fflate';
 import { FILE_LIMIT, FONT, MEDIA, OUTPUT_LIMIT, validPath } from './input.mjs';
+import { buildThemeCss } from './themes/css-sanitize.mjs';
+import { getThemePreset } from './themes/registry.mjs';
 
 export class SiteTooLarge extends Error {}
 const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.css$/;
-const HOSTED_CSS = Buffer.from(
-  '.page > #quartz-body .sidebar{padding-top:1.5rem}' +
-  '.page > #quartz-body .page-header{margin-top:1.5rem}' +
-  '.page > #quartz-body .page-header .article-title{margin-top:0.4rem}' +
-  '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem}.page > #quartz-body .page-header{margin-top:0}}\n',
-);
+const LANGSCAPE_HOME_URL = 'https://keylimevi.github.io/Langscape/';
+const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.url));
+const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
+const HOSTED_CSS = Buffer.from([
+  '.page > #quartz-body .sidebar{padding-top:1.5rem}',
+  '.page > #quartz-body .sidebar.right{padding-top:3.75rem!important}',
+  '.page > #quartz-body .page-header{margin-top:1.5rem}',
+  '.page > #quartz-body .page-header .article-title{margin-top:0.4rem}',
+  '.langscape-brand{display:flex;flex-direction:column;gap:0.2rem}',
+  '.langscape-brand .page-title{margin:0}',
+  '.langscape-watermark{display:inline-flex;align-items:center;width:fit-content;font-size:0.74rem;line-height:1.25;letter-spacing:0.01em;color:var(--gray);opacity:0.82;text-decoration:none;background:none!important;padding:0;transition:color 0.16s ease,opacity 0.16s ease}',
+  '.langscape-watermark:hover{color:var(--secondary);opacity:1;text-decoration:underline}',
+  '.page > button.darkmode{position:fixed;top:1rem;right:1.25rem;z-index:40;width:2.25rem;height:2.25rem;border-radius:999px;background:var(--light);border:1px solid var(--lightgray);box-shadow:0 2px 8px rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:border-color 0.2s ease,transform 0.2s ease,box-shadow 0.2s ease,background-color 0.2s ease}',
+  '.page > button.darkmode:hover{border-color:var(--secondary);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,0.14)}',
+  '.page > button.darkmode svg{position:static;width:18px;height:18px;top:auto}',
+  '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem;padding-right:3.5rem!important;box-sizing:border-box}.page > #quartz-body .sidebar.right{padding-top:0!important}.page > #quartz-body .page-header{margin-top:0}.page > button.darkmode{top:0.75rem;right:0.75rem}}',
+].join('') + '\n');
 const elements = new Set(('div span main article header section nav footer aside details summary ' +
   'h1 h2 h3 h4 h5 h6 a abbr b bdi bdo blockquote br cite code dd del dfn dl dt em figcaption ' +
   'figure hr i ins kbd li mark ol p pre q rp rt ruby s samp small strong sub sup time u ul var wbr ' +
@@ -97,7 +110,40 @@ function cleanChildren(parent, page, prefix) {
   });
 }
 
-export function cleanPage(html, page, prefix, styles, scripts) {
+function hasClass(node, token) {
+  const cls = node?.attrs?.find(a => a.name === 'class')?.value ?? '';
+  return cls.split(/\s+/).includes(token);
+}
+
+function findNodeWithParent(root, predicate) {
+  for (let i = 0; i < (root.childNodes?.length ?? 0); i++) {
+    const child = root.childNodes[i];
+    if (predicate(child)) return { parent: root, node: child, index: i };
+    const found = findNodeWithParent(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+function hoistDarkmodeButton(body) {
+  const found = findNodeWithParent(body, node => node.tagName === 'button' && hasClass(node, 'darkmode'));
+  if (!found) return;
+  found.parent.childNodes.splice(found.index, 1);
+  const pageContainer = findNodeWithParent(body, node => node.tagName === 'div' && hasClass(node, 'page'))?.node ?? body;
+  pageContainer.childNodes.push(found.node);
+}
+
+function injectWatermark(body) {
+  const found = findNodeWithParent(body, node => node.tagName === 'h2' && hasClass(node, 'page-title'));
+  if (!found) return;
+  const wrapper = parseFragment(
+    `<div class="langscape-brand"><a class="langscape-watermark" href="${LANGSCAPE_HOME_URL}" target="_blank" rel="noopener noreferrer">Made with Langscape</a></div>`,
+  ).childNodes[0];
+  wrapper.childNodes.unshift(found.node);
+  found.parent.childNodes[found.index] = wrapper;
+}
+
+export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true } = {}) {
   const doc = parse(html);
   const root = doc.childNodes.find(node => node.tagName === 'html');
   const head = root.childNodes.find(node => node.tagName === 'head');
@@ -107,6 +153,8 @@ export function cleanPage(html, page, prefix, styles, scripts) {
   head.attrs = [];
   body.attrs = body.attrs.filter(a => ['data-slug', 'data-basepath'].includes(a.name));
   cleanChildren(body, page, prefix);
+  hoistDarkmodeButton(body);
+  if (showWatermark) injectWatermark(body);
   // Both prefix and filenames come from narrow allowlists, never authored HTML.
   head.childNodes = parseFragment('<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     styles.map(file => `<link rel="stylesheet" href="${prefix}/${file}">`).join('') +
@@ -152,8 +200,12 @@ async function loadTrustedEngineScripts() {
   return { files: map, prescripts, postscripts, beforeResources, afterResources };
 }
 
-export async function siteZip(baseUrl) {
+export async function siteZip(baseUrl, { plan = 'free', theme = null, bgFile = null } = {}) {
   const prefix = new URL(`https://${baseUrl}`).pathname.replace(/\/$/, '');
+  const isPaid = plan === 'paid';
+  const activeTheme = isPaid && theme ? theme : null;
+  const activeBgFile = isPaid && bgFile ? bgFile : null;
+  const showWatermark = !(isPaid && activeTheme?.hideWatermark === true);
   const files = Object.create(null);
   // Copy ONLY trusted executable scripts compiled during the offline image build.
   const scripts = await loadTrustedEngineScripts();
@@ -169,6 +221,31 @@ export async function siteZip(baseUrl) {
   size += fetchDataJs.length;
   files['static/hosted.css'] = HOSTED_CSS;
   size += HOSTED_CSS.length;
+
+  let hasThemeStylesheet = false;
+  if (activeTheme) {
+    const preset = activeTheme.preset ? getThemePreset(activeTheme.preset) : null;
+    for (const assetName of preset?.assets ?? []) {
+      if (!THEME_ASSET_NAME.test(assetName)) throw new Error('Invalid theme asset name');
+      const assetData = await readFile(join(THEME_ASSETS_DIR, assetName));
+      size += assetData.length;
+      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
+      files[`static/theme-assets/${assetName}`] = assetData;
+    }
+    if (activeBgFile) {
+      size += activeBgFile.bytes.length;
+      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
+      files[`static/${activeBgFile.filename}`] = activeBgFile.bytes;
+    }
+    const themeCss = buildThemeCss(activeTheme, preset, activeBgFile?.filename ?? '');
+    if (themeCss) {
+      const themeBuf = Buffer.from(themeCss, 'utf8');
+      size += themeBuf.length;
+      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
+      files['static/theme.css'] = themeBuf;
+      hasThemeStylesheet = true;
+    }
+  }
 
   const styles = [];
   const pages = [];
@@ -194,12 +271,13 @@ export async function siteZip(baseUrl) {
     files[file] = await readFile(path);
   }
   if (!files['index.html'] || !styles.length) throw new Error('Incomplete output');
-  // Preserve the Quartz cascade: base, components, then plugin styles.
+  // Preserve the Quartz cascade: base, components, then plugin styles, then hosted & paid theme overrides.
   styles.sort((a, b) => Number(b.startsWith('index-')) - Number(a.startsWith('index-')) || a.localeCompare(b));
   styles.push('static/hosted.css');
+  if (hasThemeStylesheet) styles.push('static/theme.css');
   for (const page of pages) {
     size -= files[page].length;
-    files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles, scripts));
+    files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles, scripts, { showWatermark }));
     size += files[page].length;
     if (size > OUTPUT_LIMIT) throw new SiteTooLarge();
   }

@@ -261,4 +261,70 @@ describe("Publishing from Obsidian", () => {
     expect(reopened.input("view", "Stats/Velari.phonstats").checked).toBe(true);
     expect(reopened.input("view", "Scripts/Evolve.lash").checked).toBe(false);
   });
+
+  it("locks theme customization on free sites and bundles paid preset, colors, vault background, custom CSS, and watermark option", async () => {
+    const { app, open } = setup();
+    await app.vault.create("Media/parchment.png", "PNGDATA");
+
+    // Free plan locks customization and never bundles langscape-theme.json
+    const freeModal = open();
+    await freeModal.connect();
+    expect(freeModal.root.querySelector(".langscape-publish-plan")?.textContent).toBe("Free tier");
+    expect(freeModal.root.querySelector(".langscape-theme-locked")).not.toBeNull();
+    expect(freeModal.root.querySelector('[name="themePreset"]')).toBeNull();
+    freeModal.modal.close();
+
+    // Paid plan enables presets, accent color, vault background image, custom CSS, and watermark toggle
+    request.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        ...site,
+        plan: "paid",
+        theme: {
+          preset: "vellum-codex",
+          accentColor: "#7c2d12",
+          backgroundColor: "",
+          backgroundImage: "",
+          customCss: "",
+          hideWatermark: false,
+        },
+      },
+    });
+    const paidModal = open();
+    await paidModal.connect();
+    expect(paidModal.root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
+    expect(paidModal.input("themePreset", "vellum-codex").checked).toBe(true);
+    expect(paidModal.input("accentEnabled").checked).toBe(true);
+    expect(paidModal.input("accentColor").value).toBe("#7c2d12");
+
+    // Switch to another preset, pick vault background image, add custom CSS, and hide watermark
+    paidModal.input("themePreset", "celestial-observatory").click();
+    const bgMode = paidModal.root.querySelector<HTMLSelectElement>('[name="bgMode"]')!;
+    bgMode.value = "image";
+    bgMode.dispatchEvent(new Event("change", { bubbles: true }));
+    const bgSelect = paidModal.root.querySelector<HTMLSelectElement>('[name="backgroundImage"]')!;
+    bgSelect.value = "Media/parchment.png";
+    bgSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    const cssArea = paidModal.root.querySelector<HTMLTextAreaElement>('[name="customCss"]')!;
+    cssArea.value = "article p { line-height: 1.85; }";
+    paidModal.input("hideWatermark").click();
+
+    expect(paidModal.root.querySelector("ul")!.textContent).toContain("Media/parchment.png");
+    paidModal.button("Publish").click();
+    await vi.waitFor(() => expect(paidModal.button("Update site")).toBeDefined());
+
+    const archive = unzipSync(new Uint8Array(request.mock.calls[2][0].body as ArrayBuffer));
+    expect(archive["langscape-theme/bg.png"]).toBeDefined();
+    expect(new TextDecoder().decode(archive["langscape-theme/bg.png"])).toBe("PNGDATA");
+    const themeJson = JSON.parse(new TextDecoder().decode(archive["langscape-theme.json"]));
+    expect(themeJson).toEqual({
+      preset: "celestial-observatory",
+      accentColor: "#7c2d12",
+      backgroundColor: "",
+      backgroundImage: "langscape-theme/bg.png",
+      customCss: "article p { line-height: 1.85; }",
+      hideWatermark: true,
+    });
+    paidModal.modal.close();
+  });
 });

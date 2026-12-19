@@ -1,11 +1,15 @@
-import { Modal, Notice, type App } from "obsidian";
+import { Modal, Notice, type App, type TFile } from "obsidian";
 import type { FontRecord } from "../fonts/css";
 import { t } from "../i18n";
 import type { TreeAlignment } from "../trees/render";
 import { confirmAction } from "../ui/modals";
 import { describeError } from "../utils/errors";
-import { exportSize, planQuartzExport, quartzArchive, selectQuartzFiles, type QuartzExport } from "./export";
+import {
+  exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, selectQuartzFiles,
+  type QuartzExport, type ThemeArchiveOptions,
+} from "./export";
 import { connectPublisher, metadataHeader, savedInvite, type Publisher, type SiteMetadata } from "./publish-client";
+import { CUSTOM_CSS_LIMIT, DEFAULT_THEME_PRESETS, EMPTY_THEME, isValidHexColor, type SiteTheme } from "./themes";
 
 const ORIGIN_KEY = "langscape-publish-origin";
 
@@ -95,9 +99,10 @@ export class PublishModal extends Modal {
         if (this.closed) return;
         status.textContent = t("quartz.scanning");
         const plan = await planQuartzExport(this.app, this.fonts, this.alignment);
+        const bgImages = publisher.site.plan === "paid" ? await listThemeBackgroundImages(this.app) : [];
         if (this.closed) return;
         connection.remove();
-        this.editor(publisher, plan);
+        this.editor(publisher, plan, bgImages);
       } catch (error) {
         connection.disabled = false;
         status.textContent = describeError(error);
@@ -105,8 +110,9 @@ export class PublishModal extends Modal {
     });
   }
 
-  private editor(publisher: Publisher, plan: QuartzExport): void {
+  private editor(publisher: Publisher, plan: QuartzExport, bgImages: TFile[]): void {
     const { site, origin } = publisher;
+    const isPaid = site.plan === "paid";
     const key = `langscape-publish:${origin}:${site.slug}`;
     const saved = this.app.loadLocalStorage(key);
     const paths = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
@@ -114,6 +120,10 @@ export class PublishModal extends Modal {
     const excludes = paths(saved?.exclude);
     const form = this.contentEl.createEl("fieldset");
     const live = form.createDiv({ cls: "langscape-publish-site" });
+    form.createDiv({
+      cls: `langscape-publish-plan${isPaid ? " is-paid" : ""}`,
+      text: t(isPaid ? "publish.planPaid" : "publish.planFree"),
+    });
     const title = field(form, "title", t("publish.title"), site.title || site.slug);
     title.maxLength = 80;
 
@@ -140,6 +150,136 @@ export class PublishModal extends Modal {
     fonts.hidden = !plan.fonts.length;
     hint(fonts, t("quartz.license"));
     const selectedFonts = choices(fonts, "font", plan.fonts.map((f) => f.path), paths(saved?.fonts));
+
+    const appearance = section(form, t("publish.appearance"));
+    const presets = site.presets?.length ? site.presets : DEFAULT_THEME_PRESETS;
+    const initialTheme: SiteTheme = isPaid && site.theme ? { ...EMPTY_THEME, ...site.theme } : { ...EMPTY_THEME };
+    const savedBgPath = typeof saved?.backgroundImagePath === "string" ? saved.backgroundImagePath : "";
+    const bgByPath = new Map(bgImages.map((file) => [file.path, file]));
+
+    let readThemeBundle: () => { bundle?: ThemeArchiveOptions; bgFile?: TFile; bgPath: string } = () => ({ bgPath: "" });
+    if (!isPaid) {
+      hint(appearance, t("publish.freeThemeHint"));
+      const previewGrid = appearance.createDiv({ cls: "langscape-theme-presets langscape-theme-locked" });
+      for (const preset of presets) {
+        const card = previewGrid.createDiv({ cls: "langscape-theme-card" });
+        const top = card.createDiv({ cls: "langscape-theme-card-top" });
+        top.createSpan({ cls: "langscape-theme-card-name", text: preset.name });
+        const swatches = top.createSpan({ cls: "langscape-theme-swatches" });
+        for (const color of preset.swatches) {
+          const dot = swatches.createSpan({ cls: "langscape-theme-swatch" });
+          dot.style.backgroundColor = color;
+        }
+        card.createDiv({ cls: "langscape-theme-card-desc", text: preset.tagline });
+      }
+    } else {
+      hint(appearance, t("publish.paidThemeHint"));
+      appearance.createEl("strong", { text: t("publish.preset") });
+      const presetGrid = appearance.createDiv({ cls: "langscape-theme-presets" });
+      const allPresets = [
+        {
+          id: "",
+          name: t("publish.presetDefault"),
+          tagline: t("publish.presetDefaultTagline"),
+          swatches: ["#faf8f8", "#284b63", "#161618"] as [string, string, string],
+        },
+        ...presets,
+      ];
+      const presetCards: { id: string; card: HTMLLabelElement; radio: HTMLInputElement }[] = [];
+      for (const preset of allPresets) {
+        const card = presetGrid.createEl("label", { cls: "langscape-theme-card" });
+        const radio = card.createEl("input", { type: "radio", attr: { name: "themePreset", value: preset.id } });
+        radio.checked = initialTheme.preset === preset.id;
+        const top = card.createDiv({ cls: "langscape-theme-card-top" });
+        top.createSpan({ cls: "langscape-theme-card-name", text: preset.name });
+        const swatches = top.createSpan({ cls: "langscape-theme-swatches" });
+        for (const color of preset.swatches) {
+          const dot = swatches.createSpan({ cls: "langscape-theme-swatch" });
+          dot.style.backgroundColor = color;
+        }
+        card.createDiv({ cls: "langscape-theme-card-desc", text: preset.tagline });
+        presetCards.push({ id: preset.id, card, radio });
+      }
+      const syncPresetCards = () => {
+        for (const entry of presetCards) entry.card.toggleClass("is-selected", entry.radio.checked);
+      };
+      syncPresetCards();
+
+      const controls = appearance.createDiv({ cls: "langscape-theme-controls" });
+      const accentRow = controls.createDiv({ cls: "langscape-theme-row" });
+      const accentEnabled = checkbox(accentRow, "accentEnabled", t("publish.accentUse"), isValidHexColor(initialTheme.accentColor));
+      const accentInput = accentRow.createEl("input", { type: "color", attr: { name: "accentColor", "aria-label": t("publish.accentColor") } });
+      accentInput.value = isValidHexColor(initialTheme.accentColor) ? initialTheme.accentColor : "#284b63";
+      accentInput.hidden = !accentEnabled.checked;
+
+      const bgRow = controls.createDiv({ cls: "langscape-theme-row" });
+      bgRow.createSpan({ text: t("publish.background") });
+      const bgMode = bgRow.createEl("select", { attr: { name: "bgMode", "aria-label": t("publish.background") } });
+      bgMode.createEl("option", { value: "default", text: t("publish.bgDefault") });
+      bgMode.createEl("option", { value: "color", text: t("publish.bgColor") });
+      bgMode.createEl("option", { value: "image", text: t("publish.bgImage") });
+
+      const bgColorInput = bgRow.createEl("input", { type: "color", attr: { name: "backgroundColor", "aria-label": t("publish.bgColor") } });
+      bgColorInput.value = isValidHexColor(initialTheme.backgroundColor) ? initialTheme.backgroundColor : "#faf8f8";
+
+      const bgImageSelect = bgRow.createEl("select", { attr: { name: "backgroundImage", "aria-label": t("publish.bgImagePick") } });
+      if (!bgImages.length) {
+        bgImageSelect.createEl("option", { value: "", text: t("publish.bgImageNone") });
+      } else {
+        bgImageSelect.createEl("option", { value: "", text: t("publish.bgImagePick") });
+        for (const img of bgImages) bgImageSelect.createEl("option", { value: img.path, text: img.path });
+      }
+
+      if (initialTheme.backgroundImage && savedBgPath && bgByPath.has(savedBgPath)) {
+        bgMode.value = "image";
+        bgImageSelect.value = savedBgPath;
+      } else if (isValidHexColor(initialTheme.backgroundColor)) {
+        bgMode.value = "color";
+      } else {
+        bgMode.value = "default";
+      }
+
+      const syncBgControls = () => {
+        accentInput.hidden = !accentEnabled.checked;
+        bgColorInput.hidden = bgMode.value !== "color";
+        bgImageSelect.hidden = bgMode.value !== "image";
+      };
+      syncBgControls();
+
+      const cssLabel = controls.createEl("label", { cls: "langscape-publish-field", text: t("publish.customCss") });
+      const customCss = cssLabel.createEl("textarea", {
+        cls: "langscape-theme-css",
+        attr: { name: "customCss", maxlength: String(CUSTOM_CSS_LIMIT), rows: "4", placeholder: "article h1 { letter-spacing: 0.03em; }" },
+      });
+      customCss.value = initialTheme.customCss;
+      hint(controls, t("publish.customCssHint"));
+
+      const hideWatermark = checkbox(controls, "hideWatermark", t("publish.hideWatermark"), initialTheme.hideWatermark);
+
+      readThemeBundle = () => {
+        const pickedPreset = presetCards.find((entry) => entry.radio.checked)?.id ?? "";
+        const pickedBgPath = bgMode.value === "image" ? bgImageSelect.value : "";
+        const pickedBgFile = pickedBgPath ? bgByPath.get(pickedBgPath) : undefined;
+        const theme: SiteTheme = {
+          preset: pickedPreset,
+          accentColor: accentEnabled.checked && isValidHexColor(accentInput.value) ? accentInput.value : "",
+          backgroundColor: bgMode.value === "color" && isValidHexColor(bgColorInput.value) ? bgColorInput.value : "",
+          backgroundImage: pickedBgFile ? `langscape-theme/bg.${pickedBgFile.extension.toLowerCase()}` : "",
+          customCss: customCss.value.slice(0, CUSTOM_CSS_LIMIT),
+          hideWatermark: hideWatermark.checked,
+        };
+        return {
+          bundle: { theme, backgroundFile: pickedBgFile },
+          bgFile: pickedBgFile,
+          bgPath: pickedBgFile ? pickedBgFile.path : "",
+        };
+      };
+
+      appearance.addEventListener("change", () => {
+        syncPresetCards();
+        syncBgControls();
+      });
+    }
 
     const listed = checkbox(form, "listed", t("publish.listed"), site.published && site.listed);
     hint(form, t("publish.visibility"));
@@ -193,19 +333,22 @@ export class PublishModal extends Modal {
       fileList.empty();
       const sources = [...selection.notes, ...selection.views, ...selection.media, ...selection.fonts];
       for (const file of sources) fileList.createEl("li", { text: file.path });
+      const themeState = readThemeBundle();
+      if (themeState.bgFile) fileList.createEl("li", { text: themeState.bgFile.path });
       if (selection.notes.length) {
         fileList.createEl("li", { text: t("publish.settingsFile") });
+        if (isPaid) fileList.createEl("li", { text: t("publish.themeFile") });
         if (!selection.notes.some(({ path }) => path.toLowerCase() === "index.md")) {
           fileList.createEl("li", { text: t("publish.homeFile") });
         }
       }
-      const size = exportSize(selection);
+      const size = exportSize(selection) + (themeState.bgFile?.stat.size ?? 0);
       const limit = site.limit.toLocaleString();
       publish.disabled = preview.disabled = !selection.notes.length || size > site.limit;
       info.textContent = !selection.notes.length ? t("publish.noNotes") : size > site.limit ? t("publish.tooLarge", { limit }) :
         t("publish.size", { count: selection.notes.length, size: size.toLocaleString(), limit });
     };
-    for (const el of [folders, views, fonts]) el.addEventListener("change", update);
+    for (const el of [folders, views, fonts, appearance]) el.addEventListener("change", update);
     listed.addEventListener("change", () => listing.hidden = !listed.checked);
     update();
 
@@ -233,7 +376,8 @@ export class PublishModal extends Modal {
           folders: listed.checked ? highlighted() : [],
         };
         metadataHeader(metadata);
-        const zip = await quartzArchive(this.app, selection);
+        const themeState = isPaid ? readThemeBundle() : { bgPath: "" };
+        const zip = await quartzArchive(this.app, selection, isPaid ? themeState.bundle : undefined);
         if (this.closed) return;
         if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: site.limit.toLocaleString() }));
         const cta = action === "preview" ? preview.textContent! : publish.textContent!;
@@ -248,10 +392,12 @@ export class PublishModal extends Modal {
           exclude: exclude(),
           views: selection.views.map((v) => v.path),
           fonts: selection.fonts.map((f) => f.path),
+          ...(isPaid ? { backgroundImagePath: themeState.bgPath } : {}),
         });
         if (action === "publish") {
           site.published = true;
           site.url = url;
+          if (isPaid && themeState.bundle) site.theme = { ...themeState.bundle.theme };
           updateLive();
         }
         result.textContent = t(action === "preview" ? "publish.previewHint" : "publish.success");

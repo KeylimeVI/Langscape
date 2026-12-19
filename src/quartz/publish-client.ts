@@ -1,5 +1,9 @@
 import { requestUrl, type App } from "obsidian";
 import { t } from "../i18n";
+import {
+  DEFAULT_THEME_PRESETS, normalizeTheme,
+  type SitePlan, type SiteTheme, type ThemePresetSummary,
+} from "./themes";
 
 const SECRET_ID = "langscape-publisher";
 const ZIP_LIMIT = 10_000_000;
@@ -17,6 +21,9 @@ export interface Site extends SiteMetadata {
   url: string;
   published: boolean;
   limit: number;
+  plan?: SitePlan;
+  theme?: SiteTheme;
+  presets?: ThemePresetSummary[];
 }
 
 function safeUrl(value: string): URL | null {
@@ -100,6 +107,12 @@ export async function connectPublisher(app: App, endpoint: string, invite: strin
       !Number.isSafeInteger(site.limit) || site.limit <= 0) throw new Error(t("publish.invalidResponse"));
   site.url = publicUrl(site.url);
   site.limit = Math.min(site.limit, ZIP_LIMIT);
+  site.plan = site.plan === "paid" ? "paid" : "free";
+  site.theme = site.plan === "paid" ? normalizeTheme(site.theme) : normalizeTheme(null);
+  site.presets = Array.isArray(site.presets) && site.presets.every((p) =>
+    p && typeof p.id === "string" && typeof p.name === "string" && typeof p.tagline === "string" &&
+    Array.isArray(p.swatches) && p.swatches.length === 3 && p.swatches.every((s) => typeof s === "string")
+  ) ? site.presets : DEFAULT_THEME_PRESETS;
   if (invite.trim()) app.secretStorage.setSecret(SECRET_ID, JSON.stringify({ endpoint: origin, token }));
 
   return {

@@ -16,6 +16,8 @@ COPY --from=setup /runner/.engine/public/prescript-*.js /runner/.engine/public/p
 COPY --from=setup /runner/.engine/public/static/ ./.engine/public/static/
 COPY --from=setup /runner/.engine/package.json /runner/.engine/quartz.config.default.yaml ./.engine/
 COPY --chmod=644 build.mjs configuration.mjs input.mjs output.mjs server.mjs ./
+COPY --chmod=644 themes/*.mjs ./themes/
+COPY --chmod=644 themes/assets/* ./themes/assets/
 COPY --chmod=644 test/*.mjs ./test/
 ENV HOST=0.0.0.0 PORT=8080
 EXPOSE 8080

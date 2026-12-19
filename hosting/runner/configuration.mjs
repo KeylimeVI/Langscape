@@ -61,6 +61,8 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape') {
         ...(plugin.options ?? {}),
         enablePreview: false,
       };
+    } else if (name === 'darkmode') {
+      plugin.layout = { position: 'right', priority: 1 };
     }
     return plugin;
   });
@@ -75,9 +77,18 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape') {
     },
   });
   const layout = structuredClone(defaults.layout ?? {});
-  for (const pageType of Object.values(layout.byPageType ?? {})) {
+  for (const [key, pageType] of Object.entries(layout.byPageType ?? {})) {
     if (Array.isArray(pageType?.exclude)) {
       pageType.exclude = pageType.exclude.filter((item) => item !== 'reader-mode');
+    }
+    // Keep the right sidebar slot active on folder and tag pages so the top-right darkmode toggle renders there too.
+    if ((key === 'folder' || key === 'tag') && pageType?.positions?.right) {
+      delete pageType.positions.right;
+      if (!Object.keys(pageType.positions).length) delete pageType.positions;
+      const excludes = new Set(pageType.exclude ?? []);
+      excludes.add('table-of-contents');
+      excludes.add('backlinks');
+      pageType.exclude = [...excludes];
     }
   }
   return JSON.stringify({ configuration: config, plugins, layout });

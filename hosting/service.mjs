@@ -1,5 +1,6 @@
 import { catalogue } from './catalogue.mjs';
 import { indexZip, Problem, readLimited } from './archive.mjs';
+import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { readSite, siteURL } from './reader.mjs';
 
 const LIMIT = 10_000_000;
@@ -63,11 +64,12 @@ async function directory(url, env) {
     'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff'}});
 }
 
-async function render(build, url, bytes, title) {
+async function render(build, url, bytes, title, plan) {
   const base = new URL(url);
   const endpoint = new URL('http://runner/build');
   endpoint.searchParams.set('baseUrl', base.host + base.pathname.replace(/\/$/, ''));
   if (title) endpoint.searchParams.set('title', title);
+  endpoint.searchParams.set('plan', plan === 'paid' ? 'paid' : 'free');
   let result;
   try {
     result = await build(new Request(endpoint, {method:'POST', body:bytes, headers:{'Content-Type':'application/zip'}}));
@@ -82,8 +84,23 @@ async function render(build, url, bytes, title) {
   return {output, files};
 }
 
+function extractThemeFromZip(bytes, sourceIndex) {
+  const entry = sourceIndex['langscape-theme.json'];
+  if (!entry) return normalizeStoredTheme(null);
+  const [offset, size] = entry;
+  if (size > 32_768) throw new Problem(400, 'Theme configuration is too large.');
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + size)));
+  } catch {
+    throw new Problem(400, 'Invalid theme configuration.');
+  }
+  return normalizeStoredTheme(parsed);
+}
+
 async function publish(request, env, build, site, preview) {
   const meta = metadata(request);
+  const plan = site.plan === 'paid' ? 'paid' : 'free';
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   if (request.headers.get('Content-Type') !== 'application/zip') throw new Problem(415, 'Expected a ZIP.');
   const hour = Math.floor(Date.now()/HOUR);
@@ -91,14 +108,16 @@ async function publish(request, env, build, site, preview) {
     WHERE slug=? AND revision=? AND (quota_hour<>? OR builds<12)`).bind(hour,hour,site.slug,site.revision,hour).run();
   if (!claim.meta.changes) throw new Problem(429, 'Build limit reached (12 per hour) or site changed. Reconnect and retry later.');
   const bytes = await readLimited(request, LIMIT);
-  const source = Object.keys(indexZip(bytes));
+  const sourceIndex = indexZip(bytes);
+  const source = Object.keys(sourceIndex);
   for (const folder of meta.folders) {
     if (!source.some(name => name.startsWith(`content/${folder}/`) && /\.(?:md|base|phonstats|lash|lsc)$/i.test(name)))
       throw new Problem(400, 'Only folders containing published notes can appear in the catalogue.');
   }
+  const themeJson = plan === 'paid' ? JSON.stringify(extractThemeFromZip(bytes, sourceIndex)) : '{}';
   const id = crypto.randomUUID();
   const url = siteURL(env, preview ? id : site.slug, preview);
-  const {output, files} = await render(build, url, bytes, meta.title);
+  const {output, files} = await render(build, url, bytes, meta.title, plan);
   const folderLinks = Object.create(null);
   for (const folder of meta.folders) {
     const path = folder.toLowerCase().replace(/\s/g,'-');
@@ -112,9 +131,9 @@ async function publish(request, env, build, site, preview) {
     ? env.DB.prepare('UPDATE sites SET preview=?,preview_until=?,revision=revision+1 WHERE slug=? AND revision=?')
       .bind(id,now+HOUR/2,site.slug,site.revision)
     : env.DB.prepare(`UPDATE sites SET live=?,preview=NULL,title=?,description=?,tags=?,folders=?,folder_links=?,
-        listed=?,updated=?,revision=revision+1 WHERE slug=? AND revision=?`)
+        listed=?,theme=?,updated=?,revision=revision+1 WHERE slug=? AND revision=?`)
       .bind(id,meta.title,meta.description,JSON.stringify(meta.tags),JSON.stringify(meta.folders),JSON.stringify(folderLinks),
-        Number(meta.listed),now,site.slug,site.revision);
+        Number(meta.listed),themeJson,now,site.slug,site.revision);
   if (!(await change.run()).meta.changes) throw new Problem(409, 'Site changed during build. Reconnect before retrying.');
   return json({url});
 }
@@ -128,7 +147,19 @@ export async function serve(request, env, build) {
     if (!path.startsWith('/api/')) return await readSite(request, env);
     const site = await owner(request, env);
     if (path === '/api/site') {
-      if (request.method === 'GET') return json({...describe(site,env), published:!!site.live, listed:!!site.listed, limit:LIMIT});
+      if (request.method === 'GET') {
+        const plan = site.plan === 'paid' ? 'paid' : 'free';
+        const theme = plan === 'paid' ? normalizeStoredTheme(site.theme) : normalizeStoredTheme(null);
+        return json({
+          ...describe(site,env),
+          published:!!site.live,
+          listed:!!site.listed,
+          limit:LIMIT,
+          plan,
+          theme,
+          presets: THEME_PRESET_SUMMARIES,
+        });
+      }
       if (request.method === 'DELETE') {
         const result = await env.DB.prepare(`UPDATE sites SET live=NULL,preview=NULL,listed=0,revision=revision+1
           WHERE slug=? AND token_hash=?`).bind(site.slug,site.token_hash).run();

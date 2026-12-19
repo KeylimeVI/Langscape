@@ -6,6 +6,21 @@ import { isFontFile, type FontRecord } from "../fonts/css";
 import { t } from "../i18n";
 import type { TreeAlignment } from "../trees/render";
 import { listVaultFiles } from "../utils/vault";
+import { CUSTOM_CSS_LIMIT, THEME_BG_LIMIT, hasCustomTheme, type SiteTheme } from "./themes";
+
+export interface ThemeArchiveOptions {
+  theme: SiteTheme;
+  backgroundFile?: TFile;
+}
+
+const THEME_BG_EXT = /^(png|jpe?g|webp|avif|gif)$/i;
+
+export async function listThemeBackgroundImages(app: App): Promise<TFile[]> {
+  const files = await listVaultFiles(app.vault, (file) =>
+    portable(file.path) && THEME_BG_EXT.test(file.extension) && file.stat.size <= THEME_BG_LIMIT
+  );
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
 
 // Both input and output occupy memory until Obsidian finishes writing the ZIP.
 export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
@@ -159,7 +174,9 @@ function homePage(notes: Source[], views: Source[] = []): string {
   return `---\ntitle: ${JSON.stringify(t("quartz.home"))}\npublish: true\n---\n\n${links.join("\n")}\n`;
 }
 
-export async function quartzArchive(app: App, plan: QuartzExport): Promise<Uint8Array> {
+export async function quartzArchive(
+  app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions
+): Promise<Uint8Array> {
   if (!plan.notes.length) throw new Error(t("quartz.noNotes"));
   if (exportSize(plan) > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
   const archive: Record<string, Uint8Array> = { "langscape.json": strToU8(quartzSettings(plan, true)) };
@@ -191,6 +208,32 @@ export async function quartzArchive(app: App, plan: QuartzExport): Promise<Uint8
   for (const item of plan.media) archive[`content/${item.path}`] = await read(item);
   for (const item of plan.views) archive[`content/${item.path}`] = await read(item);
   for (const item of plan.fonts) archive[bundleFontPath(item)] = await read(item);
+  if (themeBundle) {
+    let backgroundImage = "";
+    if (themeBundle.backgroundFile) {
+      const bg = themeBundle.backgroundFile;
+      if (!portable(bg.path) || !THEME_BG_EXT.test(bg.extension) || app.vault.getAbstractFileByPath(bg.path) !== bg) {
+        throw new Error(t("quartz.changed", { path: bg.path }));
+      }
+      const data = new Uint8Array(await app.vault.readBinary(bg));
+      if (!data.byteLength || data.byteLength > THEME_BG_LIMIT) throw new Error(t("publish.themeBgTooLarge"));
+      bytes += data.byteLength;
+      if (bytes > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+      backgroundImage = `langscape-theme/bg.${bg.extension.toLowerCase()}`;
+      archive[backgroundImage] = data;
+    }
+    const payload: SiteTheme = {
+      preset: themeBundle.theme.preset,
+      accentColor: themeBundle.theme.accentColor,
+      backgroundColor: backgroundImage ? "" : themeBundle.theme.backgroundColor,
+      backgroundImage,
+      customCss: themeBundle.theme.customCss.slice(0, CUSTOM_CSS_LIMIT),
+      hideWatermark: Boolean(themeBundle.theme.hideWatermark),
+    };
+    if (hasCustomTheme(payload)) {
+      archive["langscape-theme.json"] = strToU8(JSON.stringify(payload, null, 2) + "\n");
+    }
+  }
   return zipSync(archive, { level: 0 });
 }
 

@@ -7,7 +7,7 @@ Server side of **Langscape: Publish with Langscape**. Obsidian uploads a stored 
 | Catalogue/API Worker | `worker.mjs`, `service.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), public catalogue, snapshot clean-up cron |
 | Sites Worker | `reader.mjs` | Serves live sites and 30-minute previews. No API, cookies or catalogue on this origin |
 | Builder container | `runner/` | Builds one site at a time with no outbound network. See [runner/README.md](runner/README.md) |
-| Moderation CLI | `admin.mjs` | Invite, rotate a token, delist, suspend |
+| Moderation CLI | `admin.mjs` | Invite, rotate a token, set plan (`free`/`paid`), delist, suspend |
 
 D1 stores sites, invitation token **hashes** and snapshot indexes. R2 stores one immutable ZIP per snapshot; pages are served from byte ranges of it.
 
@@ -36,7 +36,7 @@ This needs a Cloudflare account with Workers Paid (for Containers) and a running
 5. `npx wrangler deploy --config wrangler.reader.jsonc`, then `npm run deploy`.
 6. `npm run admin -- invite <slug> --remote` and send the printed token privately. The slug becomes the site address.
 
-Moderation: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting.
+Moderation & plans: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`, and `npm run admin -- plan <slug> free|paid --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting; `plan` switches a site between Free (default Light/Dark mode + "Made with Langscape" link) and Paid (10 theme presets, accent color, background color or image, sanitized custom CSS, and optional watermark removal).
 
 ## Limits
 

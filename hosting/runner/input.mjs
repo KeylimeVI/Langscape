@@ -7,6 +7,9 @@ export const FILE_LIMIT = 750;
 export const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|bmp|mp3|wav|webm|ogg|m4a|flac|3gp)$/i;
 export const VIEW = /\.(?:base|phonstats|lash|lsc)$/i;
 export const FONT = /\.(?:ttf|ttc|otf|woff2?)$/i;
+export const THEME_BG = /^langscape-theme\/bg\.(?:png|jpe?g|webp|avif|gif)$/i;
+export const THEME_BG_LIMIT = 4_000_000;
+export const CUSTOM_CSS_LIMIT = 16_384;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export class InvalidExport extends Error {}
@@ -25,6 +28,14 @@ export function validBaseUrl(value) {
 
 export function validTitle(value) {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value);
+}
+
+export function validPlan(value) {
+  return value === 'free' || value === 'paid';
+}
+
+export function validHexColor(value) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
 
 export function validPath(path) {
@@ -63,7 +74,8 @@ function storedEntries(buf) {
       name.equals(buf.subarray(local + 30, data)));
     const path = utf8.decode(name);
     const key = path.normalize('NFC').toLowerCase();
-    requireValid(validPath(path) && !names.has(key) && (path === 'langscape.json' ||
+    requireValid(validPath(path) && !names.has(key) && (path === 'langscape.json' || path === 'langscape-theme.json' ||
+      THEME_BG.test(path) ||
       (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path) || VIEW.test(path))) ||
       (path.startsWith('langscape-fonts/') && FONT.test(path))));
     const bytes = buf.subarray(data, data + size);
@@ -158,14 +170,64 @@ function validateViewFile(path, bytes) {
   return bytes;
 }
 
+function parseTheme(files) {
+  const bgFiles = [...files.keys()].filter(name => THEME_BG.test(name));
+  requireValid(bgFiles.length <= 1);
+  if (!files.has('langscape-theme.json')) {
+    requireValid(bgFiles.length === 0);
+    return { theme: null, bgFile: null };
+  }
+  const rawBytes = files.get('langscape-theme.json');
+  requireValid(rawBytes.byteLength <= 32_768);
+  const raw = JSON.parse(utf8.decode(rawBytes));
+  requireValid(exactKeys(raw, ['preset', 'accentColor', 'backgroundColor', 'backgroundImage', 'customCss', 'hideWatermark']));
+
+  const preset = raw.preset === undefined ? '' : raw.preset;
+  requireValid(typeof preset === 'string' && (preset === '' || /^[a-z][a-z0-9-]{1,40}$/.test(preset)));
+
+  const accentColor = raw.accentColor === undefined ? '' : raw.accentColor;
+  requireValid(typeof accentColor === 'string' && (accentColor === '' || validHexColor(accentColor)));
+
+  const backgroundColor = raw.backgroundColor === undefined ? '' : raw.backgroundColor;
+  requireValid(typeof backgroundColor === 'string' && (backgroundColor === '' || validHexColor(backgroundColor)));
+
+  const backgroundImage = raw.backgroundImage === undefined ? '' : raw.backgroundImage;
+  requireValid(typeof backgroundImage === 'string' && (backgroundImage === '' || THEME_BG.test(backgroundImage)));
+
+  const customCss = raw.customCss === undefined ? '' : raw.customCss;
+  requireValid(typeof customCss === 'string' && customCss.length <= CUSTOM_CSS_LIMIT && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(customCss));
+
+  const hideWatermark = raw.hideWatermark === undefined ? false : raw.hideWatermark;
+  requireValid(typeof hideWatermark === 'boolean');
+
+  let bgFile = null;
+  if (backgroundImage) {
+    requireValid(bgFiles.length === 1 && bgFiles[0] === backgroundImage);
+    const bytes = files.get(backgroundImage);
+    requireValid(bytes && bytes.byteLength > 0 && bytes.byteLength <= THEME_BG_LIMIT);
+    const ext = backgroundImage.split('.').pop().toLowerCase();
+    bgFile = { filename: `theme-bg.${ext}`, bytes };
+    files.delete(backgroundImage);
+  } else {
+    requireValid(bgFiles.length === 0);
+  }
+  files.delete('langscape-theme.json');
+
+  return {
+    theme: { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark },
+    bgFile,
+  };
+}
+
 export function parseExport(buf) {
   try {
     const files = storedEntries(buf);
     const config = settings(files);
+    const { theme, bgFile } = parseTheme(files);
     for (const [path, data] of files) {
       if (path.endsWith('.md')) files.set(path, publishedNote(data));
       else if (VIEW.test(path)) files.set(path, validateViewFile(path, data));
     }
-    return { files, config };
+    return { files, config, theme, bgFile };
   } catch { throw new InvalidExport(); }
 }
