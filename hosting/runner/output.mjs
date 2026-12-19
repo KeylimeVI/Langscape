@@ -7,6 +7,12 @@ import { FILE_LIMIT, FONT, MEDIA, OUTPUT_LIMIT, validPath } from './input.mjs';
 
 export class SiteTooLarge extends Error {}
 const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.css$/;
+const HOSTED_CSS = Buffer.from(
+  '.page > #quartz-body .sidebar{padding-top:1.5rem}' +
+  '.page > #quartz-body .page-header{margin-top:1.5rem}' +
+  '.page > #quartz-body .page-header .article-title{margin-top:0.4rem}' +
+  '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem}.page > #quartz-body .page-header{margin-top:0}}\n',
+);
 const elements = new Set(('div span main article header section nav footer aside details summary ' +
   'h1 h2 h3 h4 h5 h6 a abbr b bdi bdo blockquote br cite code dd del dfn dl dt em figcaption ' +
   'figure hr i ins kbd li mark ol p pre q rp rt ruby s samp small strong sub sup time u ul var wbr ' +
@@ -161,6 +167,8 @@ export async function siteZip(baseUrl) {
   );
   files['static/fetch-data.js'] = fetchDataJs;
   size += fetchDataJs.length;
+  files['static/hosted.css'] = HOSTED_CSS;
+  size += HOSTED_CSS.length;
 
   const styles = [];
   const pages = [];
@@ -188,6 +196,7 @@ export async function siteZip(baseUrl) {
   if (!files['index.html'] || !styles.length) throw new Error('Incomplete output');
   // Preserve the Quartz cascade: base, components, then plugin styles.
   styles.sort((a, b) => Number(b.startsWith('index-')) - Number(a.startsWith('index-')) || a.localeCompare(b));
+  styles.push('static/hosted.css');
   for (const page of pages) {
     size -= files[page].length;
     files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles, scripts));
