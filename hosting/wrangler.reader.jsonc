@@ -1,10 +1,11 @@
 {
   "name": "langscape-sites",
+  "account_id": "434277fc302c44e4fab52f6a47d773cf",
   "main": "reader.mjs",
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": {"SITES_ORIGIN": "https://langscape-sites.REPLACE.workers.dev"},
-  "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "REPLACE_D1_ID" }],
+  "vars": {"SITES_ORIGIN": "https://langscape-sites.langscape-beta.workers.dev"},
+  "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "1fdc31fb-3031-41fd-bf74-668608c4e5c4" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-snapshots" }]
 }

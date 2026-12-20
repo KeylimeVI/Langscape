@@ -1,5 +1,9 @@
 *
 !package*.json
 !*.mjs
+!themes/
+!themes/*.mjs
+!themes/assets/
+!themes/assets/*
 !test/
 !test/*.mjs

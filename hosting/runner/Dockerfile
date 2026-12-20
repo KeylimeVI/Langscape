@@ -19,6 +19,7 @@ COPY --chmod=644 build.mjs configuration.mjs input.mjs output.mjs server.mjs ./
 COPY --chmod=644 themes/*.mjs ./themes/
 COPY --chmod=644 themes/assets/* ./themes/assets/
 COPY --chmod=644 test/*.mjs ./test/
+RUN chmod -R u=rwX,go=rX /runner
 ENV HOST=0.0.0.0 PORT=8080
 EXPOSE 8080
 USER node
