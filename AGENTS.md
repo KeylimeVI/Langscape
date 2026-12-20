@@ -46,3 +46,4 @@
 
 - You are allowed to install any CLI tools, system libraries, or build/test dependencies you need inside the container (e.g., via `apt-get`, `npm`, `cargo`, etc.).
 - When running in DeepSeek Harness (DSH), run installs through the standard `bash` tool call; if the sandbox blocks an install outside the workspace, retry the exact command with the appropriate `sandbox_permissions` escalation and `justification` so DSH prompts the user to approve it rather than giving up.
+- On the Langscape homelab, DSH agents can request approval to run commands with `sudo`. The default sandbox blocks `sudo`; if it does, retry the exact command with `sandbox_permissions: "danger-full-access"` and a justification so the user can approve it. For Docker, start with `sudo -n docker info --format '{{.ServerVersion}}'`. Elevate only the command that needs it; do not change the Docker socket permissions or run Wrangler as root just to reach Docker.
