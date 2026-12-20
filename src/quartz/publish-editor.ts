@@ -1,8 +1,9 @@
-import { Notice, type App, type TFile } from "obsidian";
+import { Notice, setIcon, type App, type TFile } from "obsidian";
 import type { FontRecord } from "../fonts/css";
 import { t } from "../i18n";
 import type { TreeAlignment } from "../trees/render";
 import { confirmAction } from "../ui/modals";
+import { pickPath, type PathOption } from "../ui/path-picker";
 import { describeError } from "../utils/errors";
 import {
   exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, selectQuartzFiles,
@@ -69,6 +70,23 @@ function folderPaths(files: { path: string }[]): string[] {
     for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) paths.add(path.slice(0, i));
   }
   return [...paths].sort();
+}
+
+function sourceFiles(plan: QuartzExport): { path: string }[] {
+  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts];
+}
+
+function exceptionOptions(plan: QuartzExport): PathOption[] {
+  const folders = folderPaths(sourceFiles(plan));
+  const files = [...new Set(sourceFiles(plan).map(({ path }) => path))].sort();
+  return [
+    ...folders.map((path) => ({ path, kind: "folder" as const, icon: "folder" })),
+    ...files.map((path) => ({
+      path,
+      kind: "file" as const,
+      icon: path.toLowerCase().endsWith(".md") ? "file-text" : "file",
+    })),
+  ];
 }
 
 function choices(parent: HTMLElement, name: string, paths: string[], selected: string[]) {
@@ -171,17 +189,17 @@ export function renderPublishPanel(
     connect.addEventListener("click", () => void authenticate("connect"));
   }
 
-  function renderEditor(publisher: Publisher, plan: QuartzExport, bgImages: TFile[]) {
+  function renderEditor(publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[]) {
     if (isClosed()) return;
     container.empty();
+    let plan = initialPlan;
     const { site, origin } = publisher;
     const isPaid = site.plan === "paid";
     const canCustomSlug = site.canCustomSlug ?? isPaid;
     let storageKey = `langscape-publish:${origin}:${site.slug}`;
     const saved = app.loadLocalStorage?.(storageKey);
     const paths = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-    const includes = paths(saved?.include);
-    const excludes = paths(saved?.exclude);
+    const excluded = new Set(paths(saved?.exclude));
 
     const form = container.createEl("fieldset", { cls: "langscape-publish-editor" });
 
@@ -419,32 +437,67 @@ export function renderPublishPanel(
       });
     }
 
-    // Collapsible 2: Folders, Views & Fonts
+    // Collapsible 2: Files & folders
     const foldersSection = section(form, t("publish.foldersViewsFonts"));
     hint(foldersSection, t("publish.rules"));
-    const only = checkbox(foldersSection, "only", t("publish.only"), includes.length > 0);
-    const allowed = foldersSection.createDiv();
-    const noteFolders = folderPaths(plan.notes);
-    // Keep missing selections visible so a renamed folder cannot silently widen an allowlist.
-    const include = choices(allowed, "include", [...new Set(["/", ...noteFolders, ...includes])], includes);
-    foldersSection.createEl("strong", { text: t("publish.exclude") });
-    const allFolders = folderPaths([...plan.notes, ...plan.media, ...plan.views, ...plan.fonts]);
-    const exclude = choices(foldersSection, "exclude", [...new Set(["/", ...allFolders, ...excludes])], excludes);
-
-    const viewsBlock = foldersSection.createDiv({ cls: "langscape-publish-subsection" });
-    viewsBlock.hidden = !plan.views.length;
-    viewsBlock.createEl("strong", { text: t("quartz.views") });
-    hint(viewsBlock, t("quartz.viewsHint"));
-    const initialViews = Array.isArray(saved?.views)
-      ? paths(saved.views)
-      : plan.views.filter((v) => v.referenced).map((v) => v.path);
-    const selectedViews = choices(viewsBlock, "view", plan.views.map((v) => v.path), initialViews);
-
-    const fontsBlock = foldersSection.createDiv({ cls: "langscape-publish-subsection" });
-    fontsBlock.hidden = !plan.fonts.length;
-    fontsBlock.createEl("strong", { text: t("quartz.fonts") });
-    hint(fontsBlock, t("quartz.license"));
-    const selectedFonts = choices(fontsBlock, "font", plan.fonts.map((f) => f.path), paths(saved?.fonts));
+    const exceptionHeader = foldersSection.createDiv({ cls: "langscape-publish-except-header" });
+    exceptionHeader.createEl("strong", { text: t("publish.exclude") });
+    const addException = exceptionHeader.createEl("button", { text: t("publish.folders") });
+    const rescan = exceptionHeader.createEl("button", { text: t("settings.fonts.rescan") });
+    const exceptions = foldersSection.createDiv({ cls: "langscape-publish-exceptions" });
+    const renderExceptions = () => {
+      exceptions.empty();
+      if (!excluded.size) {
+        hint(exceptions, t("publish.noExclusions"));
+        return;
+      }
+      const availableFolders = new Set(folderPaths(sourceFiles(plan)));
+      for (const path of excluded) {
+        const row = exceptions.createDiv({ cls: "langscape-publish-exception" });
+        const icon = row.createSpan({ cls: "langscape-publish-exception-icon" });
+        setIcon(icon, path === "/" || availableFolders.has(path) ? "folder" : "file");
+        row.createSpan({
+          cls: "langscape-publish-exception-path",
+          text: path === "/" ? t("publish.root") : path,
+        });
+        const remove = row.createEl("button", {
+          cls: "clickable-icon langscape-publish-exception-remove",
+          attr: { "aria-label": t("common.remove"), title: t("common.remove") },
+        });
+        setIcon(remove, "x");
+        remove.addEventListener("click", () => {
+          excluded.delete(path);
+          renderExceptions();
+          update();
+        });
+      }
+    };
+    addException.addEventListener("click", async () => {
+      if (form.disabled) return;
+      const chosen = await pickPath({
+        title: t("publish.exclude"),
+        placeholder: t("publish.excludePlaceholder"),
+        options: exceptionOptions(plan).filter((option) => !excluded.has(option.path)),
+      }, addException);
+      if (!chosen || isClosed() || excluded.has(chosen)) return;
+      excluded.add(chosen);
+      renderExceptions();
+      update();
+    });
+    rescan.addEventListener("click", async () => {
+      if (form.disabled || rescan.disabled) return;
+      rescan.disabled = true;
+      try {
+        plan = await planQuartzExport(app, resolveFonts(), alignment);
+        if (isClosed()) return;
+        renderExceptions();
+        update();
+      } catch (error) {
+        info.textContent = describeError(error);
+      } finally {
+        rescan.disabled = false;
+      }
+    });
 
     // Collapsible 3: Conlang Catalogue
     const catalogueSection = section(form, t("publish.catalogueSection"));
@@ -461,44 +514,27 @@ export function renderPublishPanel(
     const catalogue = highlights.createDiv();
     let highlighted = () => site.listed ? site.folders : [];
 
-    // Collapsible 4: Review files
-    const review = section(form, t("publish.review"));
-    const fileList = review.createEl("ul", { cls: "langscape-quartz-files" });
-    hint(review, t("publish.fullSource"));
-
     let selection: QuartzExport;
     const update = () => {
-      allowed.hidden = !only.checked;
       listing.hidden = !listed.checked;
-      const allow = only.checked ? include() : [];
-      const filtered = selectQuartzFiles(plan, allow, exclude());
-      const fonts = new Set(selectedFonts());
-      const pickedViews = new Set(selectedViews());
-      selection = {
-        ...filtered,
-        views: filtered.views.filter(({ path }) => pickedViews.has(path)),
-        fonts: filtered.fonts.filter(({ path }) => fonts.has(path)),
-      };
-      if (only.checked && !allow.length) selection = { ...selection, notes: [], media: [], views: [] };
+      selection = selectQuartzFiles(plan, [], [...excluded]);
       const eligible = folderPaths([...selection.notes, ...selection.views]);
       const previous = highlighted();
       catalogue.empty();
       highlights.hidden = !eligible.length;
       highlighted = choices(catalogue, "highlight", eligible, previous);
-      fileList.empty();
-      const sources = [...selection.notes, ...selection.views, ...selection.media, ...selection.fonts];
-      for (const file of sources) fileList.createEl("li", { text: file.path });
       const themeState = readThemeBundle();
-      if (themeState.bgFile) fileList.createEl("li", { text: themeState.bgFile.path });
-      if (selection.notes.length) {
-        fileList.createEl("li", { text: t("publish.settingsFile") });
-        if (isPaid) fileList.createEl("li", { text: t("publish.themeFile") });
-        if (!selection.notes.some(({ path }) => path.toLowerCase() === "index.md")) {
-          fileList.createEl("li", { text: t("publish.homeFile") });
-        }
-      }
       const size = exportSize(selection) + (themeState.bgFile?.stat.size ?? 0);
-      const fileCount = fileList.children.length;
+      const generatedFiles = selection.notes.length
+        ? 1 + (isPaid ? 1 : 0) + (selection.notes.some(({ path }) => path.toLowerCase() === "index.md") ? 0 : 1)
+        : 0;
+      const fileCount =
+        selection.notes.length +
+        selection.media.length +
+        selection.views.length +
+        selection.fonts.length +
+        (themeState.bgFile ? 1 : 0) +
+        generatedFiles;
       const maxFiles = site.maxFiles;
       const overSize = size > site.limit;
       const overFiles = typeof maxFiles === "number" && fileCount > maxFiles;
@@ -518,7 +554,7 @@ export function renderPublishPanel(
       const limit = site.limit.toLocaleString();
       publish.disabled = preview.disabled = !selection.notes.length || overSize || overFiles;
       if (!selection.notes.length) {
-        info.textContent = t("publish.noNotes");
+        info.textContent = plan.notes.length ? t("publish.allExcluded") : t("publish.noNotesFound");
       } else if (overSize) {
         info.textContent = t("publish.tooLarge", { limit });
       } else if (overFiles) {
@@ -534,8 +570,9 @@ export function renderPublishPanel(
         });
       }
     };
-    for (const el of [foldersSection, appearance]) el.addEventListener("change", update);
+    appearance.addEventListener("change", update);
     listed.addEventListener("change", () => { listing.hidden = !listed.checked; });
+    renderExceptions();
     update();
 
     const perform = async (action: "preview" | "publish" | "unpublish") => {
@@ -598,10 +635,7 @@ export function renderPublishPanel(
         };
         const url = await publisher.upload(action, zip, metadata, onProgress);
         app.saveLocalStorage?.(storageKey, {
-          include: only.checked ? include() : [],
-          exclude: exclude(),
-          views: selection.views.map((v) => v.path),
-          fonts: selection.fonts.map((f) => f.path),
+          exclude: [...excluded],
           ...(isPaid ? { backgroundImagePath: themeState.bgPath } : {}),
         });
         if (action === "publish") {

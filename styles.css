@@ -4655,6 +4655,52 @@ body.langscape-v-dragging * {
   border-top: 1px solid var(--background-modifier-border);
 }
 
+.langscape-publish-except-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3) var(--size-4-1);
+}
+
+.langscape-publish-except-header strong {
+  margin-right: auto;
+}
+
+.langscape-publish-exceptions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+
+.langscape-publish-exception {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+  padding: var(--size-4-1) var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+
+.langscape-publish-exception-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.langscape-publish-exception-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-small);
+}
+
+.langscape-publish-exception-remove {
+  flex: none;
+}
+
 .langscape-publish-plan {
   display: inline-flex;
   align-items: center;

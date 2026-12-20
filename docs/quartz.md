@@ -85,8 +85,8 @@ Already maintaining a site by hand? **Export settings (JSON)** saves `langscape.
 Langscape hosting is an invite-only test. With an invitation, Obsidian sends the same files as **Export for Quartz** to a Langscape server. The server builds the site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
 
 1. Run **Langscape: Publish with Langscape**. Enter the server address and personal token from your invitation, then click **Connect**. Obsidian keeps the token in Secret Storage for that server. Connecting doesn't upload anything.
-2. Enter a site title. Under **Choose folders**, you can restrict publishing to some folders or exclude folders. Exclusions always win, including for media and fonts. Select only fonts licensed for web use.
-3. Expand **Review files to upload** and check the list. Notes are uploaded in full, including properties, comments and links.
+2. Enter a site title. All eligible files are included by default. Under **Except**, use the file/folder picker to exclude individual files or whole folders. Notes are uploaded in full, including properties, comments and links.
+3. Use **Rescan** if you change `publish` properties while the panel is open.
 4. Click **Preview online**. Anyone with the preview link can view it for 30 minutes. It doesn't change your live site or catalogue listing.
 5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
 

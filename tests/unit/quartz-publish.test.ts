@@ -85,7 +85,22 @@ function setup() {
       }
       await vi.waitFor(() => expect(input("title")).not.toBeNull());
     };
-    return { root, input, button, connect, modal };
+    const addExclusion = async (path: string) => {
+      button("Add file or folder").click();
+      const option = await vi.waitFor(() => {
+        const item = [...document.body.querySelectorAll<HTMLButtonElement>(".langscape-path-item")]
+          .find((el) => el.textContent === path);
+        expect(item).toBeDefined();
+        return item!;
+      });
+      option.click();
+      await vi.waitFor(() => {
+        const labels = [...root.querySelectorAll(".langscape-publish-exception-path")]
+          .map((el) => el.textContent);
+        expect(labels).toContain(path);
+      });
+    };
+    return { root, input, button, connect, addExclusion, modal };
   };
   return { app, local, secrets, open };
 }
@@ -294,20 +309,22 @@ describe("Publishing client", () => {
 });
 
 describe("Publishing from Obsidian", () => {
-  it("reviews the exact selection, previews, publishes, updates visibility and confirms deletion", async () => {
+  it("defaults to all files, excludes picked entries, previews, publishes and confirms deletion", async () => {
     const { open, local } = setup();
-    const { root, input, button, connect, modal } = open();
+    const { root, input, button, connect, addExclusion, modal } = open();
     expect(input("endpoint").value).toBe(DEFAULT_PUBLISH_ORIGIN);
     expect(input("invite").type).toBe("password");
     expect(request).not.toHaveBeenCalled();
     await connect();
-    expect(input("font").checked).toBe(false);
+    expect(input("only")).toBeNull();
+    expect(input("include")).toBeNull();
+    expect(input("exclude")).toBeNull();
+    expect(input("font")).toBeNull();
+    expect(input("view")).toBeNull();
+    expect(root.querySelector("ul")).toBeNull();
+    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("3");
     expect(input("listed").checked).toBe(false);
-    input("only").click();
-    expect(button("Publish").disabled).toBe(true);
-    input("include", "Language").click();
-    input("exclude", "Language/Hidden").click();
-    input("font").click();
+    await addExclusion("Language/Hidden");
     input("listed").click();
     expect([...root.querySelectorAll<HTMLInputElement>("[name=highlight]")].map((box) => box.value))
       .toEqual(["Language", "Language/Words"]);
@@ -316,17 +333,14 @@ describe("Publishing from Obsidian", () => {
     input("description").value = "A language directory";
     input("tags").value = "IPA, test, IPA";
     input("title").value = "ᚠ · Atlas";
-    const files = root.querySelector("ul")!.textContent;
-    expect(files).toContain("Audio/clip.webm");
-    expect(files).toContain("Fonts/Atlas.ttf");
-    expect(files).not.toMatch(/Home|Private|Hidden/);
     button("Preview online").click();
     await vi.waitFor(() => expect(root.querySelector("a")?.href).toBe("https://preview.example/test"));
     const preview = request.mock.calls[1][0];
     expect(preview).toMatchObject({ method: "POST", url: `${origin}/api/preview`, contentType: "application/zip" });
     const archive = unzipSync(new Uint8Array(preview.body as ArrayBuffer));
-    expect(Object.keys(archive).sort()).toEqual(["content/Audio/clip.webm", "content/Language/Words/Test.md",
-      "content/index.md", "langscape-fonts/Fonts/Atlas.ttf", "langscape.json"]);
+    expect(Object.keys(archive).sort()).toEqual(["content/Audio/clip.webm", "content/Home.md",
+      "content/Language/Words/Test.md", "content/index.md", "langscape-fonts/Fonts/Atlas.ttf",
+      "langscape.json"]);
     expect(confirm.mock.calls[0][1].body).toContain((preview.body as ArrayBuffer).byteLength.toLocaleString());
     const metadata = (i: number) => JSON.parse(decodeURIComponent(request.mock.calls[i][0].headers!["X-Langscape-Metadata"]));
     expect(metadata(1)).toEqual({ title: "ᚠ · Atlas", description: "A language directory", tags: ["IPA", "test"], listed: true,
@@ -350,12 +364,11 @@ describe("Publishing from Obsidian", () => {
     expect(JSON.stringify([...local])).not.toContain(token);
     modal.close();
 
-    // Reopening auto-connects using the saved secret and preserves folder/font selections
+    // Reopening auto-connects using the saved secret and preserves exceptions
     const reopened = open();
     await vi.waitFor(() => expect(reopened.input("title")).not.toBeNull());
-    expect(reopened.input("include", "Language").checked).toBe(true);
-    expect(reopened.input("exclude", "Language/Hidden").checked).toBe(true);
-    expect(reopened.input("font").checked).toBe(true);
+    expect([...reopened.root.querySelectorAll(".langscape-publish-exception-path")]
+      .map((el) => el.textContent)).toEqual(["Language/Hidden"]);
     reopened.modal.close();
   });
 
@@ -390,7 +403,7 @@ describe("Publishing from Obsidian", () => {
 
   it("cancels previews without sending files and lets an existing site unpublish with no selected notes", async () => {
     const { open } = setup();
-    const { root, input, button, connect } = open();
+    const { root, input, button, connect, addExclusion } = open();
     request.mockResolvedValueOnce({ status: 200, json: { ...site, published: true, listed: true, folders: ["Language"] } });
     await connect();
     expect(input("listed").checked).toBe(true);
@@ -400,11 +413,23 @@ describe("Publishing from Obsidian", () => {
     await vi.waitFor(() => expect(root.querySelector("fieldset")!.disabled).toBe(false));
     expect(confirm.mock.calls[0][1].body).toContain("30 minutes");
     expect(request).toHaveBeenCalledTimes(1);
-    input("only").click();
+    await addExclusion("Home.md");
+    await addExclusion("Language");
     expect(button("Update site").disabled).toBe(true);
+    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("Every publishable note is excluded");
     button("Unpublish").click();
     await vi.waitFor(() => expect(button("Publish")).toBeDefined());
     expect(request.mock.calls[1][0].method).toBe("DELETE");
+  });
+
+  it("rescans the vault to pick up notes marked publish: true after the panel opens", async () => {
+    const { app, open } = setup();
+    const { root, button, connect } = open();
+    await connect();
+    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("3");
+    await app.vault.create("New.md", "---\npublish: true\n---\nNew note");
+    button("Rescan").click();
+    await vi.waitFor(() => expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("4"));
   });
 
   it("clears typed invites when the origin changes and blocks oversized ZIPs", async () => {
@@ -424,28 +449,32 @@ describe("Publishing from Obsidian", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("allows opting in .base, .phonstats, and .lash views and remembers view choices across sessions", async () => {
+  it("includes views by default and remembers file exceptions across sessions", async () => {
     const { app, open } = setup();
     await app.vault.create("Dictionary.base", "views:\n  - type: table\n    name: Words\n");
     await app.vault.create("Stats/Velari.phonstats", '{"inputs":[{"kind":"text","value":"aba"}]}');
     await app.vault.create("Scripts/Evolve.lash", '"apa" > print\n');
-    const { input, button, connect, modal } = open();
-    await connect();
-    expect(input("view", "Dictionary.base").checked).toBe(false);
-    input("view", "Dictionary.base").click();
-    input("view", "Stats/Velari.phonstats").click();
-    button("Publish").click();
-    await vi.waitFor(() => expect(button("Update site")).toBeDefined());
-    const archive = unzipSync(new Uint8Array(request.mock.calls[1][0].body as ArrayBuffer));
-    expect(archive["content/Dictionary.base"]).toBeDefined();
-    expect(archive["content/Stats/Velari.phonstats"]).toBeDefined();
-    expect(archive["content/Scripts/Evolve.lash"]).toBeUndefined();
-    modal.close();
+    const first = open();
+    await first.connect();
+    expect(first.input("view")).toBeNull();
+    first.button("Publish").click();
+    await vi.waitFor(() => expect(first.button("Update site")).toBeDefined());
+    const firstArchive = unzipSync(new Uint8Array(request.mock.calls[1][0].body as ArrayBuffer));
+    expect(firstArchive["content/Dictionary.base"]).toBeDefined();
+    expect(firstArchive["content/Stats/Velari.phonstats"]).toBeDefined();
+    expect(firstArchive["content/Scripts/Evolve.lash"]).toBeDefined();
+    await first.addExclusion("Scripts/Evolve.lash");
+    first.button("Update site").click();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    const secondArchive = unzipSync(new Uint8Array(request.mock.calls[2][0].body as ArrayBuffer));
+    expect(secondArchive["content/Dictionary.base"]).toBeDefined();
+    expect(secondArchive["content/Stats/Velari.phonstats"]).toBeDefined();
+    expect(secondArchive["content/Scripts/Evolve.lash"]).toBeUndefined();
+    first.modal.close();
     const reopened = open();
     await reopened.connect();
-    expect(reopened.input("view", "Dictionary.base").checked).toBe(true);
-    expect(reopened.input("view", "Stats/Velari.phonstats").checked).toBe(true);
-    expect(reopened.input("view", "Scripts/Evolve.lash").checked).toBe(false);
+    expect([...reopened.root.querySelectorAll(".langscape-publish-exception-path")]
+      .map((el) => el.textContent)).toEqual(["Scripts/Evolve.lash"]);
     reopened.modal.close();
   });
 
@@ -508,7 +537,6 @@ describe("Publishing from Obsidian", () => {
     cssArea.value = "article p { line-height: 1.85; }";
     paidModal.input("hideWatermark").click();
 
-    expect(paidModal.root.querySelector("ul")!.textContent).toContain("Media/parchment.png");
     paidModal.button("Publish").click();
     await vi.waitFor(() => expect(paidModal.button("Update site")).toBeDefined());
 

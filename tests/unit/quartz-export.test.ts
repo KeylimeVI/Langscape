@@ -67,6 +67,9 @@ describe("Quartz export", () => {
     expect(others.media).toHaveLength(0);
     expect(selectQuartzFiles(plan, ["/"], []).notes.map((n) => n.path)).toEqual(["Home.md"]);
     expect(selectQuartzFiles(plan, ["Words/Hidden"], ["Words"]).notes).toHaveLength(0);
+    const byFile = selectQuartzFiles(plan, [], ["Words/Long name.md"]);
+    expect(byFile.notes.map((n) => n.path)).not.toContain("Words/Long name.md");
+    expect(byFile.notes.map((n) => n.path)).toContain("Words/Hidden/A.md");
   });
 
   it("exports only public notes, direct media, selected fonts and portable settings", async () => {

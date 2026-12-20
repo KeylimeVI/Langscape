@@ -127,10 +127,13 @@ export async function planQuartzExport(
   return { notes, media, views, fonts, treeAlignment };
 }
 
-/** Folder rules cover descendants, except `/` which means root-level files only. */
+/**
+ * Rules match exact file paths or a folder and its descendants. `/` is the
+ * special root-level files rule.
+ */
 export function selectQuartzFiles(plan: QuartzExport, include: string[], exclude: string[]): QuartzExport {
-  const matches = (folders: string[], path: string) => folders.some((folder) =>
-    folder === "/" ? !path.includes("/") : path.startsWith(`${folder}/`)
+  const matches = (rules: string[], path: string) => rules.some((rule) =>
+    rule === "/" ? !path.includes("/") : path === rule || path.startsWith(`${rule}/`)
   );
   const allowed = ({ path }: Source) => !matches(exclude, path);
   const notes = plan.notes.filter((note) => allowed(note) && (!include.length || matches(include, note.path)));
