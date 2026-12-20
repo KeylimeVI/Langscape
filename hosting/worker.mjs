@@ -12,7 +12,7 @@ export class QuartzBuilder extends DurableObject {
       if (!container.running) {
         container.start({image:container.images.runner, instance:'standard-1', enableInternet:false});
       }
-      await container.setInactivityTimeout(60_000);
+      await container.setInactivityTimeout(180_000);
       const port = container.getTcpPort(8080);
       // A cold start can take several seconds. Only retry the health check, never the upload.
       const deadline = Date.now() + 30_000;

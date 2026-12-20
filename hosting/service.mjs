@@ -1,17 +1,98 @@
 import { catalogue } from './catalogue.mjs';
-import { indexZip, Problem, readLimited } from './archive.mjs';
+import { indexZip, indexZipFromR2, Problem, readLimited, readZipEntryFromR2 } from './archive.mjs';
 import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { readSite, siteURL } from './reader.mjs';
 
-const LIMIT = 10_000_000;
+const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MiB (satisfies R2 5 MiB minimum part size)
+const DIRECT_LIMIT_MAX = 25_000_000;
 const HOUR = 3600_000;
-const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store'}});
+const DAY = 24 * HOUR;
+const MAX_CLAIMS_PER_DAY = 5;
+const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const SLUG_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
+const RESERVED_SLUG_RE = /^(?:p-|ls-|www$|api$|admin$|catalogue$|preview$|sites$|mail$|assets$|static$)/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PLAN_LIMITS = {
+  free: {
+    uploadLimit: 10_000_000,
+    outputLimit: 20 * 1024 * 1024,
+    maxFiles: 750,
+    hourlyBuilds: 12,
+    canCustomSlug: false,
+  },
+  paid: {
+    uploadLimit: 1_073_741_824,
+    outputLimit: 1_073_741_824,
+    maxFiles: 10_000,
+    hourlyBuilds: 30,
+    canCustomSlug: true,
+  },
+};
+
+const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+
+function planFor(site) {
+  return site.plan === 'paid' ? 'paid' : 'free';
+}
+
+function limitsFor(plan) {
+  return PLAN_LIMITS[plan === 'paid' ? 'paid' : 'free'];
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function randomHex(byteLength) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function randomSlug() {
+  // Rejection-sample bytes < 252 (36 * 7) so each [a-z0-9] character is uniform.
+  let out = 'ls-';
+  while (out.length < 11) {
+    const buf = crypto.getRandomValues(new Uint8Array(16));
+    for (const byte of buf) {
+      if (byte < 252) {
+        out += SLUG_ALPHABET[byte % 36];
+        if (out.length === 11) break;
+      }
+    }
+  }
+  return out;
+}
+
+async function parseJsonBody(request, maxBytes = 65_536) {
+  const len = Number(request.headers.get('content-length'));
+  if (Number.isSafeInteger(len) && len > maxBytes) {
+    throw new Problem(413, 'Request body is too large.');
+  }
+  let text;
+  try {
+    text = await request.text();
+  } catch {
+    throw new Problem(400, 'Invalid JSON body.');
+  }
+  if (text.length > maxBytes) throw new Problem(413, 'Request body is too large.');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Problem(400, 'Invalid JSON body.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Problem(400, 'Expected a JSON object.');
+  }
+  return parsed;
+}
 
 async function owner(request, env) {
   const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
   if (!token) throw new Problem(401, 'A personal invitation token is required.');
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+  const hash = await sha256Hex(token);
   const row = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
   if (!row) throw new Problem(401, 'Invalid or revoked invitation.');
   if (row.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
@@ -37,51 +118,115 @@ function metadata(request) {
   if (typeof input?.listed !== 'boolean') invalid();
   const title = text(input.title, 80);
   if (!title) invalid();
-  return {title, description:text(input.description, 400), tags:list(input.tags, 8, 30),
-    folders:list(input.folders, 12, 160), listed:input.listed};
+  return {
+    title,
+    description: text(input.description, 400),
+    tags: list(input.tags, 8, 30),
+    folders: list(input.folders, 12, 160),
+    listed: input.listed,
+  };
 }
 
 function describe(site, env) {
   const url = siteURL(env, site.slug);
-  return {slug:site.slug, url, title:site.title, description:site.description,
-    tags:JSON.parse(site.tags), folders:JSON.parse(site.folders), updated:site.updated,
-    folderURLs:Object.fromEntries(Object.entries(JSON.parse(site.folder_links)).map(([name,path]) => [name, url + path]))};
+  return {
+    slug: site.slug,
+    url,
+    title: site.title,
+    description: site.description,
+    tags: JSON.parse(site.tags),
+    folders: JSON.parse(site.folders),
+    updated: site.updated,
+    folderURLs: Object.fromEntries(
+      Object.entries(JSON.parse(site.folder_links)).map(([name, path]) => [name, url + path]),
+    ),
+  };
+}
+
+function sitePayload(site, env) {
+  const plan = planFor(site);
+  const limits = limitsFor(plan);
+  const theme = plan === 'paid' ? normalizeStoredTheme(site.theme) : normalizeStoredTheme(null);
+  return {
+    ...describe(site, env),
+    published: !!site.live,
+    listed: !!site.listed,
+    limit: limits.uploadLimit,
+    maxFiles: limits.maxFiles,
+    chunkSize: CHUNK_SIZE,
+    plan,
+    canCustomSlug: limits.canCustomSlug,
+    theme,
+    presets: THEME_PRESET_SUMMARIES,
+  };
 }
 
 async function directory(url, env) {
-  const query = (url.searchParams.get('q') ?? '').trim().slice(0,100);
-  const page = Math.min(10000, Math.max(1, parseInt(url.searchParams.get('page'),10) || 1));
+  const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+  const page = Math.min(10000, Math.max(1, parseInt(url.searchParams.get('page'), 10) || 1));
   const pageSize = 24;
-  const {results} = await env.DB.prepare(`SELECT slug,title,description,tags,folders,folder_links,updated FROM sites
+  const { results } = await env.DB.prepare(`SELECT slug,title,description,tags,folders,folder_links,updated FROM sites
     WHERE live IS NOT NULL AND listed=1 AND suspended=0 AND delisted=0
     AND instr(lower(title || ' ' || slug || ' ' || description || ' ' || tags || ' ' || folders),lower(?)) > 0
-    ORDER BY updated DESC,slug LIMIT ? OFFSET ?`).bind(query,pageSize+1,(page-1)*pageSize).all();
-  const html = catalogue(results.slice(0,pageSize).map(site => describe(site, env)), {
-    query, page, more:results.length > pageSize, contact:env.ABUSE_EMAIL,
+    ORDER BY updated DESC,slug LIMIT ? OFFSET ?`).bind(query, pageSize + 1, (page - 1) * pageSize).all();
+  const html = catalogue(results.slice(0, pageSize).map(site => describe(site, env)), {
+    query, page, more: results.length > pageSize, contact: env.ABUSE_EMAIL,
   });
-  return new Response(html, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff'}});
+  return new Response(html, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 }
 
-async function render(build, url, bytes, title, plan) {
+function buildEndpoint(url, title, plan) {
   const base = new URL(url);
   const endpoint = new URL('http://runner/build');
   endpoint.searchParams.set('baseUrl', base.host + base.pathname.replace(/\/$/, ''));
   if (title) endpoint.searchParams.set('title', title);
-  endpoint.searchParams.set('plan', plan === 'paid' ? 'paid' : 'free');
+  endpoint.searchParams.set('plan', plan);
+  return endpoint;
+}
+
+async function invokeBuilder(build, endpoint, body, contentLength) {
+  const headers = { 'Content-Type': 'application/zip' };
+  if (contentLength !== undefined) headers['Content-Length'] = String(contentLength);
+  const init = { method: 'POST', body, headers };
+  if (body && typeof body.getReader === 'function') init.duplex = 'half';
   let result;
   try {
-    result = await build(new Request(endpoint, {method:'POST', body:bytes, headers:{'Content-Type':'application/zip'}}));
-  } catch { throw new Problem(503, 'The builder is unavailable. Please try again later.'); }
+    result = await build(new Request(endpoint, init));
+  } catch {
+    throw new Problem(503, 'The builder is unavailable. Please try again later.');
+  }
   if (!result.ok) {
     const reason = await result.json().catch(() => ({}));
-    throw new Problem(result.status >= 500 ? 503 : 422, String(reason?.error || 'Could not build this site.').slice(0,300));
+    throw new Problem(result.status >= 500 ? 503 : 422, String(reason?.error || 'Could not build this site.').slice(0, 300));
   }
-  const output = await readLimited(result, 20 * 1024 * 1024);
-  const files = indexZip(output);
+  return result;
+}
+
+async function render(build, url, bytes, title, plan, limits) {
+  const endpoint = buildEndpoint(url, title, plan);
+  const result = await invokeBuilder(build, endpoint, bytes, bytes.byteLength);
+  const output = await readLimited(result, limits.outputLimit);
+  const files = indexZip(output, limits.maxFiles);
   if (!files['index.html']) throw new Problem(502, 'The generated site has no homepage.');
-  return {output, files};
+  return { output, files };
+}
+
+function parseThemeBytes(bytes) {
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new Problem(400, 'Invalid theme configuration.');
+  }
+  return normalizeStoredTheme(parsed);
 }
 
 function extractThemeFromZip(bytes, sourceIndex) {
@@ -89,53 +234,293 @@ function extractThemeFromZip(bytes, sourceIndex) {
   if (!entry) return normalizeStoredTheme(null);
   const [offset, size] = entry;
   if (size > 32_768) throw new Problem(400, 'Theme configuration is too large.');
-  let parsed;
-  try {
-    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + size)));
-  } catch {
-    throw new Problem(400, 'Invalid theme configuration.');
+  return parseThemeBytes(bytes.subarray(offset, offset + size));
+}
+
+function validateFolders(sourceIndex, folders) {
+  const source = Object.keys(sourceIndex);
+  for (const folder of folders) {
+    if (!source.some(name => name.startsWith(`content/${folder}/`) && /\.(?:md|base|phonstats|lash|lsc)$/i.test(name))) {
+      throw new Problem(400, 'Only folders containing published notes can appear in the catalogue.');
+    }
   }
-  return normalizeStoredTheme(parsed);
+}
+
+function buildFolderLinks(files, folders) {
+  const folderLinks = Object.create(null);
+  for (const folder of folders) {
+    const path = folder.toLowerCase().replace(/\s/g, '-');
+    if (files[`${path}/index.html`]) {
+      folderLinks[folder] = path.split('/').map(encodeURIComponent).join('/') + '/';
+    }
+  }
+  return folderLinks;
+}
+
+async function claimBuildSlot(env, site, limits) {
+  const hour = Math.floor(Date.now() / HOUR);
+  const claim = await env.DB.prepare(
+    `UPDATE sites SET quota_hour=?,builds=CASE WHEN quota_hour=? THEN builds+1 ELSE 1 END
+     WHERE slug=? AND revision=? AND (quota_hour<>? OR builds<?)`
+  ).bind(hour, hour, site.slug, site.revision, hour, limits.hourlyBuilds).run();
+  if (!claim.meta.changes) {
+    throw new Problem(429, `Build limit reached (${limits.hourlyBuilds} per hour) or site changed. Reconnect and retry later.`);
+  }
+}
+
+async function commitSnapshotPointer(env, site, meta, id, folderLinks, themeJson, preview, now) {
+  const change = preview
+    ? env.DB.prepare('UPDATE sites SET preview=?,preview_until=?,revision=revision+1 WHERE slug=? AND revision=?')
+      .bind(id, now + HOUR / 2, site.slug, site.revision)
+    : env.DB.prepare(`UPDATE sites SET live=?,preview=NULL,title=?,description=?,tags=?,folders=?,folder_links=?,
+        listed=?,theme=?,updated=?,revision=revision+1 WHERE slug=? AND revision=?`)
+      .bind(id, meta.title, meta.description, JSON.stringify(meta.tags), JSON.stringify(meta.folders),
+        JSON.stringify(folderLinks), Number(meta.listed), themeJson, now, site.slug, site.revision);
+  if (!(await change.run()).meta.changes) {
+    throw new Problem(409, 'Site changed during build. Reconnect before retrying.');
+  }
+}
+
+async function claimSite(request, env) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  const ipHash = await sha256Hex(ip);
+  const now = Date.now();
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM claims WHERE ip_hash=? AND created>?')
+    .bind(ipHash, now - DAY).first();
+  if ((recent?.count ?? 0) >= MAX_CLAIMS_PER_DAY) {
+    throw new Problem(429, 'Claim limit reached for this network. Please try again tomorrow.');
+  }
+
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  let slug = '';
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate = randomSlug();
+    try {
+      await env.DB.prepare("INSERT INTO sites(slug,token_hash,plan) VALUES (?,?,'free')")
+        .bind(candidate, tokenHash).run();
+      slug = candidate;
+      break;
+    } catch (error) {
+      if (!/unique/i.test(error?.message ?? '') || attempt === 5) throw error;
+    }
+  }
+  await env.DB.prepare('INSERT INTO claims(ip_hash,created) VALUES (?,?)').bind(ipHash, now).run();
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
+  return json({ token, site: sitePayload(site, env) }, 201);
+}
+
+async function renameSite(request, env, site) {
+  const body = await parseJsonBody(request, 4096);
+  if (planFor(site) !== 'paid') {
+    throw new Problem(403, 'Custom site addresses require the Paid plan.');
+  }
+  const slug = body.slug;
+  if (typeof slug !== 'string') throw new Problem(400, 'Enter a valid site address.');
+  if (slug === site.slug) return json(sitePayload(site, env));
+  if (!SLUG_RE.test(slug) || RESERVED_SLUG_RE.test(slug)) {
+    throw new Problem(400, 'Use 3–32 lowercase letters, numbers, or internal hyphens (starting with a letter), and avoid reserved names.');
+  }
+  try {
+    const result = await env.DB.prepare('UPDATE sites SET slug=?,revision=revision+1 WHERE slug=? AND token_hash=?')
+      .bind(slug, site.slug, site.token_hash).run();
+    if (!result.meta.changes) throw new Problem(409, 'Please reconnect.');
+  } catch (error) {
+    if (error instanceof Problem) throw error;
+    if (/unique/i.test(error?.message ?? '')) {
+      throw new Problem(409, 'That address is already taken. Try another.');
+    }
+    throw error;
+  }
+  await env.DB.prepare('UPDATE uploads SET slug=? WHERE slug=?').bind(slug, site.slug).run();
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND token_hash=?')
+    .bind(slug, site.token_hash).first();
+  return json(sitePayload(updated, env));
 }
 
 async function publish(request, env, build, site, preview) {
   const meta = metadata(request);
-  const plan = site.plan === 'paid' ? 'paid' : 'free';
+  const plan = planFor(site);
+  const limits = limitsFor(plan);
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   if (request.headers.get('Content-Type') !== 'application/zip') throw new Problem(415, 'Expected a ZIP.');
-  const hour = Math.floor(Date.now()/HOUR);
-  const claim = await env.DB.prepare(`UPDATE sites SET quota_hour=?,builds=CASE WHEN quota_hour=? THEN builds+1 ELSE 1 END
-    WHERE slug=? AND revision=? AND (quota_hour<>? OR builds<12)`).bind(hour,hour,site.slug,site.revision,hour).run();
-  if (!claim.meta.changes) throw new Problem(429, 'Build limit reached (12 per hour) or site changed. Reconnect and retry later.');
-  const bytes = await readLimited(request, LIMIT);
-  const sourceIndex = indexZip(bytes);
-  const source = Object.keys(sourceIndex);
-  for (const folder of meta.folders) {
-    if (!source.some(name => name.startsWith(`content/${folder}/`) && /\.(?:md|base|phonstats|lash|lsc)$/i.test(name)))
-      throw new Problem(400, 'Only folders containing published notes can appear in the catalogue.');
-  }
+  await claimBuildSlot(env, site, limits);
+
+  const bytes = await readLimited(request, Math.min(limits.uploadLimit, DIRECT_LIMIT_MAX));
+  const sourceIndex = indexZip(bytes, limits.maxFiles);
+  validateFolders(sourceIndex, meta.folders);
   const themeJson = plan === 'paid' ? JSON.stringify(extractThemeFromZip(bytes, sourceIndex)) : '{}';
+
   const id = crypto.randomUUID();
   const url = siteURL(env, preview ? id : site.slug, preview);
-  const {output, files} = await render(build, url, bytes, meta.title, plan);
-  const folderLinks = Object.create(null);
-  for (const folder of meta.folders) {
-    const path = folder.toLowerCase().replace(/\s/g,'-');
-    if (files[`${path}/index.html`]) folderLinks[folder] = path.split('/').map(encodeURIComponent).join('/') + '/';
-  }
+  const { output, files } = await render(build, url, bytes, meta.title, plan, limits);
+  const folderLinks = buildFolderLinks(files, meta.folders);
   const now = Date.now();
   // Insert a GC candidate before writing to R2. Only the final conditional pointer swap makes it public.
-  await env.DB.prepare('INSERT INTO snapshots(id,created,files) VALUES (?,?,?)').bind(id,now,JSON.stringify(files)).run();
+  await env.DB.prepare('INSERT INTO snapshots(id,created,files) VALUES (?,?,?)').bind(id, now, JSON.stringify(files)).run();
   await env.FILES.put(id, output);
-  const change = preview
-    ? env.DB.prepare('UPDATE sites SET preview=?,preview_until=?,revision=revision+1 WHERE slug=? AND revision=?')
-      .bind(id,now+HOUR/2,site.slug,site.revision)
-    : env.DB.prepare(`UPDATE sites SET live=?,preview=NULL,title=?,description=?,tags=?,folders=?,folder_links=?,
-        listed=?,theme=?,updated=?,revision=revision+1 WHERE slug=? AND revision=?`)
-      .bind(id,meta.title,meta.description,JSON.stringify(meta.tags),JSON.stringify(meta.folders),JSON.stringify(folderLinks),
-        Number(meta.listed),themeJson,now,site.slug,site.revision);
-  if (!(await change.run()).meta.changes) throw new Problem(409, 'Site changed during build. Reconnect before retrying.');
-  return json({url});
+  await commitSnapshotPointer(env, site, meta, id, folderLinks, themeJson, preview, now);
+  return json({ url });
+}
+
+async function createUpload(request, env, site) {
+  const body = await parseJsonBody(request, 4096);
+  const { size, kind } = body;
+  if (kind !== 'publish' && kind !== 'preview') {
+    throw new Problem(400, 'Upload kind must be publish or preview.');
+  }
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new Problem(400, 'Expected a positive integer upload size.');
+  }
+  const limits = limitsFor(planFor(site));
+  if (size > limits.uploadLimit) {
+    throw new Problem(413, `Expected a ZIP of at most ${limits.uploadLimit} bytes.`);
+  }
+  const uploadId = crypto.randomUUID();
+  const r2Key = `uploads/${uploadId}`;
+  const mp = await env.FILES.createMultipartUpload(r2Key);
+  await env.DB.prepare('INSERT INTO uploads(id,r2_upload_id,slug,size,created) VALUES (?,?,?,?,?)')
+    .bind(uploadId, mp.uploadId, site.slug, size, Date.now()).run();
+  return json({ uploadId, chunkSize: CHUNK_SIZE }, 201);
+}
+
+async function uploadPart(request, env, site, uploadId, partRaw) {
+  if (!UUID_RE.test(uploadId)) throw new Problem(404, 'Upload not found.');
+  if (!/^\d+$/.test(partRaw)) throw new Problem(400, 'Invalid part number.');
+  const partNumber = Number(partRaw);
+  if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+    throw new Problem(400, 'Invalid part number.');
+  }
+  const row = await env.DB.prepare('SELECT * FROM uploads WHERE id=? AND slug=?')
+    .bind(uploadId, site.slug).first();
+  if (!row) throw new Problem(404, 'Upload not found.');
+  if (!request.body) throw new Problem(400, 'Missing upload part body.');
+
+  const limits = limitsFor(planFor(site));
+  const maxPart = Math.min(limits.uploadLimit, row.size, 64 * 1024 * 1024);
+  const r2Key = `uploads/${uploadId}`;
+  const mp = env.FILES.resumeMultipartUpload(r2Key, row.r2_upload_id);
+
+  const rawLen = request.headers.get('content-length');
+  const contentLength = rawLen !== null && rawLen !== '' ? Number(rawLen) : NaN;
+  if (typeof FixedLengthStream === 'function' && Number.isSafeInteger(contentLength) && contentLength > 0 && contentLength <= maxPart) {
+    const fls = new FixedLengthStream(contentLength);
+    const [uploaded] = await Promise.all([
+      mp.uploadPart(partNumber, fls.readable),
+      request.body.pipeTo(fls.writable),
+    ]);
+    return json({ partNumber, etag: uploaded.etag });
+  }
+
+  const bytes = await readLimited(request, maxPart);
+  if (!bytes.byteLength) throw new Problem(400, 'Upload part cannot be empty.');
+  const uploaded = await mp.uploadPart(partNumber, bytes);
+  return json({ partNumber, etag: uploaded.etag });
+}
+
+async function completeUpload(request, env, build, site, uploadId) {
+  if (!UUID_RE.test(uploadId)) throw new Problem(404, 'Upload not found.');
+  const meta = metadata(request);
+  const body = await parseJsonBody(request, 2_000_000);
+  const { kind, parts } = body;
+  if (kind !== 'publish' && kind !== 'preview') {
+    throw new Problem(400, 'Upload kind must be publish or preview.');
+  }
+  if (!Array.isArray(parts) || !parts.length || parts.length > 10_000) {
+    throw new Problem(400, 'Invalid multipart parts list.');
+  }
+  const normalizedParts = parts.map(part => {
+    if (!part || typeof part !== 'object' || !Number.isSafeInteger(part.partNumber) ||
+        part.partNumber < 1 || part.partNumber > 10_000 || typeof part.etag !== 'string' || !part.etag) {
+      throw new Problem(400, 'Invalid multipart part entry.');
+    }
+    return { partNumber: part.partNumber, etag: part.etag };
+  });
+
+  const row = await env.DB.prepare('SELECT * FROM uploads WHERE id=? AND slug=?')
+    .bind(uploadId, site.slug).first();
+  if (!row) throw new Problem(404, 'Upload not found.');
+
+  const plan = planFor(site);
+  const limits = limitsFor(plan);
+  if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
+  await claimBuildSlot(env, site, limits);
+
+  const r2Key = `uploads/${uploadId}`;
+  const mp = env.FILES.resumeMultipartUpload(r2Key, row.r2_upload_id);
+  let completed = false;
+  try {
+    await mp.complete(normalizedParts);
+    completed = true;
+
+    const head = await env.FILES.head(r2Key);
+    if (!head) throw new Problem(400, 'Uploaded archive not found.');
+    if (head.size > limits.uploadLimit) {
+      throw new Problem(413, `Expected a ZIP of at most ${limits.uploadLimit} bytes.`);
+    }
+
+    const sourceIndex = await indexZipFromR2(env.FILES, r2Key, head.size, limits.maxFiles);
+    validateFolders(sourceIndex, meta.folders);
+
+    let themeJson = '{}';
+    if (plan === 'paid') {
+      const themeEntry = sourceIndex['langscape-theme.json'];
+      if (themeEntry) {
+        if (themeEntry[1] > 32_768) throw new Problem(400, 'Theme configuration is too large.');
+        const themeBytes = await readZipEntryFromR2(env.FILES, r2Key, themeEntry, 32_768);
+        themeJson = JSON.stringify(parseThemeBytes(themeBytes));
+      } else {
+        themeJson = JSON.stringify(normalizeStoredTheme(null));
+      }
+    }
+
+    const obj = await env.FILES.get(r2Key);
+    if (!obj || !obj.body) throw new Problem(400, 'Uploaded archive not found.');
+
+    const preview = kind === 'preview';
+    const snapshotId = crypto.randomUUID();
+    const url = siteURL(env, preview ? snapshotId : site.slug, preview);
+    const endpoint = buildEndpoint(url, meta.title, plan);
+    const result = await invokeBuilder(build, endpoint, obj.body, head.size);
+
+    const now = Date.now();
+    // Insert a GC candidate before writing to R2 so an interrupted stream is still swept by collect().
+    await env.DB.prepare('INSERT INTO snapshots(id,created,files) VALUES (?,?,?)')
+      .bind(snapshotId, now, '{}').run();
+
+    let outSize;
+    const rawLen = result.headers.get('content-length');
+    const contentLength = rawLen !== null && rawLen !== '' ? Number(rawLen) : NaN;
+    if (typeof FixedLengthStream === 'function' && Number.isSafeInteger(contentLength) && contentLength >= 0) {
+      if (contentLength > limits.outputLimit) {
+        await result.body?.cancel();
+        throw new Problem(413, `Built site exceeds ${limits.outputLimit} bytes.`);
+      }
+      const fls = new FixedLengthStream(contentLength);
+      await Promise.all([
+        result.body.pipeTo(fls.writable),
+        env.FILES.put(snapshotId, fls.readable),
+      ]);
+      outSize = contentLength;
+    } else {
+      const output = await readLimited(result, limits.outputLimit);
+      outSize = output.byteLength;
+      await env.FILES.put(snapshotId, output);
+    }
+
+    const files = await indexZipFromR2(env.FILES, snapshotId, outSize, limits.maxFiles);
+    if (!files['index.html']) throw new Problem(502, 'The generated site has no homepage.');
+    await env.DB.prepare('UPDATE snapshots SET files=? WHERE id=?')
+      .bind(JSON.stringify(files), snapshotId).run();
+
+    const folderLinks = buildFolderLinks(files, meta.folders);
+    await commitSnapshotPointer(env, site, meta, snapshotId, folderLinks, themeJson, preview, now);
+    return json({ url });
+  } finally {
+    if (!completed) await mp.abort().catch(() => {});
+    await env.FILES.delete(r2Key).catch(() => {});
+    await env.DB.prepare('DELETE FROM uploads WHERE id=?').bind(uploadId).run().catch(() => {});
+  }
 }
 
 export async function serve(request, env, build) {
@@ -145,44 +530,64 @@ export async function serve(request, env, build) {
     const path = url.pathname;
     if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(url, env);
     if (!path.startsWith('/api/')) return await readSite(request, env);
+    if (request.method === 'POST' && path === '/api/claim') return await claimSite(request, env);
+
     const site = await owner(request, env);
     if (path === '/api/site') {
-      if (request.method === 'GET') {
-        const plan = site.plan === 'paid' ? 'paid' : 'free';
-        const theme = plan === 'paid' ? normalizeStoredTheme(site.theme) : normalizeStoredTheme(null);
-        return json({
-          ...describe(site,env),
-          published:!!site.live,
-          listed:!!site.listed,
-          limit:LIMIT,
-          plan,
-          theme,
-          presets: THEME_PRESET_SUMMARIES,
-        });
-      }
+      if (request.method === 'GET') return json(sitePayload(site, env));
+      if (request.method === 'PATCH') return await renameSite(request, env, site);
       if (request.method === 'DELETE') {
         const result = await env.DB.prepare(`UPDATE sites SET live=NULL,preview=NULL,listed=0,revision=revision+1
-          WHERE slug=? AND token_hash=?`).bind(site.slug,site.token_hash).run();
-        if (!result.meta.changes) throw new Problem(409,'Please reconnect.');
-        return json({ok:true});
+          WHERE slug=? AND token_hash=?`).bind(site.slug, site.token_hash).run();
+        if (!result.meta.changes) throw new Problem(409, 'Please reconnect.');
+        return json({ ok: true });
       }
     }
-    if (request.method === 'POST' && ['/api/publish','/api/preview'].includes(path))
-      return await publish(request,env,build,site,path === '/api/preview');
-    return json({error:'Unknown endpoint.'},404);
+    if (request.method === 'POST' && ['/api/publish', '/api/preview'].includes(path)) {
+      return await publish(request, env, build, site, path === '/api/preview');
+    }
+    if (request.method === 'POST' && path === '/api/uploads') {
+      return await createUpload(request, env, site);
+    }
+    const uploadMatch = /^\/api\/uploads\/([^/]+)\/([^/]+)$/.exec(path);
+    if (uploadMatch) {
+      const [, uploadId, segment] = uploadMatch;
+      if (request.method === 'POST' && segment === 'complete') {
+        return await completeUpload(request, env, build, site, uploadId);
+      }
+      if (request.method === 'PUT') {
+        return await uploadPart(request, env, site, uploadId, segment);
+      }
+    }
+    return json({ error: 'Unknown endpoint.' }, 404);
   } catch (error) {
-    if (error instanceof Problem) return json({error:error.message},error.status);
+    if (error instanceof Problem) return json({ error: error.message }, error.status);
     console.error('Hosting request failed', error?.name);
-    return json({error:'Unable to complete this request.'},500);
+    return json({ error: 'Unable to complete this request.' }, 500);
   }
 }
 
 export async function collect(env) {
   const now = Date.now();
-  const {results} = await env.DB.prepare(`SELECT id FROM snapshots WHERE created<? AND NOT EXISTS
-    (SELECT 1 FROM sites WHERE live=id OR (preview=id AND preview_until>?)) LIMIT 100`).bind(now-HOUR,now).all();
-  if (!results.length) return;
-  const ids = results.map(row => row.id);
-  await env.FILES.delete(ids);
-  await env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
+  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE created<? AND NOT EXISTS
+    (SELECT 1 FROM sites WHERE live=id OR (preview=id AND preview_until>?)) LIMIT 100`).bind(now - HOUR, now).all();
+  if (results.length) {
+    const ids = results.map(row => row.id);
+    await env.FILES.delete(ids);
+    await env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
+  }
+
+  const { results: staleUploads } = await env.DB.prepare(
+    'SELECT id,r2_upload_id FROM uploads WHERE created<? LIMIT 100'
+  ).bind(now - 2 * HOUR).all();
+  if (staleUploads.length) {
+    for (const row of staleUploads) {
+      await env.FILES.resumeMultipartUpload(`uploads/${row.id}`, row.r2_upload_id).abort().catch(() => {});
+      await env.FILES.delete(`uploads/${row.id}`).catch(() => {});
+    }
+    const uploadIds = staleUploads.map(row => row.id);
+    await env.DB.prepare(`DELETE FROM uploads WHERE id IN (${uploadIds.map(() => '?').join(',')})`).bind(...uploadIds).run();
+  }
+
+  await env.DB.prepare('DELETE FROM claims WHERE created<?').bind(now - DAY).run();
 }

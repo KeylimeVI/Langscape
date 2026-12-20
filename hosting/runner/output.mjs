@@ -1,9 +1,10 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { open, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { parse, parseFragment, serializeOuter } from 'parse5';
 import { zipSync } from 'fflate';
-import { FILE_LIMIT, FONT, MEDIA, OUTPUT_LIMIT, validPath } from './input.mjs';
+import { FONT, limitsForPlan, MEDIA, validPath } from './input.mjs';
 import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
 
@@ -12,6 +13,7 @@ const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.c
 const LANGSCAPE_HOME_URL = 'https://keylimevi.github.io/Langscape/';
 const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.url));
 const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
+const STREAM_CHUNK_SIZE = 1024 * 1024;
 const HOSTED_CSS = Buffer.from([
   '.page > #quartz-body .sidebar{padding-top:1.5rem}',
   '.page > #quartz-body .sidebar.right{padding-top:3.75rem!important}',
@@ -200,88 +202,248 @@ async function loadTrustedEngineScripts() {
   return { files: map, prescripts, postscripts, beforeResources, afterResources };
 }
 
-export async function siteZip(baseUrl, { plan = 'free', theme = null, bgFile = null } = {}) {
+async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile = null } = {}) {
+  const limits = limitsForPlan(plan);
   const prefix = new URL(`https://${baseUrl}`).pathname.replace(/\/$/, '');
   const isPaid = plan === 'paid';
   const activeTheme = isPaid && theme ? theme : null;
   const activeBgFile = isPaid && bgFile ? bgFile : null;
   const showWatermark = !(isPaid && activeTheme?.hideWatermark === true);
-  const files = Object.create(null);
+  const memoryFiles = Object.create(null);
+
   // Copy ONLY trusted executable scripts compiled during the offline image build.
   const scripts = await loadTrustedEngineScripts();
   let size = 0;
+  let count = 0;
+  const addMemory = (name, buf) => {
+    count++;
+    size += buf.length;
+    if (size > limits.outputLimit || count > limits.fileLimit) throw new SiteTooLarge();
+    memoryFiles[name] = buf;
+  };
+
   for (const [name, data] of Object.entries(scripts.files)) {
-    files[name] = data;
-    size += data.length;
+    addMemory(name, data);
   }
-  const fetchDataJs = Buffer.from(
+  addMemory('static/fetch-data.js', Buffer.from(
     `window.fetchData=fetch(${JSON.stringify(`${prefix}/static/contentIndex.json`)}).then(r=>r.ok?r.json():{}).catch(()=>({}));var fetchData=window.fetchData;\n`,
-  );
-  files['static/fetch-data.js'] = fetchDataJs;
-  size += fetchDataJs.length;
-  files['static/hosted.css'] = HOSTED_CSS;
-  size += HOSTED_CSS.length;
+  ));
+  addMemory('static/hosted.css', HOSTED_CSS);
 
   let hasThemeStylesheet = false;
   if (activeTheme) {
     const preset = activeTheme.preset ? getThemePreset(activeTheme.preset) : null;
     for (const assetName of preset?.assets ?? []) {
       if (!THEME_ASSET_NAME.test(assetName)) throw new Error('Invalid theme asset name');
-      const assetData = await readFile(join(THEME_ASSETS_DIR, assetName));
-      size += assetData.length;
-      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
-      files[`static/theme-assets/${assetName}`] = assetData;
+      addMemory(`static/theme-assets/${assetName}`, await readFile(join(THEME_ASSETS_DIR, assetName)));
     }
     if (activeBgFile) {
-      size += activeBgFile.bytes.length;
-      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
-      files[`static/${activeBgFile.filename}`] = activeBgFile.bytes;
+      addMemory(`static/${activeBgFile.filename}`, Buffer.from(activeBgFile.bytes));
     }
     const themeCss = buildThemeCss(activeTheme, preset, activeBgFile?.filename ?? '');
     if (themeCss) {
-      const themeBuf = Buffer.from(themeCss, 'utf8');
-      size += themeBuf.length;
-      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
-      files['static/theme.css'] = themeBuf;
+      addMemory('static/theme.css', Buffer.from(themeCss, 'utf8'));
       hasThemeStylesheet = true;
     }
   }
 
   const styles = [];
   const pages = [];
+  const diskFiles = [];
+  let hasIndexHtml = false;
   const emitted = await readdir('public', { recursive: true, withFileTypes: true });
   for (const entry of emitted) {
     if (entry.isDirectory()) continue;
     const file = `${entry.parentPath}/${entry.name}`.slice('public/'.length);
     if (!entry.isFile() || !validPath(file)) throw new Error('Unexpected output path');
-    if (stylesheet.test(file)) styles.push(file);
-    else if (file.endsWith('.html')) pages.push(file);
-    else if (file === 'static/contentIndex.json') {
+    if (stylesheet.test(file)) {
+      styles.push(file);
+      addMemory(file, await readFile(`public/${file}`));
+    } else if (file.endsWith('.html')) {
+      if (file === 'index.html') hasIndexHtml = true;
+      pages.push(file);
+      count++;
+      if (count > limits.fileLimit) throw new SiteTooLarge();
+    } else if (file === 'static/contentIndex.json') {
       const raw = await readFile(`public/${file}`, 'utf8');
-      const normalized = Buffer.from(JSON.stringify(JSON.parse(raw)));
-      size += normalized.length;
-      if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
-      files[file] = normalized;
-      continue;
+      addMemory(file, Buffer.from(JSON.stringify(JSON.parse(raw))));
+    } else if (MEDIA.test(file) || (file.startsWith('static/plugins/langscape/fonts/') && FONT.test(file))) {
+      const diskPath = `public/${file}`;
+      const fileSize = (await stat(diskPath)).size;
+      count++;
+      size += fileSize;
+      if (size > limits.outputLimit || count > limits.fileLimit) throw new SiteTooLarge();
+      diskFiles.push({ zipPath: file, diskPath, size: fileSize });
     }
-    else if (!MEDIA.test(file) && !(file.startsWith('static/plugins/langscape/fonts/') && FONT.test(file))) continue;
-    const path = `public/${file}`;
-    size += (await stat(path)).size;
-    if (size > OUTPUT_LIMIT || Object.keys(files).length >= FILE_LIMIT) throw new SiteTooLarge();
-    files[file] = await readFile(path);
   }
-  if (!files['index.html'] || !styles.length) throw new Error('Incomplete output');
+  if (!hasIndexHtml || !styles.length) throw new Error('Incomplete output');
   // Preserve the Quartz cascade: base, components, then plugin styles, then hosted & paid theme overrides.
   styles.sort((a, b) => Number(b.startsWith('index-')) - Number(a.startsWith('index-')) || a.localeCompare(b));
   styles.push('static/hosted.css');
   if (hasThemeStylesheet) styles.push('static/theme.css');
+
+  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size };
+}
+
+export async function siteZip(baseUrl, opts = {}) {
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize } =
+    await prepareSiteAssets(baseUrl, opts);
+  const files = Object.assign(Object.create(null), memoryFiles);
+  let size = initialSize;
+  for (const item of diskFiles) {
+    files[item.zipPath] = await readFile(item.diskPath);
+  }
   for (const page of pages) {
-    size -= files[page].length;
-    files[page] = Buffer.from(cleanPage(files[page].toString('utf8'), page, prefix, styles, scripts, { showWatermark }));
-    size += files[page].length;
-    if (size > OUTPUT_LIMIT) throw new SiteTooLarge();
+    const raw = await readFile(`public/${page}`, 'utf8');
+    const cleaned = Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+    size += cleaned.length;
+    if (size > limits.outputLimit) throw new SiteTooLarge();
+    files[page] = cleaned;
   }
   const zip = zipSync({ ...files }, { level: 0 });
-  if (zip.length > OUTPUT_LIMIT) throw new SiteTooLarge();
+  if (zip.length > limits.outputLimit) throw new SiteTooLarge();
   return zip;
+}
+
+async function writeAll(fh, buf, position) {
+  let written = 0;
+  while (written < buf.length) {
+    const { bytesWritten } = await fh.write(buf, written, buf.length - written, position + written);
+    written += bytesWritten;
+  }
+}
+
+function buildLocalHeader(nameBuf, flags, crc, size) {
+  const hdr = Buffer.alloc(30);
+  hdr.writeUInt32LE(0x04034b50, 0);
+  hdr.writeUInt16LE(20, 4);
+  hdr.writeUInt16LE(flags, 6);
+  hdr.writeUInt16LE(0, 8);
+  hdr.writeUInt32LE(crc >>> 0, 14);
+  hdr.writeUInt32LE(size, 18);
+  hdr.writeUInt32LE(size, 22);
+  hdr.writeUInt16LE(nameBuf.length, 26);
+  return hdr;
+}
+
+function buildCentralRecord(nameBuf, flags, crc, size, localOffset) {
+  const rec = Buffer.alloc(46 + nameBuf.length);
+  rec.writeUInt32LE(0x02014b50, 0);
+  rec.writeUInt16LE(20, 4);
+  rec.writeUInt16LE(20, 6);
+  rec.writeUInt16LE(flags, 8);
+  rec.writeUInt16LE(0, 10);
+  rec.writeUInt32LE(crc >>> 0, 16);
+  rec.writeUInt32LE(size, 20);
+  rec.writeUInt32LE(size, 24);
+  rec.writeUInt16LE(nameBuf.length, 28);
+  rec.writeUInt32LE(localOffset, 42);
+  nameBuf.copy(rec, 46);
+  return rec;
+}
+
+export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles } =
+    await prepareSiteAssets(baseUrl, opts);
+  const fh = await open(outPath, 'wx');
+  try {
+    let currentOffset = 0;
+    let cdSize = 0;
+    let entryCount = 0;
+    const cdRecords = [];
+
+    const checkLimits = (addedDataBytes, nameLen) => {
+      if (entryCount + 1 > limits.fileLimit) throw new SiteTooLarge();
+      const projectedTotal = currentOffset + addedDataBytes + cdSize + 46 + nameLen + 22;
+      if (projectedTotal > limits.outputLimit) throw new SiteTooLarge();
+    };
+
+    const addBufferEntry = async (zipPath, buf) => {
+      const nameBuf = Buffer.from(zipPath, 'utf8');
+      const flags = nameBuf.length === zipPath.length ? 0 : 0x0800;
+      checkLimits(30 + nameBuf.length + buf.length, nameBuf.length);
+      const crc = buf.length ? crc32(buf) : 0;
+      const localOffset = currentOffset;
+      await writeAll(fh, buildLocalHeader(nameBuf, flags, crc, buf.length), currentOffset);
+      currentOffset += 30;
+      await writeAll(fh, nameBuf, currentOffset);
+      currentOffset += nameBuf.length;
+      if (buf.length) {
+        await writeAll(fh, buf, currentOffset);
+        currentOffset += buf.length;
+      }
+      const cdRec = buildCentralRecord(nameBuf, flags, crc, buf.length, localOffset);
+      cdRecords.push(cdRec);
+      cdSize += cdRec.length;
+      entryCount++;
+    };
+
+    const chunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_SIZE);
+    const addDiskEntry = async (zipPath, diskPath, expectedSize) => {
+      const nameBuf = Buffer.from(zipPath, 'utf8');
+      const flags = nameBuf.length === zipPath.length ? 0 : 0x0800;
+      checkLimits(30 + nameBuf.length + expectedSize, nameBuf.length);
+      const localOffset = currentOffset;
+      await writeAll(fh, Buffer.alloc(30), currentOffset);
+      currentOffset += 30;
+      await writeAll(fh, nameBuf, currentOffset);
+      currentOffset += nameBuf.length;
+
+      let crc = 0;
+      let actualSize = 0;
+      const inFh = await open(diskPath, 'r');
+      try {
+        for (;;) {
+          const { bytesRead } = await inFh.read(chunkBuf, 0, STREAM_CHUNK_SIZE, actualSize);
+          if (!bytesRead) break;
+          const slice = chunkBuf.subarray(0, bytesRead);
+          if (currentOffset + bytesRead + cdSize + 46 + nameBuf.length + 22 > limits.outputLimit) {
+            throw new SiteTooLarge();
+          }
+          crc = crc32(slice, crc);
+          await writeAll(fh, slice, currentOffset);
+          currentOffset += bytesRead;
+          actualSize += bytesRead;
+        }
+      } finally {
+        await inFh.close();
+      }
+      if (actualSize !== expectedSize) throw new Error('File size changed during packaging');
+      await writeAll(fh, buildLocalHeader(nameBuf, flags, crc, actualSize), localOffset);
+      const cdRec = buildCentralRecord(nameBuf, flags, crc, actualSize, localOffset);
+      cdRecords.push(cdRec);
+      cdSize += cdRec.length;
+      entryCount++;
+    };
+
+    for (const [zipPath, buf] of Object.entries(memoryFiles)) {
+      await addBufferEntry(zipPath, buf);
+    }
+    for (const page of pages) {
+      const raw = await readFile(`public/${page}`, 'utf8');
+      const cleaned = Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+      await addBufferEntry(page, cleaned);
+    }
+    for (const item of diskFiles) {
+      await addDiskEntry(item.zipPath, item.diskPath, item.size);
+    }
+
+    const cdOffset = currentOffset;
+    for (const rec of cdRecords) {
+      await writeAll(fh, rec, currentOffset);
+      currentOffset += rec.length;
+    }
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entryCount, 8);
+    eocd.writeUInt16LE(entryCount, 10);
+    eocd.writeUInt32LE(cdSize, 12);
+    eocd.writeUInt32LE(cdOffset, 16);
+    await writeAll(fh, eocd, currentOffset);
+  } catch (error) {
+    await rm(outPath, { force: true }).catch(() => {});
+    throw error;
+  } finally {
+    await fh.close();
+  }
 }

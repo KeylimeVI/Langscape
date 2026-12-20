@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { InvalidExport, parseExport, validBaseUrl } from '../input.mjs';
+import {
+  extractExportFromFile,
+  FILE_LIMIT,
+  INPUT_LIMIT,
+  InvalidExport,
+  limitsForPlan,
+  OUTPUT_LIMIT,
+  PAID_FILE_LIMIT,
+  PAID_INPUT_LIMIT,
+  PAID_OUTPUT_LIMIT,
+  parseExport,
+  validBaseUrl,
+} from '../input.mjs';
 import { createRunner } from '../server.mjs';
 import { sanitizeCustomCss } from '../themes/css-sanitize.mjs';
 import { THEME_PRESETS } from '../themes/registry.mjs';
@@ -18,6 +33,22 @@ test('the base URL is a host[:port] and optional plain mount, never a scheme or 
   for (const base of ['', '/foo', 'https://example.com', 'user@host', 'a:70000', 'a:0', 'foo/../x', 'x/p?q=1', 'foo/%2F', 'h/a#b']) {
     assert(!validBaseUrl(base), base);
   }
+});
+
+test('limitsForPlan returns free and paid limits accurately', () => {
+  assert.deepEqual(limitsForPlan('free'), {
+    inputLimit: INPUT_LIMIT,
+    outputLimit: OUTPUT_LIMIT,
+    fileLimit: FILE_LIMIT,
+  });
+  assert.deepEqual(limitsForPlan('paid'), {
+    inputLimit: PAID_INPUT_LIMIT,
+    outputLimit: PAID_OUTPUT_LIMIT,
+    fileLimit: PAID_FILE_LIMIT,
+  });
+  assert.equal(PAID_INPUT_LIMIT, 1_073_741_824);
+  assert.equal(PAID_OUTPUT_LIMIT, 1_073_741_824);
+  assert.equal(PAID_FILE_LIMIT, 10_000);
 });
 
 test('only stored, intact, unambiguous export files enter a project', () => {
@@ -37,6 +68,33 @@ test('only stored, intact, unambiguous export files enter a project', () => {
     'langscape-fonts/bad.css', 'content/node_modules/foo.md', 'langscape-fonts/unlisted.ttf']) {
     assert.throws(() => parseExport(archive({ [name]: note('unexpected') })), InvalidExport, name);
   }
+});
+
+test('extractExportFromFile validates CRCs, paths, and per-plan limits directly from disk', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'langscape-extract-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const manyMedia = Object.fromEntries(Array.from({ length: 760 }, (_, i) => [`content/m${i}.png`, Uint8Array.of(i & 0xff)]));
+  const bigArchive = archive(manyMedia);
+  const bigPath = join(dir, 'big.zip');
+  await writeFile(bigPath, bigArchive);
+
+  const freeDest = join(dir, 'free-out');
+  await mkdir(freeDest);
+  await assert.rejects(() => extractExportFromFile(bigPath, freeDest, 'free'), InvalidExport);
+
+  const paidDest = join(dir, 'paid-out');
+  await mkdir(paidDest);
+  const extracted = await extractExportFromFile(bigPath, paidDest, 'paid');
+  assert.equal(extracted.config.treeAlignment, 'left');
+
+  const badCrc = Buffer.from(bigArchive);
+  badCrc[badCrc.indexOf('Home')] ^= 1;
+  const badPath = join(dir, 'bad-crc.zip');
+  await writeFile(badPath, badCrc);
+  const badDest = join(dir, 'bad-out');
+  await mkdir(badDest);
+  await assert.rejects(() => extractExportFromFile(badPath, badDest, 'paid'), InvalidExport);
 });
 
 test('only referenced local fonts and controlled metadata are accepted', () => {
@@ -107,12 +165,27 @@ test('HTTP health and public errors do not expose source text or absolute paths'
   }
 });
 
-test('the output file limit includes generated pages and assets', async t => {
-  const { post } = await start(t);
+test('the output file limit includes generated pages and assets, and paid plan raises the limit to 10,000 files and >10 MB uploads', async t => {
+  const { post, postWithTitle } = await start(t);
   const media = Object.fromEntries(Array.from({ length: 748 }, (_, i) => [`content/a${i}.png`, Uint8Array.of(i)]));
-  const response = await post(archive(media));
-  assert.equal(response.status, 413);
-  assert.match((await response.json()).error, /750 files/);
+  const freeResponse = await post(archive(media));
+  assert.equal(freeResponse.status, 413);
+  assert.match((await freeResponse.json()).error, /750 files/);
+
+  // Same >750 file site succeeds on Paid plan, and >10 MB input (10.5 MB stored audio) succeeds on Paid plan
+  const bigAudio = new Uint8Array(10_500_000);
+  bigAudio[0] = 0x4f;
+  const paidArchive = archive({ ...media, 'content/big.webm': bigAudio });
+  assert(paidArchive.byteLength > INPUT_LIMIT);
+  const paidResponse = await postWithTitle(paidArchive, 'paid.example.org', 'Paid Big Site', 'paid');
+  assert.equal(paidResponse.status, 200, paidResponse.ok ? '' : await paidResponse.text());
+  const contentLength = Number(paidResponse.headers.get('content-length'));
+  const paidBytes = Buffer.from(await paidResponse.arrayBuffer());
+  assert.equal(paidBytes.byteLength, contentLength);
+  const paidFiles = unzipSync(paidBytes);
+  assert(paidFiles['index.html']);
+  assert.equal(paidFiles['big.webm'].byteLength, bigAudio.byteLength);
+  assert.equal(paidFiles['big.webm'][0], 0x4f);
 });
 
 test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and Lash on root and nested mount', async t => {

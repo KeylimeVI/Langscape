@@ -1,20 +1,41 @@
+import { mkdir, open } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { parse } from 'yaml';
 
 export const INPUT_LIMIT = 10_000_000;
 export const OUTPUT_LIMIT = 20 * 1024 * 1024;
 export const FILE_LIMIT = 750;
+export const PAID_INPUT_LIMIT = 1_073_741_824;
+export const PAID_OUTPUT_LIMIT = 1_073_741_824;
+export const PAID_FILE_LIMIT = 10_000;
 export const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|bmp|mp3|wav|webm|ogg|m4a|flac|3gp)$/i;
 export const VIEW = /\.(?:base|phonstats|lash|lsc)$/i;
 export const FONT = /\.(?:ttf|ttc|otf|woff2?)$/i;
 export const THEME_BG = /^langscape-theme\/bg\.(?:png|jpe?g|webp|avif|gif)$/i;
 export const THEME_BG_LIMIT = 4_000_000;
 export const CUSTOM_CSS_LIMIT = 16_384;
+const STREAM_CHUNK_SIZE = 1024 * 1024;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export class InvalidExport extends Error {}
 function requireValid(ok) {
   if (!ok) throw new InvalidExport();
+}
+
+export function limitsForPlan(plan) {
+  if (plan === 'paid') {
+    return {
+      inputLimit: PAID_INPUT_LIMIT,
+      outputLimit: PAID_OUTPUT_LIMIT,
+      fileLimit: PAID_FILE_LIMIT,
+    };
+  }
+  return {
+    inputLimit: INPUT_LIMIT,
+    outputLimit: OUTPUT_LIMIT,
+    fileLimit: FILE_LIMIT,
+  };
 }
 
 export function validBaseUrl(value) {
@@ -45,17 +66,25 @@ export function validPath(path) {
       !/^(node_modules|__proto__|constructor|prototype)$/i.test(part) && Buffer.byteLength(part) <= 240);
 }
 
+function isAllowedSourcePath(path) {
+  return path === 'langscape.json' || path === 'langscape-theme.json' ||
+    THEME_BG.test(path) ||
+    (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path) || VIEW.test(path))) ||
+    (path.startsWith('langscape-fonts/') && FONT.test(path));
+}
+
 // Accept only fflate's level:0 subset. Check BOTH headers, offsets and CRCs;
 // never ask an inflater or generic archive extractor to process untrusted data.
-function storedEntries(buf) {
+function storedEntries(buf, plan = 'free') {
+  const limits = limitsForPlan(plan);
   const end = buf.length - 22;
   const u16 = i => buf.readUInt16LE(i);
   const u32 = i => buf.readUInt32LE(i);
-  requireValid(buf.length <= INPUT_LIMIT && end >= 0 && u32(end) === 0x06054b50 &&
+  requireValid(buf.length <= limits.inputLimit && end >= 0 && u32(end) === 0x06054b50 &&
     u32(end + 4) === 0 && u16(end + 20) === 0);
   const count = u16(end + 10);
   const start = u32(end + 16);
-  requireValid(count <= FILE_LIMIT && count === u16(end + 8) && start + u32(end + 12) === end);
+  requireValid(count <= limits.fileLimit && count === u16(end + 8) && start + u32(end + 12) === end);
   const files = new Map();
   const names = new Set();
   let local = 0;
@@ -74,10 +103,7 @@ function storedEntries(buf) {
       name.equals(buf.subarray(local + 30, data)));
     const path = utf8.decode(name);
     const key = path.normalize('NFC').toLowerCase();
-    requireValid(validPath(path) && !names.has(key) && (path === 'langscape.json' || path === 'langscape-theme.json' ||
-      THEME_BG.test(path) ||
-      (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path) || VIEW.test(path))) ||
-      (path.startsWith('langscape-fonts/') && FONT.test(path))));
+    requireValid(validPath(path) && !names.has(key) && isAllowedSourcePath(path));
     const bytes = buf.subarray(data, data + size);
     requireValid(crc32(bytes) === u32(dir + 16));
     names.add(key);
@@ -93,11 +119,11 @@ function exactKeys(obj, allowed) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).every(k => allowed.includes(k));
 }
 
-function settings(files) {
-  const config = JSON.parse(utf8.decode(files.get('langscape.json')));
+function validateConfig(rawBytes, fontPaths) {
+  const config = JSON.parse(utf8.decode(rawBytes));
   requireValid(exactKeys(config, ['fonts', 'treeAlignment']) && ['center', 'left'].includes(config.treeAlignment) &&
     Array.isArray(config.fonts));
-  const unclaimed = new Set([...files.keys()].filter(name => name.startsWith('langscape-fonts/')));
+  const unclaimed = new Set(fontPaths);
   for (const font of config.fonts) {
     requireValid(exactKeys(font, ['path', 'alias', 'nickname', 'direction', 'disableHeaderBold']) &&
       unclaimed.delete(font.path) && (font.disableHeaderBold === undefined || typeof font.disableHeaderBold === 'boolean') &&
@@ -108,6 +134,11 @@ function settings(files) {
   }
   requireValid(!unclaimed.size);
   return config;
+}
+
+function settings(files) {
+  const fontPaths = [...files.keys()].filter(name => name.startsWith('langscape-fonts/'));
+  return validateConfig(files.get('langscape.json'), fontPaths);
 }
 
 const BLOCKED_FRONTMATTER = new Set([
@@ -170,14 +201,7 @@ function validateViewFile(path, bytes) {
   return bytes;
 }
 
-function parseTheme(files) {
-  const bgFiles = [...files.keys()].filter(name => THEME_BG.test(name));
-  requireValid(bgFiles.length <= 1);
-  if (!files.has('langscape-theme.json')) {
-    requireValid(bgFiles.length === 0);
-    return { theme: null, bgFile: null };
-  }
-  const rawBytes = files.get('langscape-theme.json');
+function validateThemeConfig(rawBytes, bgPaths) {
   requireValid(rawBytes.byteLength <= 32_768);
   const raw = JSON.parse(utf8.decode(rawBytes));
   requireValid(exactKeys(raw, ['preset', 'accentColor', 'backgroundColor', 'backgroundImage', 'customCss', 'hideWatermark']));
@@ -200,28 +224,37 @@ function parseTheme(files) {
   const hideWatermark = raw.hideWatermark === undefined ? false : raw.hideWatermark;
   requireValid(typeof hideWatermark === 'boolean');
 
-  let bgFile = null;
   if (backgroundImage) {
-    requireValid(bgFiles.length === 1 && bgFiles[0] === backgroundImage);
-    const bytes = files.get(backgroundImage);
-    requireValid(bytes && bytes.byteLength > 0 && bytes.byteLength <= THEME_BG_LIMIT);
-    const ext = backgroundImage.split('.').pop().toLowerCase();
-    bgFile = { filename: `theme-bg.${ext}`, bytes };
-    files.delete(backgroundImage);
+    requireValid(bgPaths.length === 1 && bgPaths[0] === backgroundImage);
   } else {
-    requireValid(bgFiles.length === 0);
+    requireValid(bgPaths.length === 0);
   }
-  files.delete('langscape-theme.json');
-
-  return {
-    theme: { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark },
-    bgFile,
-  };
+  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark };
 }
 
-export function parseExport(buf) {
+function parseTheme(files) {
+  const bgFiles = [...files.keys()].filter(name => THEME_BG.test(name));
+  requireValid(bgFiles.length <= 1);
+  if (!files.has('langscape-theme.json')) {
+    requireValid(bgFiles.length === 0);
+    return { theme: null, bgFile: null };
+  }
+  const theme = validateThemeConfig(files.get('langscape-theme.json'), bgFiles);
+  let bgFile = null;
+  if (theme.backgroundImage) {
+    const bytes = files.get(theme.backgroundImage);
+    requireValid(bytes && bytes.byteLength > 0 && bytes.byteLength <= THEME_BG_LIMIT);
+    const ext = theme.backgroundImage.split('.').pop().toLowerCase();
+    bgFile = { filename: `theme-bg.${ext}`, bytes };
+    files.delete(theme.backgroundImage);
+  }
+  files.delete('langscape-theme.json');
+  return { theme, bgFile };
+}
+
+export function parseExport(buf, plan = 'free') {
   try {
-    const files = storedEntries(buf);
+    const files = storedEntries(buf, plan);
     const config = settings(files);
     const { theme, bgFile } = parseTheme(files);
     for (const [path, data] of files) {
@@ -230,4 +263,167 @@ export function parseExport(buf) {
     }
     return { files, config, theme, bgFile };
   } catch { throw new InvalidExport(); }
+}
+
+async function readExact(fh, offset, length) {
+  const buf = Buffer.allocUnsafe(length);
+  let read = 0;
+  while (read < length) {
+    const { bytesRead } = await fh.read(buf, read, length - read, offset + read);
+    requireValid(bytesRead > 0);
+    read += bytesRead;
+  }
+  return buf;
+}
+
+async function writeAll(fh, buf, position) {
+  let written = 0;
+  while (written < buf.length) {
+    const { bytesWritten } = await fh.write(buf, written, buf.length - written, position + written);
+    written += bytesWritten;
+  }
+}
+
+export async function extractExportFromFile(zipPath, destDir, plan = 'free') {
+  const limits = limitsForPlan(plan);
+  const fh = await open(zipPath, 'r');
+  try {
+    const { size: totalSize } = await fh.stat();
+    const end = totalSize - 22;
+    requireValid(totalSize <= limits.inputLimit && end >= 0);
+
+    const eocd = await readExact(fh, end, 22);
+    requireValid(eocd.readUInt32LE(0) === 0x06054b50 && eocd.readUInt32LE(4) === 0 && eocd.readUInt16LE(20) === 0);
+    const count = eocd.readUInt16LE(10);
+    const cdSize = eocd.readUInt32LE(12);
+    const cdStart = eocd.readUInt32LE(16);
+    requireValid(count > 0 && count <= limits.fileLimit && count === eocd.readUInt16LE(8) &&
+      cdStart + cdSize === end && cdSize <= limits.fileLimit * 1024);
+
+    const cd = await readExact(fh, cdStart, cdSize);
+    const entries = [];
+    const names = new Set();
+    const fontPaths = [];
+    const bgEntries = [];
+    let configEntry = null;
+    let themeEntry = null;
+    let hasIndexMd = false;
+    let local = 0;
+    let dir = 0;
+
+    for (let i = 0; i < count; i++) {
+      requireValid(dir + 46 <= cdSize && local + 30 <= cdStart && cd.readUInt32LE(dir) === 0x02014b50 &&
+        cd.readUInt32LE(dir + 42) === local);
+      const size = cd.readUInt32LE(dir + 20);
+      const nameLen = cd.readUInt16LE(dir + 28);
+      const dataStart = local + 30 + nameLen;
+      requireValid(dir + 46 + nameLen <= cdSize && dataStart + size <= cdStart &&
+        [0, 0x800].includes(cd.readUInt16LE(dir + 8)) && cd.readUInt16LE(dir + 10) === 0 &&
+        size === cd.readUInt32LE(dir + 24) &&
+        cd.readUInt32LE(dir + 30) === 0 && cd.readUInt32LE(dir + 34) === 0 && cd.readUInt32LE(dir + 38) === 0);
+
+      const localHdr = await readExact(fh, local, 30 + nameLen);
+      const name = cd.subarray(dir + 46, dir + 46 + nameLen);
+      requireValid(localHdr.readUInt32LE(0) === 0x04034b50 &&
+        cd.subarray(dir + 6, dir + 32).equals(localHdr.subarray(4, 30)) &&
+        name.equals(localHdr.subarray(30, 30 + nameLen)));
+
+      const path = utf8.decode(name);
+      const key = path.normalize('NFC').toLowerCase();
+      requireValid(validPath(path) && !names.has(key) && isAllowedSourcePath(path));
+      names.add(key);
+
+      const entry = { path, dataStart, size, expectedCrc: cd.readUInt32LE(dir + 16) };
+      if (path === 'content/index.md') hasIndexMd = true;
+      if (path === 'langscape.json') configEntry = entry;
+      else if (path === 'langscape-theme.json') themeEntry = entry;
+      else if (THEME_BG.test(path)) bgEntries.push(entry);
+      else entries.push(entry);
+
+      if (path.startsWith('langscape-fonts/')) fontPaths.push(path);
+
+      local = dataStart + size;
+      dir += 46 + nameLen;
+    }
+    requireValid(local === cdStart && dir === cdSize && hasIndexMd && configEntry && bgEntries.length <= 1);
+
+    requireValid(configEntry.size <= 1_000_000);
+    const configBytes = await readExact(fh, configEntry.dataStart, configEntry.size);
+    requireValid(crc32(configBytes) === configEntry.expectedCrc);
+    const config = validateConfig(configBytes, fontPaths);
+    const configOut = await open(join(destDir, 'langscape.json'), 'wx');
+    try {
+      await writeAll(configOut, configBytes, 0);
+    } finally {
+      await configOut.close();
+    }
+
+    let theme = null;
+    let bgFile = null;
+    if (!themeEntry) {
+      requireValid(bgEntries.length === 0);
+    } else {
+      requireValid(themeEntry.size <= 32_768);
+      const themeBytes = await readExact(fh, themeEntry.dataStart, themeEntry.size);
+      requireValid(crc32(themeBytes) === themeEntry.expectedCrc);
+      theme = validateThemeConfig(themeBytes, bgEntries.map(e => e.path));
+      if (theme.backgroundImage) {
+        const bgEntry = bgEntries[0];
+        requireValid(bgEntry.size > 0 && bgEntry.size <= THEME_BG_LIMIT);
+        const bgBytes = await readExact(fh, bgEntry.dataStart, bgEntry.size);
+        requireValid(crc32(bgBytes) === bgEntry.expectedCrc);
+        const ext = theme.backgroundImage.split('.').pop().toLowerCase();
+        bgFile = { filename: `theme-bg.${ext}`, bytes: bgBytes };
+      }
+    }
+
+    const chunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_SIZE);
+    for (const entry of entries) {
+      const target = join(destDir, entry.path);
+      if (entry.path.includes('/')) await mkdir(dirname(target), { recursive: true });
+      if (entry.path.endsWith('.md')) {
+        requireValid(entry.size <= 16 * 1024 * 1024);
+        const raw = await readExact(fh, entry.dataStart, entry.size);
+        requireValid(crc32(raw) === entry.expectedCrc);
+        const cleaned = Buffer.from(publishedNote(raw), 'utf8');
+        const out = await open(target, 'wx');
+        try { await writeAll(out, cleaned, 0); } finally { await out.close(); }
+      } else if (VIEW.test(entry.path)) {
+        requireValid(entry.size <= 1_000_000);
+        const raw = await readExact(fh, entry.dataStart, entry.size);
+        requireValid(crc32(raw) === entry.expectedCrc);
+        validateViewFile(entry.path, raw);
+        const out = await open(target, 'wx');
+        try { await writeAll(out, raw, 0); } finally { await out.close(); }
+      } else {
+        let remaining = entry.size;
+        let offset = entry.dataStart;
+        let written = 0;
+        let crc = 0;
+        const out = await open(target, 'wx');
+        try {
+          while (remaining > 0) {
+            const want = Math.min(remaining, STREAM_CHUNK_SIZE);
+            const { bytesRead } = await fh.read(chunkBuf, 0, want, offset);
+            requireValid(bytesRead > 0);
+            const slice = chunkBuf.subarray(0, bytesRead);
+            crc = crc32(slice, crc);
+            await writeAll(out, slice, written);
+            offset += bytesRead;
+            written += bytesRead;
+            remaining -= bytesRead;
+          }
+          requireValid(crc === entry.expectedCrc);
+        } finally {
+          await out.close();
+        }
+      }
+    }
+
+    return { config, theme, bgFile };
+  } catch {
+    throw new InvalidExport();
+  } finally {
+    await fh.close();
+  }
 }

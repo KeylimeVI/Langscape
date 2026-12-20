@@ -3,7 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { strToU8, unzipSync } from "fflate";
 import type { RequestUrlParam, TFile } from "obsidian";
 import type { FontRecord } from "../../src/fonts/css";
-import { connectPublisher, metadataHeader, publishingOrigin, type Site } from "../../src/quartz/publish-client";
+import { DEFAULT_SETTINGS } from "../../src/settings";
+import { LangscapeSettingTab } from "../../src/settings-ui";
+import {
+  DEFAULT_PUBLISH_ORIGIN,
+  claimPublisher,
+  connectPublisher,
+  disconnectPublisher,
+  metadataHeader,
+  publishingOrigin,
+  savedEndpoint,
+  type Site,
+  type UploadProgress,
+} from "../../src/quartz/publish-client";
 import { PublishModal } from "../../src/quartz/publish-modal";
 import { vault } from "./memory-vault";
 
@@ -64,12 +76,13 @@ function setup() {
     const input = (name: string, value?: string) => root.querySelector<HTMLInputElement>(
       `[name="${name}"]${value ? `[value="${value}"]` : ""}`)!;
     const button = (text: string) => [...root.querySelectorAll("button")].find((el) => el.textContent === text)!;
-    const connect = async () => {
-      if (!input("endpoint").value) {
-        input("endpoint").value = origin;
-        input("invite").value = token;
+    const connect = async (customOrigin = origin, customToken = token) => {
+      if (input("endpoint")) {
+        input("endpoint").value = customOrigin;
+        input("endpoint").dispatchEvent(new Event("input"));
+        input("invite").value = customToken;
+        button("Connect").click();
       }
-      button("Connect").click();
       await vi.waitFor(() => expect(input("title")).not.toBeNull());
     };
     return { root, input, button, connect, modal };
@@ -99,8 +112,10 @@ describe("Publishing client", () => {
 
   it("binds a saved invite to its origin, even if the local endpoint is edited", async () => {
     const { app, local, secrets } = setup();
+    expect(savedEndpoint(app)).toBe(DEFAULT_PUBLISH_ORIGIN);
     await connectPublisher(app, origin, token);
     expect(secrets.size).toBe(1);
+    expect(savedEndpoint(app)).toBe(origin);
     local.set("langscape-publish-origin", "https://other.example");
     await expect(connectPublisher(app, "https://other.example", "")).rejects.toThrow(/invite token/);
     await expect(connectPublisher(app, "https://host.example:4433", "")).rejects.toThrow(/invite token/);
@@ -109,6 +124,8 @@ describe("Publishing client", () => {
     await expect(connectPublisher(app, origin, "bad")).rejects.toThrow("Invalid invitation");
     await connectPublisher(app, origin, "");
     expect(request.mock.calls[2][0].headers?.Authorization).toBe(`Bearer ${token}`);
+    disconnectPublisher(app);
+    expect(savedEndpoint(app)).toBe("https://other.example");
   });
 
   it("rejects redirects, unsafe response links and errors containing the invite", async () => {
@@ -135,13 +152,152 @@ describe("Publishing client", () => {
     }
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it("claims an auto-assigned Free site via POST /api/claim and saves SecretStorage", async () => {
+    const { app, secrets } = setup();
+    const claimedSite: Site = {
+      ...site,
+      slug: "ls-a7k3m9p2",
+      url: "https://ls-a7k3m9p2.langscape.langscape-beta.workers.dev/",
+      plan: "free",
+      canCustomSlug: false,
+      maxFiles: 750,
+      chunkSize: 8_388_608,
+    };
+    request.mockResolvedValueOnce({
+      status: 201,
+      json: { token: "claimed-secret-token", site: claimedSite },
+    });
+
+    const client = await claimPublisher(app);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: `${DEFAULT_PUBLISH_ORIGIN}/api/claim`,
+      method: "POST",
+    }));
+    expect(request.mock.calls[0][0].headers?.Authorization).toBeUndefined();
+    expect(client.origin).toBe(DEFAULT_PUBLISH_ORIGIN);
+    expect(client.site.slug).toBe("ls-a7k3m9p2");
+    expect(client.site.canCustomSlug).toBe(false);
+    expect(JSON.parse(secrets.get("langscape-publisher")!)).toEqual({
+      endpoint: DEFAULT_PUBLISH_ORIGIN,
+      token: "claimed-secret-token",
+    });
+  });
+
+  it("renames a Paid custom slug via PATCH /api/site", async () => {
+    const { app } = setup();
+    const paidSite: Site = {
+      ...site,
+      plan: "paid",
+      canCustomSlug: true,
+      limit: 1_073_741_824,
+      maxFiles: 10_000,
+    };
+    request.mockResolvedValueOnce({ status: 200, json: paidSite });
+    const client = await connectPublisher(app, origin, token);
+
+    await expect(client.renameSlug("Bad Slug!")).rejects.toThrow(/slug/i);
+
+    const updatedSite: Site = {
+      ...paidSite,
+      slug: "velari-grammar",
+      url: "https://velari-grammar.langscape.app/",
+    };
+    request.mockResolvedValueOnce({ status: 200, json: updatedSite });
+    const updated = await client.renameSlug("Velari-Grammar");
+    expect(request.mock.calls[1][0]).toMatchObject({
+      url: `${origin}/api/site`,
+      method: "PATCH",
+      contentType: "application/json",
+      body: JSON.stringify({ slug: "velari-grammar" }),
+    });
+    expect(updated.slug).toBe("velari-grammar");
+    expect(client.site.url).toBe("https://velari-grammar.langscape.app/");
+  });
+
+  it("supports Paid tier > 10 MB limits and chunked R2 uploads when payload exceeds chunkSize", async () => {
+    const { app } = setup();
+    const paidSite: Site = {
+      ...site,
+      plan: "paid",
+      limit: 1_073_741_824,
+      chunkSize: 100,
+      maxFiles: 10_000,
+    };
+    request.mockResolvedValueOnce({ status: 200, json: paidSite });
+    const client = await connectPublisher(app, origin, token);
+    expect(client.site.limit).toBe(1_073_741_824);
+
+    // Build a payload larger than chunkSize (250 bytes > 100)
+    const payload = new Uint8Array(250);
+    for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff;
+
+    request
+      .mockResolvedValueOnce({ status: 201, json: { uploadId: "up_123", chunkSize: 100 } })
+      .mockResolvedValueOnce({ status: 200, json: { partNumber: 1, etag: "etag-1" } })
+      .mockResolvedValueOnce({ status: 200, json: { partNumber: 2, etag: "etag-2" } })
+      .mockResolvedValueOnce({ status: 200, json: { partNumber: 3, etag: "etag-3" } })
+      .mockResolvedValueOnce({ status: 200, json: { url: "https://atlas.example/live" } });
+
+    const progressEvents: UploadProgress[] = [];
+    const url = await client.upload("publish", payload, paidSite, (p) => progressEvents.push(p));
+    expect(url).toBe("https://atlas.example/live");
+    expect(request).toHaveBeenCalledTimes(6);
+
+    expect(request.mock.calls[1][0]).toMatchObject({
+      url: `${origin}/api/uploads`,
+      method: "POST",
+      contentType: "application/json",
+      body: JSON.stringify({ size: 250, kind: "publish" }),
+    });
+    expect(request.mock.calls[2][0]).toMatchObject({
+      url: `${origin}/api/uploads/up_123/1`,
+      method: "PUT",
+      contentType: "application/octet-stream",
+    });
+    expect((request.mock.calls[2][0].body as ArrayBuffer).byteLength).toBe(100);
+    expect((request.mock.calls[3][0].body as ArrayBuffer).byteLength).toBe(100);
+    expect((request.mock.calls[4][0].body as ArrayBuffer).byteLength).toBe(50);
+
+    expect(request.mock.calls[5][0]).toMatchObject({
+      url: `${origin}/api/uploads/up_123/complete`,
+      method: "POST",
+      contentType: "application/json",
+      body: JSON.stringify({
+        kind: "publish",
+        parts: [
+          { partNumber: 1, etag: "etag-1" },
+          { partNumber: 2, etag: "etag-2" },
+          { partNumber: 3, etag: "etag-3" },
+        ],
+      }),
+    });
+    expect(request.mock.calls[5][0].headers?.["X-Langscape-Metadata"]).toBeDefined();
+    expect(progressEvents.map((p) => `${p.phase}:${p.uploadedBytes}/${p.totalBytes}`)).toEqual([
+      "init:0/250",
+      "chunk:100/250",
+      "chunk:200/250",
+      "chunk:250/250",
+      "complete:250/250",
+    ]);
+
+    // Also verify a > 10 MB payload on Paid tier is NOT rejected by any 10 MB client cap
+    const largePayload = new Uint8Array(11_000_000);
+    request
+      .mockResolvedValueOnce({ status: 201, json: { uploadId: "up_big", chunkSize: 8_388_608 } })
+      .mockResolvedValueOnce({ status: 200, json: { partNumber: 1, etag: "e1" } })
+      .mockResolvedValueOnce({ status: 200, json: { partNumber: 2, etag: "e2" } })
+      .mockResolvedValueOnce({ status: 200, json: { url: "https://atlas.example/big" } });
+    const bigUrl = await client.upload("publish", largePayload, paidSite);
+    expect(bigUrl).toBe("https://atlas.example/big");
+  });
 });
 
 describe("Publishing from Obsidian", () => {
   it("reviews the exact selection, previews, publishes, updates visibility and confirms deletion", async () => {
     const { open, local } = setup();
     const { root, input, button, connect, modal } = open();
-    expect(input("endpoint").value).toBe("");
+    expect(input("endpoint").value).toBe(DEFAULT_PUBLISH_ORIGIN);
     expect(input("invite").type).toBe("password");
     expect(request).not.toHaveBeenCalled();
     await connect();
@@ -193,13 +349,43 @@ describe("Publishing from Obsidian", () => {
     for (const [req] of request.mock.calls) expect(req.headers?.Authorization).toBe(`Bearer ${token}`);
     expect(JSON.stringify([...local])).not.toContain(token);
     modal.close();
+
+    // Reopening auto-connects using the saved secret and preserves folder/font selections
     const reopened = open();
-    expect(reopened.input("endpoint").value).toBe(origin);
-    expect(reopened.input("invite").value).toBe("");
-    await reopened.connect();
+    await vi.waitFor(() => expect(reopened.input("title")).not.toBeNull());
     expect(reopened.input("include", "Language").checked).toBe(true);
     expect(reopened.input("exclude", "Language/Hidden").checked).toBe(true);
     expect(reopened.input("font").checked).toBe(true);
+    reopened.modal.close();
+  });
+
+  it("enables Free publishing in 1 click, shows read-only address, and disconnects cleanly", async () => {
+    const { open } = setup();
+    const { root, input, button, modal } = open();
+    request.mockResolvedValueOnce({
+      status: 201,
+      json: {
+        token: "auto-claimed-token",
+        site: {
+          ...site,
+          slug: "ls-q9w8e7r6",
+          url: "https://ls-q9w8e7r6.langscape.langscape-beta.workers.dev/",
+          plan: "free",
+          canCustomSlug: false,
+          maxFiles: 750,
+        },
+      },
+    });
+    button("Enable Free Publishing").click();
+    await vi.waitFor(() => expect(input("title")).not.toBeNull());
+    expect(root.querySelector(".langscape-publish-slug-readonly")?.textContent)
+      .toBe("https://ls-q9w8e7r6.langscape.langscape-beta.workers.dev/");
+    expect(input("slug")).toBeNull();
+    expect(root.querySelector(".langscape-publish-quota")?.textContent).toContain("10 MB");
+
+    button("Disconnect").click();
+    await vi.waitFor(() => expect(button("Enable Free Publishing")).toBeDefined());
+    modal.close();
   });
 
   it("cancels previews without sending files and lets an existing site unpublish with no selected notes", async () => {
@@ -260,9 +446,10 @@ describe("Publishing from Obsidian", () => {
     expect(reopened.input("view", "Dictionary.base").checked).toBe(true);
     expect(reopened.input("view", "Stats/Velari.phonstats").checked).toBe(true);
     expect(reopened.input("view", "Scripts/Evolve.lash").checked).toBe(false);
+    reopened.modal.close();
   });
 
-  it("locks theme customization on free sites and bundles paid preset, colors, vault background, custom CSS, and watermark option", async () => {
+  it("locks theme customization on free sites and bundles paid preset, colors, vault background, custom CSS, watermark, and custom slug", async () => {
     const { app, open } = setup();
     await app.vault.create("Media/parchment.png", "PNGDATA");
 
@@ -274,28 +461,40 @@ describe("Publishing from Obsidian", () => {
     expect(freeModal.root.querySelector('[name="themePreset"]')).toBeNull();
     freeModal.modal.close();
 
-    // Paid plan enables presets, accent color, vault background image, custom CSS, and watermark toggle
-    request.mockResolvedValueOnce({
-      status: 200,
-      json: {
-        ...site,
-        plan: "paid",
-        theme: {
-          preset: "vellum-codex",
-          accentColor: "#7c2d12",
-          backgroundColor: "",
-          backgroundImage: "",
-          customCss: "",
-          hideWatermark: false,
-        },
+    // Paid plan enables presets, accent color, vault background image, custom CSS, watermark toggle, and custom slug
+    const paidSite: Site = {
+      ...site,
+      plan: "paid",
+      canCustomSlug: true,
+      limit: 1_073_741_824,
+      maxFiles: 10_000,
+      theme: {
+        preset: "vellum-codex",
+        accentColor: "#7c2d12",
+        backgroundColor: "",
+        backgroundImage: "",
+        customCss: "",
+        hideWatermark: false,
       },
-    });
+    };
+    request.mockResolvedValueOnce({ status: 200, json: paidSite });
     const paidModal = open();
     await paidModal.connect();
     expect(paidModal.root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
+    expect(paidModal.root.querySelector(".langscape-publish-quota")?.textContent).toContain("1 GB");
+    expect(paidModal.input("slug").value).toBe("atlas");
     expect(paidModal.input("themePreset", "vellum-codex").checked).toBe(true);
     expect(paidModal.input("accentEnabled").checked).toBe(true);
     expect(paidModal.input("accentColor").value).toBe("#7c2d12");
+
+    // Rename slug inline
+    request.mockResolvedValueOnce({
+      status: 200,
+      json: { ...paidSite, slug: "velari", url: "https://velari.example/" },
+    });
+    paidModal.input("slug").value = "velari";
+    paidModal.button("Update address").click();
+    await vi.waitFor(() => expect(paidModal.root.textContent).toContain("https://velari.example/"));
 
     // Switch to another preset, pick vault background image, add custom CSS, and hide watermark
     paidModal.input("themePreset", "celestial-observatory").click();
@@ -313,7 +512,8 @@ describe("Publishing from Obsidian", () => {
     paidModal.button("Publish").click();
     await vi.waitFor(() => expect(paidModal.button("Update site")).toBeDefined());
 
-    const archive = unzipSync(new Uint8Array(request.mock.calls[2][0].body as ArrayBuffer));
+    const publishCall = request.mock.calls.find(([req]) => req.url === `${origin}/api/publish`)![0];
+    const archive = unzipSync(new Uint8Array(publishCall.body as ArrayBuffer));
     expect(archive["langscape-theme/bg.png"]).toBeDefined();
     expect(new TextDecoder().decode(archive["langscape-theme/bg.png"])).toBe("PNGDATA");
     const themeJson = JSON.parse(new TextDecoder().decode(archive["langscape-theme.json"]));
@@ -326,5 +526,29 @@ describe("Publishing from Obsidian", () => {
       hideWatermark: true,
     });
     paidModal.modal.close();
+  });
+
+  it("mounts the Publishing section directly inside LangscapeSettingTab", () => {
+    const { app } = setup();
+    const tab = new LangscapeSettingTab({
+      app,
+      manifest: { version: "1.0.7" },
+      settings: { ...DEFAULT_SETTINGS },
+      fontManager: { list: () => [font], sampleFor: () => "abc", attachDocument: () => {}, onChange: () => () => {} },
+    } as any);
+
+    const defs = tab.getSettingDefinitions();
+    const publishGroup = defs.find((item: any) => item.type === "group" && item.heading === "Publishing");
+    expect(publishGroup).toBeDefined();
+
+    tab.display();
+    const host = tab.containerEl.querySelector(".langscape-publish-settings-host");
+    expect(host).not.toBeNull();
+    expect(host?.classList.contains("langscape-publish")).toBe(true);
+    const enableBtn = [...tab.containerEl.querySelectorAll("button")].find(
+      (btn) => btn.textContent === "Enable Free Publishing"
+    );
+    expect(enableBtn).toBeDefined();
+    tab.hide();
   });
 });

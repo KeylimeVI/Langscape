@@ -6,6 +6,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { strToU8, zipSync } from 'fflate';
 import { serve, collect } from '../service.mjs';
 import { readSite, siteURL } from '../reader.mjs';
+import { indexZipFromR2, readZipEntryFromR2 } from '../archive.mjs';
 
 const mf = new Miniflare(convertV4MiniflareOptions({
   modules:true, script:'export default {fetch(){return new Response()}}', d1Databases:['DB'], r2Buckets:['FILES'],
@@ -13,7 +14,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 const env = {CATALOGUE_ORIGIN:'https://catalogue.example', SITES_ORIGIN:'https://pages.example'};
 const token = randomBytes(32).toString('hex');
 const listing = {title:'Moon grammar', description:'A study', tags:['lunar'], listed:true, folders:['My Words']};
-const zip = files => zipSync(Object.fromEntries(Object.entries(files).map(([name,value]) => [name,strToU8(value)])), {level:0});
+const zip = files => zipSync(Object.fromEntries(Object.entries(files).map(([name,value]) => [name, typeof value === 'string' ? strToU8(value) : value])), {level:0});
 const input = zip({'content/index.md':'home', 'content/My Words/Detail.md':'page','content/Other/A.md':'a'});
 const output = {'index.html':'home', 'my-words/index.html':'folder', 'my-words/detail.html':'word', 'sound.webm':'abcdef'};
 const render = async () => new Response(zip(output));
@@ -28,7 +29,7 @@ const live = siteURL(env,'alpha');
 
 before(async () => {
   Object.assign(env, {DB:await mf.getD1Database('DB'),FILES:await mf.getR2Bucket('FILES')});
-  for (const migration of ['0001_catalogue.sql', '0002_themes_and_plans.sql']) {
+  for (const migration of ['0001_catalogue.sql', '0002_themes_and_plans.sql', '0003_claims_and_uploads.sql']) {
     const schema = await readFile(new URL(`../migrations/${migration}`,import.meta.url),'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm,'').replaceAll('\n',' ').replaceAll(';',';\n').trim());
   }
@@ -125,6 +126,10 @@ test('moderation, hourly quotas and wildcard host isolation', async () => {
 test('plan tiers enforce free defaults and persist paid theme configuration', async () => {
   const freeInfo = await (await request('/api/site', { headers: auth })).json();
   assert.equal(freeInfo.plan, 'free');
+  assert.equal(freeInfo.limit, 10_000_000);
+  assert.equal(freeInfo.maxFiles, 750);
+  assert.equal(freeInfo.chunkSize, 8 * 1024 * 1024);
+  assert.equal(freeInfo.canCustomSlug, false);
   assert.equal(freeInfo.presets.length, 10);
   assert.equal(freeInfo.theme.preset, '');
 
@@ -153,8 +158,14 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   assert.equal(afterFree.theme.preset, '');
   assert.equal(afterFree.theme.hideWatermark, false);
 
-  // Upgrade to paid plan: sends plan=paid and persists sanitized theme.
+  // Upgrade to paid plan: sends plan=paid, returns paid limits, and persists sanitized theme.
   await env.DB.prepare("UPDATE sites SET plan='paid' WHERE slug='alpha'").run();
+  const paidInfo = await (await request('/api/site', { headers: auth })).json();
+  assert.equal(paidInfo.plan, 'paid');
+  assert.equal(paidInfo.limit, 1_073_741_824);
+  assert.equal(paidInfo.maxFiles, 10_000);
+  assert.equal(paidInfo.canCustomSlug, true);
+
   const paidPub = await upload('publish', listing, async req => {
     seenPlan = new URL(req.url).searchParams.get('plan');
     return render();
@@ -167,4 +178,250 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   assert.equal(afterPaid.theme.accentColor, '#7c2d12');
   assert.equal(afterPaid.theme.hideWatermark, true);
   assert.match(afterPaid.theme.customCss, /letter-spacing/);
+  await env.DB.prepare("UPDATE sites SET plan='free', theme='{}', builds=0 WHERE slug='alpha'").run();
+});
+
+test('POST /api/claim assigns random ls-* slug and enforces 5-per-day IP rate limit', async () => {
+  const claimedTokens = [];
+  for (let i = 0; i < 5; i++) {
+    const res = await request('/api/claim', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.10' },
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.match(body.token, /^[a-f0-9]{64}$/);
+    assert.match(body.site.slug, /^ls-[a-z0-9]{8}$/);
+    assert.equal(body.site.plan, 'free');
+    assert.equal(body.site.canCustomSlug, false);
+    assert.equal(body.site.limit, 10_000_000);
+    assert.equal(body.site.maxFiles, 750);
+    claimedTokens.push(body);
+  }
+
+  // 6th claim from same IP is rate limited
+  const limited = await request('/api/claim', {
+    method: 'POST',
+    headers: { 'CF-Connecting-IP': '203.0.113.10' },
+  });
+  assert.equal(limited.status, 429);
+
+  // Different IP succeeds and token works for authenticated owner endpoints
+  const other = await request('/api/claim', {
+    method: 'POST',
+    headers: { 'CF-Connecting-IP': '203.0.113.11' },
+  });
+  assert.equal(other.status, 201);
+  const { token: claimedToken, site: claimedSite } = await other.json();
+  const me = await request('/api/site', { headers: { Authorization: `Bearer ${claimedToken}` } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).slug, claimedSite.slug);
+});
+
+test('PATCH /api/site blocks free tier, validates reserved/taken slugs, and renames paid sites', async () => {
+  const claimRes = await request('/api/claim', {
+    method: 'POST',
+    headers: { 'CF-Connecting-IP': '198.51.100.5' },
+  });
+  assert.equal(claimRes.status, 201);
+  const { token: cToken, site: cSite } = await claimRes.json();
+  const cAuth = { Authorization: `Bearer ${cToken}`, 'Content-Type': 'application/json' };
+
+  // Blocked on Free tier
+  const freePatch = await request('/api/site', {
+    method: 'PATCH',
+    headers: cAuth,
+    body: JSON.stringify({ slug: 'custom-vault' }),
+  });
+  assert.equal(freePatch.status, 403);
+  assert.match((await freePatch.json()).error, /Paid plan/);
+
+  // Upgrade to Paid
+  await env.DB.prepare('UPDATE sites SET plan=? WHERE slug=?').bind('paid', cSite.slug).run();
+
+  // Publish something first so we can verify serving moves to the new slug
+  const pubRes = await request('/api/publish', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cToken}`,
+      'Content-Type': 'application/zip',
+      'X-Langscape-Metadata': encodeURIComponent(JSON.stringify(listing)),
+    },
+    body: input,
+  }, render);
+  assert.equal(pubRes.status, 200);
+
+  // Reserved / invalid slugs return 400
+  for (const badSlug of ['p-mine', 'ls-12345678', 'www', 'api', 'admin', 'catalogue', 'preview', 'sites', 'mail', 'assets', 'static', 'ab', 'BadSlug', '-abc']) {
+    const res = await request('/api/site', {
+      method: 'PATCH',
+      headers: cAuth,
+      body: JSON.stringify({ slug: badSlug }),
+    });
+    assert.equal(res.status, 400, `expected 400 for ${badSlug}`);
+  }
+
+  // Already taken slug returns 409
+  const taken = await request('/api/site', {
+    method: 'PATCH',
+    headers: cAuth,
+    body: JSON.stringify({ slug: 'alpha' }),
+  });
+  assert.equal(taken.status, 409);
+
+  // No-op rename returns 200
+  const noop = await request('/api/site', {
+    method: 'PATCH',
+    headers: cAuth,
+    body: JSON.stringify({ slug: cSite.slug }),
+  });
+  assert.equal(noop.status, 200);
+  assert.equal((await noop.json()).slug, cSite.slug);
+
+  // Valid rename succeeds and moves live site URL
+  const renamed = await request('/api/site', {
+    method: 'PATCH',
+    headers: cAuth,
+    body: JSON.stringify({ slug: 'velari-lexicon' }),
+  });
+  assert.equal(renamed.status, 200);
+  const renamedBody = await renamed.json();
+  assert.equal(renamedBody.slug, 'velari-lexicon');
+  assert.equal(renamedBody.url, siteURL(env, 'velari-lexicon'));
+  assert.equal((await get(siteURL(env, cSite.slug))).status, 404);
+  assert.equal(await (await get(siteURL(env, 'velari-lexicon'))).text(), 'home');
+});
+
+test('chunked R2 multipart uploads build and serve publish and preview sites without buffering', async () => {
+  await env.DB.prepare("UPDATE sites SET plan='paid', builds=0, delisted=0 WHERE slug='alpha'").run();
+
+  // Size validation on POST /api/uploads
+  assert.equal((await request('/api/uploads', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size: 0, kind: 'publish' }),
+  })).status, 400);
+  assert.equal((await request('/api/uploads', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size: 1_073_741_825, kind: 'publish' }),
+  })).status, 413);
+
+  // 1. Multi-part upload (> 5 MiB part 1 + remainder part 2) for publish, including paid theme & byte ranges
+  const bigAsset = new Uint8Array(5 * 1024 * 1024 + 128);
+  bigAsset.fill(0x41);
+  const multipartZip = zip({
+    'content/index.md': 'home',
+    'content/My Words/Detail.md': 'page',
+    'content/audio.webm': bigAsset,
+    'langscape-theme.json': JSON.stringify({
+      preset: 'atlas-cartography',
+      accentColor: '#116672',
+      backgroundColor: '',
+      backgroundImage: '',
+      customCss: 'h1 { font-weight: 600; }',
+      hideWatermark: false,
+    }),
+  });
+
+  const initRes = await request('/api/uploads', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size: multipartZip.byteLength, kind: 'publish' }),
+  });
+  assert.equal(initRes.status, 201);
+  const { uploadId, chunkSize } = await initRes.json();
+  assert.equal(chunkSize, 8 * 1024 * 1024);
+
+  const splitAt = 5 * 1024 * 1024;
+  const p1Res = await request(`/api/uploads/${uploadId}/1`, {
+    method: 'PUT',
+    headers: auth,
+    body: multipartZip.subarray(0, splitAt),
+  });
+  assert.equal(p1Res.status, 200);
+  const p1 = await p1Res.json();
+
+  const p2Res = await request(`/api/uploads/${uploadId}/2`, {
+    method: 'PUT',
+    headers: auth,
+    body: multipartZip.subarray(splitAt),
+  });
+  assert.equal(p2Res.status, 200);
+  const p2 = await p2Res.json();
+
+  let receivedStreamBytes = 0;
+  const completeRes = await request(`/api/uploads/${uploadId}/complete`, {
+    method: 'POST',
+    headers: {
+      ...auth,
+      'Content-Type': 'application/json',
+      'X-Langscape-Metadata': encodeURIComponent(JSON.stringify(listing)),
+    },
+    body: JSON.stringify({ kind: 'publish', parts: [p1, p2] }),
+  }, async req => {
+    assert.equal(new URL(req.url).searchParams.get('plan'), 'paid');
+    const buf = new Uint8Array(await req.arrayBuffer());
+    receivedStreamBytes = buf.byteLength;
+    return render();
+  });
+  assert.equal(completeRes.status, 200);
+  assert.equal((await completeRes.json()).url, live);
+  assert.equal(receivedStreamBytes, multipartZip.byteLength);
+
+  // Verify temporary upload row & R2 object were cleaned up
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS n FROM uploads WHERE id=?').bind(uploadId).first('n'), 0);
+  assert.equal(await env.FILES.head(`uploads/${uploadId}`), null);
+
+  // Verify theme persisted via readZipEntryFromR2
+  const siteAfter = await (await request('/api/site', { headers: auth })).json();
+  assert.equal(siteAfter.theme.preset, 'atlas-cartography');
+  assert.equal(siteAfter.theme.accentColor, '#116672');
+
+  // Verify R2 byte-range serving on the published snapshot
+  const clip = await get(live + 'sound.webm', { headers: { Range: 'bytes=1-4' } });
+  assert.equal(clip.status, 206);
+  assert.equal(clip.headers.get('Content-Range'), 'bytes 1-4/6');
+  assert.equal(await clip.text(), 'bcde');
+
+  // 2. Single-part chunked upload for preview
+  const prevInit = await (await request('/api/uploads', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size: input.byteLength, kind: 'preview' }),
+  })).json();
+  const prevPart = await (await request(`/api/uploads/${prevInit.uploadId}/1`, {
+    method: 'PUT',
+    headers: auth,
+    body: input,
+  })).json();
+  const prevComplete = await request(`/api/uploads/${prevInit.uploadId}/complete`, {
+    method: 'POST',
+    headers: {
+      ...auth,
+      'Content-Type': 'application/json',
+      'X-Langscape-Metadata': encodeURIComponent(JSON.stringify(listing)),
+    },
+    body: JSON.stringify({ kind: 'preview', parts: [prevPart] }),
+  }, render);
+  assert.equal(prevComplete.status, 200);
+  const { url: previewUrl } = await prevComplete.json();
+  assert.match(previewUrl, /^https:\/\/pages\.example\/preview\//);
+  assert.equal(await (await get(previewUrl)).text(), 'home');
+
+  // 3. indexZipFromR2 and readZipEntryFromR2 direct verification + collect() cleanup of stale uploads & claims
+  const testZip = zip({ 'a.txt': 'hello', 'b/c.txt': 'world!' });
+  await env.FILES.put('direct-zip-test', testZip);
+  const idx = await indexZipFromR2(env.FILES, 'direct-zip-test', testZip.byteLength, 10);
+  assert.deepEqual(Object.keys(idx), ['a.txt', 'b/c.txt']);
+  assert.equal(new TextDecoder().decode(await readZipEntryFromR2(env.FILES, 'direct-zip-test', idx['b/c.txt'], 100)), 'world!');
+  await env.FILES.delete('direct-zip-test');
+
+  const staleMp = await env.FILES.createMultipartUpload('uploads/stale-upload-1');
+  await env.DB.prepare('INSERT INTO uploads(id,r2_upload_id,slug,size,created) VALUES (?,?,?,?,?)')
+    .bind('stale-upload-1', staleMp.uploadId, 'alpha', 1234, 0).run();
+  await env.DB.prepare('INSERT INTO claims(ip_hash,created) VALUES (?,?)').bind('old-ip', 0).run();
+  await collect(env);
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE id='stale-upload-1'").first('n'), 0);
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM claims WHERE ip_hash='old-ip'").first('n'), 0);
 });

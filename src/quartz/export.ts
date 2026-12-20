@@ -175,10 +175,12 @@ function homePage(notes: Source[], views: Source[] = []): string {
 }
 
 export async function quartzArchive(
-  app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions
+  app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions, maxBytes = MAX_EXPORT_BYTES
 ): Promise<Uint8Array> {
   if (!plan.notes.length) throw new Error(t("quartz.noNotes"));
-  if (exportSize(plan) > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+  if (exportSize(plan) > maxBytes) {
+    throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+  }
   const archive: Record<string, Uint8Array> = { "langscape.json": strToU8(quartzSettings(plan, true)) };
   let bytes = 0;
   const read = async (source: Source): Promise<Uint8Array> => {
@@ -189,7 +191,9 @@ export async function quartzArchive(
     }
     const data = new Uint8Array(await app.vault.readBinary(file));
     bytes += data.byteLength;
-    if (bytes > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+    if (bytes > maxBytes) {
+      throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+    }
     return data;
   };
   for (const note of plan.notes) {
@@ -218,7 +222,9 @@ export async function quartzArchive(
       const data = new Uint8Array(await app.vault.readBinary(bg));
       if (!data.byteLength || data.byteLength > THEME_BG_LIMIT) throw new Error(t("publish.themeBgTooLarge"));
       bytes += data.byteLength;
-      if (bytes > MAX_EXPORT_BYTES) throw new Error(t("quartz.tooLarge"));
+      if (bytes > maxBytes) {
+        throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+      }
       backgroundImage = `langscape-theme/bg.${bg.extension.toLowerCase()}`;
       archive[backgroundImage] = data;
     }

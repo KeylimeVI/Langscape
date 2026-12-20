@@ -21,6 +21,7 @@ import type LangscapePlugin from "./main";
 import { DEFAULT_SETTINGS } from "./settings";
 import { JAVA_DOWNLOAD_URL } from "./lexurgy/java";
 import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "./lexurgy/setup";
+import { renderPublishPanel, type PublishPanelController } from "./quartz/publish-editor";
 import { confirmAction, promptText } from "./ui/modals";
 import { t } from "./i18n";
 
@@ -29,6 +30,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
   private fontChangeUnsub: (() => void) | null = null;
   private fontListContainer: HTMLElement | null = null;
   private lexurgyStatusEl: HTMLElement | null = null;
+  private publishPanel: PublishPanelController | null = null;
 
   constructor(plugin: LangscapePlugin) {
     super(plugin.app, plugin);
@@ -101,6 +103,36 @@ export class LangscapeSettingTab extends PluginSettingTab {
                 unsub();
                 if (this.fontChangeUnsub === unsub) this.fontChangeUnsub = null;
                 if (this.fontListContainer === host) this.fontListContainer = null;
+              };
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.publish.heading"),
+        items: [
+          {
+            name: t("settings.publish.name"),
+            desc: t("settings.publish.desc"),
+            aliases: ["publish", "site", "quartz", "hosting", "theme", "slug", "pro"],
+            render: (setting) => {
+              this.containerEl.addClass("langscape-settings");
+              setting.settingEl.addClass("langscape-setting-block-row");
+              setting.infoEl.detach();
+              setting.controlEl.detach();
+              this.publishPanel?.dispose();
+              const host = setting.settingEl.createDiv({ cls: "langscape-publish-settings-host" });
+              const controller = renderPublishPanel(
+                host,
+                this.plugin.app,
+                () => this.plugin.fontManager.list(),
+                this.plugin.settings.treeAlignment
+              );
+              this.publishPanel = controller;
+              return () => {
+                controller.dispose();
+                if (this.publishPanel === controller) this.publishPanel = null;
               };
             },
           },
@@ -228,6 +260,8 @@ export class LangscapeSettingTab extends PluginSettingTab {
 
   hide(): void {
     this.unsubscribeFonts();
+    this.publishPanel?.dispose();
+    this.publishPanel = null;
     this.fontListContainer = null;
     this.lexurgyStatusEl = null;
   }
