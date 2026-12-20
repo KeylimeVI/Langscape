@@ -111,10 +111,36 @@ export async function writePublishExclusions(app: App, exclude: string[]): Promi
   await adapter.write(PUBLISH_CONFIG_PATH, JSON.stringify({ exclude: rules }, null, 2) + "\n");
 }
 
+const MAX_PATH_BYTES = 768 - "langscape-fonts/".length;
+const MAX_SEGMENT_BYTES = 240;
+const MAX_PATH_PARTS = 31;
+const MAX_MARKDOWN_BYTES = 16 * 1024 * 1024;
+const MAX_VIEW_BYTES = 1_000_000;
+const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\:?#%<>"|*]/;
+const RESERVED_SEGMENT = /^(node_modules|__proto__|constructor|prototype)$/i;
+const UNSUPPORTED_FILE = /(?:\.excalidraw(?:\.md)?|\.canvas)$/i;
+
+function utf8ByteLength(value: string): number {
+  return strToU8(value).byteLength;
+}
+
 function portable(path: string): boolean {
-  return !/[\\:\x00-\x1f]/.test(path) && path.split("/").every((part) =>
-    part && !part.startsWith(".") && part !== "node_modules"
+  if (!path || utf8ByteLength(path) > MAX_PATH_BYTES || UNSAFE_PATH_CHARS.test(path)) return false;
+  const parts = path.split("/");
+  if (parts.length > MAX_PATH_PARTS) return false;
+  return parts.every((part) =>
+    part.trim().length > 0 &&
+    !part.startsWith(".") &&
+    !part.endsWith(".") &&
+    !RESERVED_SEGMENT.test(part) &&
+    utf8ByteLength(part) <= MAX_SEGMENT_BYTES
   );
+}
+
+function isUnsupportedFile(file: TFile, frontmatter?: Record<string, unknown>): boolean {
+  if (UNSUPPORTED_FILE.test(file.path)) return true;
+  if (file.extension.toLowerCase() === "md" && frontmatter && "excalidraw-plugin" in frontmatter) return true;
+  return false;
 }
 
 function isMedia(file: TFile): boolean {
@@ -144,6 +170,8 @@ export async function planQuartzExport(
   for (const file of files) {
     if (file.extension.toLowerCase() !== "md") continue;
     const cache = app.metadataCache.getFileCache(file);
+    if (isUnsupportedFile(file, cache?.frontmatter as Record<string, unknown> | undefined)) continue;
+    if (file.stat.size > MAX_MARKDOWN_BYTES) continue;
     const embeds: TFile[] = [];
     const viewRefs: TFile[] = [];
     for (const embed of cache?.embeds ?? []) {
@@ -169,8 +197,10 @@ export async function planQuartzExport(
   // Only the guarded traversal can admit files, never a link or a custom font path.
   for (const file of files) {
     if (file.extension.toLowerCase() === "md") continue;
+    if (isUnsupportedFile(file)) continue;
     const kind = viewKind(file);
     if (kind) {
+      if (file.stat.size > MAX_VIEW_BYTES) continue;
       views.push({ ...snapshot(file), kind, referenced: referencedViews.has(file) });
     } else if (isMedia(file)) {
       media.push(snapshot(file));
@@ -212,11 +242,16 @@ function bundleFontPath(source: FontSource): string {
   return `langscape-fonts/${source.path}`;
 }
 
+function safeFontText(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return value.replace(/[\x00-\x1f\\";{}<>]/g, "").slice(0, 256);
+}
+
 export function quartzSettings(plan: QuartzExport, bundled = false): string {
   const fonts = plan.fonts.map((source) => ({
     path: bundled ? bundleFontPath(source) : source.path,
-    alias: source.font.family,
-    nickname: source.font.nickname,
+    alias: safeFontText(source.font.family),
+    nickname: safeFontText(source.font.nickname),
     direction: source.font.direction,
     disableHeaderBold: source.font.disableHeaderBold,
   }));
@@ -244,6 +279,8 @@ export async function quartzArchive(
     throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
   }
   const archive: Record<string, Uint8Array> = { "langscape.json": strToU8(quartzSettings(plan, true)) };
+  const seenKeys = new Set<string>(["langscape.json"]);
+  const utf8 = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0;
   const read = async (source: Source): Promise<Uint8Array> => {
     const { file, path, size, mtime } = source;
@@ -258,18 +295,72 @@ export async function quartzArchive(
     }
     return data;
   };
+  const isValidUtf8 = (data: Uint8Array) => {
+    try { utf8.decode(data); return true; } catch { return false; }
+  };
+  const isValidViewData = (kind: ViewKind, data: Uint8Array) => {
+    let text: string;
+    try { text = utf8.decode(data); } catch { return false; }
+    if (kind === "phonstats") {
+      try {
+        const parsed = JSON.parse(text);
+        return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+  const includedNotes: Source[] = [];
+  const includedViews: Source[] = [];
   for (const note of plan.notes) {
     const data = await read(note);
+    if (!isValidUtf8(data)) continue;
     // Quartz lowercases page URLs. Don't generate a second home for e.g. Index.md.
     const path = note.path.toLowerCase() === "index.md" ? "index.md" : note.path;
-    if (archive[`content/${path}`]) throw new Error(t("quartz.duplicateHome"));
-    archive[`content/${path}`] = data;
+    const entryPath = `content/${path}`;
+    if (archive[entryPath]) throw new Error(t("quartz.duplicateHome"));
+    const key = entryPath.normalize("NFC").toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    archive[entryPath] = data;
+    includedNotes.push(note);
   }
-  if (!archive["content/index.md"]) archive["content/index.md"] = strToU8(homePage(plan.notes, plan.views));
-  for (const item of plan.media) archive[`content/${item.path}`] = await read(item);
-  for (const item of plan.views) archive[`content/${item.path}`] = await read(item);
-  for (const item of plan.assets) archive[`content/${item.path}`] = await read(item);
-  for (const item of plan.fonts) archive[bundleFontPath(item)] = await read(item);
+  for (const item of plan.views) {
+    const entryPath = `content/${item.path}`;
+    const key = entryPath.normalize("NFC").toLowerCase();
+    if (seenKeys.has(key)) continue;
+    const data = await read(item);
+    if (!isValidViewData(item.kind, data)) continue;
+    seenKeys.add(key);
+    archive[entryPath] = data;
+    includedViews.push(item);
+  }
+  if (!archive["content/index.md"]) {
+    seenKeys.add("content/index.md");
+    archive["content/index.md"] = strToU8(homePage(includedNotes, includedViews));
+  }
+  for (const item of plan.media) {
+    const entryPath = `content/${item.path}`;
+    const key = entryPath.normalize("NFC").toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    archive[entryPath] = await read(item);
+  }
+  for (const item of plan.assets) {
+    const entryPath = `content/${item.path}`;
+    const key = entryPath.normalize("NFC").toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    archive[entryPath] = await read(item);
+  }
+  for (const item of plan.fonts) {
+    const entryPath = bundleFontPath(item);
+    const key = entryPath.normalize("NFC").toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    archive[entryPath] = await read(item);
+  }
   if (themeBundle) {
     let backgroundImage = "";
     if (themeBundle.backgroundFile) {

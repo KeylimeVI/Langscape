@@ -338,7 +338,7 @@ describe("Publishing from Obsidian", () => {
     input("tags").value = "IPA, test, IPA";
     input("title").value = "ᚠ · Atlas";
     button("Preview online").click();
-    await vi.waitFor(() => expect(root.querySelector("a")?.href).toBe("https://preview.example/test"));
+    await vi.waitFor(() => expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href).toBe("https://preview.example/test"));
     const preview = request.mock.calls[1][0];
     expect(preview).toMatchObject({ method: "POST", url: `${origin}/api/preview`, contentType: "application/zip" });
     const archive = unzipSync(new Uint8Array(preview.body as ArrayBuffer));
@@ -526,6 +526,9 @@ describe("Publishing from Obsidian", () => {
     expect(paidModal.input("accentColor").value).toBe("#7c2d12");
 
     // Rename slug inline
+    const addressBefore = paidModal.root.querySelector<HTMLAnchorElement>(".langscape-publish-address a.langscape-publish-slug-readonly");
+    expect(addressBefore?.href).toBe("https://atlas.example/");
+    expect(addressBefore?.target).toBe("_blank");
     request.mockResolvedValueOnce({
       status: 200,
       json: { ...paidSite, slug: "velari", url: "https://velari.example/" },
@@ -533,6 +536,8 @@ describe("Publishing from Obsidian", () => {
     paidModal.input("slug").value = "velari";
     paidModal.button("Update address").click();
     await vi.waitFor(() => expect(paidModal.root.textContent).toContain("https://velari.example/"));
+    expect(paidModal.root.querySelector<HTMLAnchorElement>(".langscape-publish-address a.langscape-publish-slug-readonly")?.href)
+      .toBe("https://velari.example/");
 
     // Switch to another preset, pick vault background image, add custom CSS, and hide watermark
     paidModal.input("themePreset", "celestial-observatory").click();
@@ -587,5 +592,17 @@ describe("Publishing from Obsidian", () => {
     );
     expect(enableBtn).toBeDefined();
     tab.hide();
+  });
+
+  it("renders a clickable site address link for Free tier sites", async () => {
+    const { open } = setup();
+    const { root, connect, modal } = open();
+    await connect();
+    const link = root.querySelector<HTMLAnchorElement>(".langscape-publish-address a.langscape-publish-slug-readonly");
+    expect(link).not.toBeNull();
+    expect(link?.href).toBe(site.url);
+    expect(link?.textContent).toBe(site.url);
+    expect(link?.target).toBe("_blank");
+    modal.close();
   });
 });

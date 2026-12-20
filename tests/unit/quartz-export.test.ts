@@ -190,4 +190,39 @@ describe("Quartz export", () => {
     expect(entries["content/Scripts/Evolve.lash"]).toBeUndefined();
     modal.contentEl.remove();
   });
+
+  it("skips Excalidraw, Canvas, runner-incompatible paths, and malformed phonstats instead of breaking the export", async () => {
+    const { app, records } = setup();
+    await app.vault.create("Drawing.excalidraw.md", "---\nexcalidraw-plugin: parsed\n---\n%%drawing%%");
+    await app.vault.create("Raw.excalidraw", '{"type":"excalidraw"}');
+    await app.vault.create("Board.canvas", '{"nodes":[]}');
+    await app.vault.create("Tagged.md", "# Excalidraw note");
+    await app.vault.create("What is this?.md", "# Question");
+    await app.vault.create("100% done.md", "# Percent");
+    await app.vault.create("Notes #1.md", "# Hash");
+    await app.vault.create("Dr./Note.md", "# Trailing dot");
+    await app.vault.create("Broken.phonstats", "not valid json");
+    const origCache = app.metadataCache.getFileCache;
+    app.metadataCache.getFileCache = (file: TFile) => file.path === "Tagged.md"
+      ? { frontmatter: { "excalidraw-plugin": "parsed" } }
+      : origCache(file);
+
+    const plan = await planQuartzExport(app, records, "left");
+    const plannedPaths = [
+      ...plan.notes, ...plan.media, ...plan.views, ...plan.fonts, ...plan.assets,
+    ].map((item) => item.path);
+    expect(plannedPaths).not.toContain("Drawing.excalidraw.md");
+    expect(plannedPaths).not.toContain("Raw.excalidraw");
+    expect(plannedPaths).not.toContain("Board.canvas");
+    expect(plannedPaths).not.toContain("Tagged.md");
+    expect(plannedPaths).not.toContain("What is this?.md");
+    expect(plannedPaths).not.toContain("100% done.md");
+    expect(plannedPaths).not.toContain("Notes #1.md");
+    expect(plannedPaths).not.toContain("Dr./Note.md");
+
+    const entries = unzipSync(await quartzArchive(app, plan));
+    expect(entries["content/Words/Long name.md"]).toBeDefined();
+    expect(entries["content/Broken.phonstats"]).toBeUndefined();
+    expect(entries["content/Drawing.excalidraw.md"]).toBeUndefined();
+  });
 });

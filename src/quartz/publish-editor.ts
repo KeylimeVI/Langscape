@@ -253,10 +253,20 @@ export function renderPublishPanel(
 
     const addressBlock = form.createDiv({ cls: "langscape-publish-address" });
     addressBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.siteAddress") });
+    let addressLink: HTMLAnchorElement;
     if (!canCustomSlug) {
-      addressBlock.createEl("code", { cls: "langscape-publish-slug-readonly", text: site.url });
+      addressLink = addressBlock.createEl("a", {
+        cls: "langscape-publish-slug-readonly",
+        text: site.url,
+        attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
+      });
       hint(addressBlock, t("publish.freeSlugHint"));
     } else {
+      addressLink = addressBlock.createEl("a", {
+        cls: "langscape-publish-slug-readonly",
+        text: site.url,
+        attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
+      });
       const slugRow = addressBlock.createDiv({ cls: "langscape-publish-slug-row" });
       const slugInput = slugRow.createEl("input", {
         type: "text",
@@ -306,6 +316,8 @@ export function renderPublishPanel(
       live.empty();
       if (site.published) siteLink(live, site.url);
       else live.setText(t("publish.notLive", { slug: site.slug }));
+      addressLink.href = site.url;
+      addressLink.textContent = site.url;
       remove.hidden = !site.published;
       publish.textContent = t(site.published ? "publish.update" : "publish.publish");
     };

@@ -77,6 +77,15 @@ test('only stored, intact, unambiguous export files enter a project', () => {
   assert.equal(strFromU8(arbitrary.files.get('content/data.json')), '{"ok":true}');
   const noFrontmatter = parseExport(archive({ 'content/index.md': strToU8('No frontmatter') }));
   assert.equal(noFrontmatter.files.get('content/index.md'), 'No frontmatter');
+  // Empty or malformed Obsidian frontmatter does not brick the build and strips unsafe headers safely
+  const emptyFm = parseExport(archive({
+    'content/empty.md': strToU8('---\n---\nBody\n\n---\nHorizontal rule'),
+    'content/blank.md': strToU8('---\n\n---\nBlank'),
+    'content/bad-yaml.md': strToU8('---\ntitle: Unquoted: Colon: Here\npermalink: /evil\n---\nSafe body'),
+  }));
+  assert.equal(emptyFm.files.get('content/empty.md'), 'Body\n\n---\nHorizontal rule');
+  assert.equal(emptyFm.files.get('content/blank.md'), 'Blank');
+  assert.equal(emptyFm.files.get('content/bad-yaml.md'), 'Safe body');
 });
 
 test('extractExportFromFile validates CRCs, paths, and per-plan limits directly from disk', async t => {

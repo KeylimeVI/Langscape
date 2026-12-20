@@ -4617,6 +4617,7 @@ body.langscape-v-dragging * {
 
 .langscape-publish-slug-readonly {
   display: inline-block;
+  margin-bottom: var(--size-4-2);
   padding: 4px 8px;
   border-radius: var(--radius-s);
   background: var(--background-secondary);
@@ -4624,6 +4625,14 @@ body.langscape-v-dragging * {
   font-family: var(--font-monospace);
   font-size: var(--font-ui-small);
   word-break: break-all;
+  color: var(--text-accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.langscape-publish-slug-readonly:hover {
+  color: var(--text-accent-hover);
+  text-decoration: underline;
 }
 
 .langscape-publish-slug-status:not(:empty) {

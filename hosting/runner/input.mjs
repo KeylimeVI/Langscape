@@ -161,11 +161,20 @@ function safeFrontmatterScalar(value) {
 
 function publishedNote(bytes) {
   const text = utf8.decode(bytes).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const emptyHeader = /^---[ \t]*\n---[ \t]*(?:\n|$)/.exec(text);
+  if (emptyHeader) return text.slice(emptyHeader[0].length);
   const header = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
   if (!header) return text;
-  requireValid(header[1].length <= 65536);
-  const data = parse(header[1], { maxAliasCount: 0, logLevel: 'error' });
-  requireValid(data && typeof data === 'object' && !Array.isArray(data));
+  const body = text.slice(header[0].length);
+  const frontmatter = header[1];
+  if (!frontmatter.trim() || frontmatter.length > 65536) return body;
+  let data;
+  try {
+    data = parse(frontmatter, { maxAliasCount: 0, logLevel: 'error' });
+  } catch {
+    return body;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return body;
   // Forward safe scalar/list user properties for Obsidian Bases & Phonstats while
   // blocking Quartz control keys (permalinks, aliases, redirects, passwords, cssclasses).
   const safe = {};
@@ -186,7 +195,6 @@ function publishedNote(bytes) {
       }
     }
   }
-  const body = text.slice(header[0].length);
   return count ? `---\n${JSON.stringify(safe)}\n---\n${body}` : body;
 }
 
