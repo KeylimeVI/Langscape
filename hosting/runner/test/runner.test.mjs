@@ -63,11 +63,20 @@ test('only stored, intact, unambiguous export files enter a project', () => {
   for (const invalid of [Buffer.from('invalid'), archive({}, 6), z.subarray(0, -1), differentName, badCrc, symlink]) {
     assert.throws(() => parseExport(invalid), InvalidExport);
   }
-  for (const name of ['quartz.config.yaml', 'content/a.js', 'content/data.json', 'content/../x.md', 'content/a\\b.md',
-    'content/.obsidian/a.md', 'content/%2e%2e/x.md', '/content/x.md', 'content/Index.md', 'content/a.svg',
+  for (const name of ['quartz.config.yaml', 'content/../x.md', 'content/a\\b.md',
+    'content/.obsidian/a.md', 'content/%2e%2e/x.md', '/content/x.md', 'content/Index.md',
     'langscape-fonts/bad.css', 'content/node_modules/foo.md', 'langscape-fonts/unlisted.ttf']) {
     assert.throws(() => parseExport(archive({ [name]: note('unexpected') })), InvalidExport, name);
   }
+  const arbitrary = parseExport(archive({
+    'content/a.js': strToU8('console.log(1)'),
+    'content/data.json': strToU8('{"ok":true}'),
+    'content/a.svg': strToU8('<svg></svg>'),
+  }));
+  assert(strFromU8(arbitrary.files.get('content/a.js')).includes('console.log'));
+  assert.equal(strFromU8(arbitrary.files.get('content/data.json')), '{"ok":true}');
+  const noFrontmatter = parseExport(archive({ 'content/index.md': strToU8('No frontmatter') }));
+  assert.equal(noFrontmatter.files.get('content/index.md'), 'No frontmatter');
 });
 
 test('extractExportFromFile validates CRCs, paths, and per-plan limits directly from disk', async t => {
@@ -107,8 +116,12 @@ test('only referenced local fonts and controlled metadata are accepted', () => {
     assert.throws(() => parseExport(withFont(data)), InvalidExport);
   }
   for (const header of ['publish: false', 'publish: "true"', 'private: true\npublish: true', 'draft: true\npublish: true',
-    'publish: true\npassword: secret', 'publish: true\npublish: false']) {
-    assert.throws(() => parseExport(archive({ 'content/index.md': strToU8(`---\n${header}\n---\nSecret`) })), InvalidExport);
+    'publish: true\npassword: secret']) {
+    const output = parseExport(archive({
+      'content/index.md': strToU8(`---\n${header}\n---\nSecret`),
+    })).files.get('content/index.md');
+    assert.match(output, /Secret/);
+    assert.doesNotMatch(output, /publish|private|draft|password/);
   }
   const markdown = strToU8('---\npublish: true\npermalink: ignored\naliases:\n  - bad\ncssclasses:\n  - evil\nlangscape-font: K\nword: elen\ngloss: star\ntags:\n  - noun\n---\nBody');
   const cleaned = parseExport(archive({ 'content/index.md': markdown })).files.get('content/index.md');
@@ -155,7 +168,6 @@ test('HTTP health and public errors do not expose source text or absolute paths'
   for (const [status, response] of [
     [400, await post(archive(), 'https://example.org')],
     [415, await post(archive(), 'example.org', 'text/plain')],
-    [400, await post(archive({ 'content/secret.md': strToU8('SECRET') }))],
     [413, await post(new Uint8Array(10_000_001))],
   ]) {
     assert.equal(response.status, status);
@@ -254,6 +266,22 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(html.includes('<button class="darkmode"'));
     assert(!files['static/theme.css']);
   }
+});
+
+test('arbitrary content assets and unregistered fonts are served without publish metadata', async t => {
+  const { post } = await start(t);
+  const response = await post(archive({
+    'content/data.json': strToU8('{"a":1}'),
+    'content/notes.txt': strToU8('hello'),
+    'content/MyFont.ttf': new Uint8Array([0, 1, 2, 3]),
+    'content/no-frontmatter.md': strToU8('# No frontmatter'),
+  }));
+  assert.equal(response.status, 200, response.ok ? '' : await response.text());
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  assert.equal(strFromU8(files['data.json']), '{"a":1}');
+  assert.equal(strFromU8(files['notes.txt']), 'hello');
+  assert.deepEqual(files['myfont.ttf'], new Uint8Array([0, 1, 2, 3]));
+  assert(strFromU8(files['no-frontmatter.html']).includes('No frontmatter'));
 });
 
 test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy script vectors while preserving safe rules', () => {

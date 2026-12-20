@@ -6,30 +6,27 @@ Have an invitation to Langscape hosting? Skip Git and Node.js and use [Publish w
 
 ## 1. Choose your pages in Obsidian
 
-Add a checkbox property named `publish` to each page you want to share and check it. In Markdown source, a minimal page looks like this:
+Every portable file in the vault is included by default. To leave something out, add its path to the hidden file `.langscape/publish.json`:
 
-```markdown
----
-publish: true
----
-
-# Greetings
-
-{tree: S(NP, VP)}
+```json
+{
+  "exclude": ["Private/", "Notes/secret.md", "Fonts/Unlicensed.woff2"]
+}
 ```
+
+A trailing slash excludes a folder and its contents; any other entry excludes one exact file. The Publishing section under **Settings → Langscape** edits this list for you. Hidden files, `.obsidian`, `node_modules`, and nested vaults are never included.
 
 Use a published `index.md` at the top of your vault for a custom homepage. Otherwise, Langscape adds a homepage to the ZIP listing public notes by **file path**. It doesn't change your vault's notes.
 
-Open the command palette and run **Langscape: Export for Quartz**. Expand **Review files**, check the names, select only fonts licensed for web distribution, then click **Export ZIP**. Look for `langscape-quartz.zip` at the top of the vault. Repeat exports get a number instead of overwriting earlier files.
+Open the command palette and run **Langscape: Export for Quartz**. Expand **Review files**, check the names, then click **Export ZIP**. Look for `langscape-quartz.zip` at the top of the vault. Repeat exports get a number instead of overwriting earlier files.
 
 ### What leaves the vault?
 
 Langscape doesn't upload anything. Your usual vault sync or backup service may copy the export. Before sharing it, check the following:
 
-- **Notes:** Only `publish: true` (a boolean, not quoted text) qualifies. `draft: true` or `private: true` excludes a note. Links and transclusions don't opt other notes in. Each included Markdown file is copied in full, including properties, comments, link targets and any private text within it.
-- **Media:** Direct local embeds resolved by Obsidian are included for audio (MP3, WAV, WebM, OGG, M4A, FLAC, 3GP) and images (PNG, JPEG, GIF, WebP, AVIF, BMP). Inspect these files and their metadata too. External links remain in the Markdown.
-- **Bases, phoneme stats & scripts:** `.base`, `.phonstats`, `.lash`, and `.lsc` files are opt-in checkboxes in the export/publish dialog (files linked or embedded from published notes start checked; uncheck any you want to keep private). Exclusions always win.
-- **Fonts:** No fonts are selected initially. Only selected vault fonts are bundled, not remote fonts. Visitors can download the fonts your site serves.
+- **Notes:** Every Markdown file is included. Frontmatter is preserved safely (except control properties Quartz manages), and each file is copied in full, including properties, comments, link targets and any private text within it.
+- **Media and other files:** Audio, images, `.base`, `.phonstats`, `.lash`, `.lsc`, fonts, and other portable vault files are included and downloadable by default. Use `.langscape/publish.json` to exclude any of them.
+- **Fonts:** All vault font files are included, including fonts not configured for inline rendering, so visitors can download them. Remote fonts are not fetched.
 
 The ZIP limit is **64 MiB of source files** because the archive is assembled in memory. This isn't a hosting quota.
 
@@ -86,14 +83,14 @@ Langscape hosting is an invite-only test. With an invitation, Obsidian sends the
 
 1. Run **Langscape: Publish with Langscape**. Enter the server address and personal token from your invitation, then click **Connect**. Obsidian keeps the token in Secret Storage for that server. Connecting doesn't upload anything.
 2. Enter a site title. All eligible files are included by default. Under **Except**, use the file/folder picker to exclude individual files or whole folders. Notes are uploaded in full, including properties, comments and links.
-3. Use **Rescan** if you change `publish` properties while the panel is open.
+3. Use **Rescan** if you add or rename files while the panel is open. Exclusions are stored in `.langscape/publish.json`.
 4. Click **Preview online**. Anyone with the preview link can view it for 30 minutes. It doesn't change your live site or catalogue listing.
 5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
 
-**Catalogue:** Sites are unlisted by default. Check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, exclude it or uncheck `publish`.
+**Catalogue:** Sites are unlisted by default. Check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, add it to `.langscape/publish.json` exclusions.
 
 **Appearance & tiers:** Free hosted sites use Light and Dark mode (with a top-right theme toggle) and display a small **Made with Langscape** link beneath the vault title. Pro sites unlock **Appearance & theme** in the publish modal: 10 curated theme presets (with open-license fonts, artwork, and subtle UI motion), custom accent color, solid background color or vault background image (up to 4 MB), sanitized custom CSS (up to 16 KB, with `@import` and external `url()` directives stripped), and the option to hide the Langscape link.
 
 **Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
 
-Limits during the test: one site per invitation, an upload of at most 10 MB, a built site of at most 20 MiB and 750 files, and 12 builds per hour. Sites can't run their own scripts, external CSS imports, or arbitrary Quartz plugins.
+Limits: Free sites allow up to 10 MB, 20 MiB built output, and 750 files; Pro sites allow up to 1 GiB, 10,000 files, and themes. Sites can't run their own scripts, external CSS imports, or arbitrary Quartz plugins.

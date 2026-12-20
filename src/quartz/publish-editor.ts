@@ -6,7 +6,8 @@ import { confirmAction } from "../ui/modals";
 import { pickPath, type PathOption } from "../ui/path-picker";
 import { describeError } from "../utils/errors";
 import {
-  exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, selectQuartzFiles,
+  exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, readPublishExclusions,
+  selectQuartzFiles, writePublishExclusions,
   type QuartzExport, type ThemeArchiveOptions,
 } from "./export";
 import {
@@ -73,14 +74,14 @@ function folderPaths(files: { path: string }[]): string[] {
 }
 
 function sourceFiles(plan: QuartzExport): { path: string }[] {
-  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts];
+  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts, ...plan.assets];
 }
 
 function exceptionOptions(plan: QuartzExport): PathOption[] {
   const folders = folderPaths(sourceFiles(plan));
   const files = [...new Set(sourceFiles(plan).map(({ path }) => path))].sort();
   return [
-    ...folders.map((path) => ({ path, kind: "folder" as const, icon: "folder" })),
+    ...folders.map((path) => ({ path: `${path}/`, kind: "folder" as const, icon: "folder" })),
     ...files.map((path) => ({
       path,
       kind: "file" as const,
@@ -124,10 +125,13 @@ export function renderPublishPanel(
   const resolveFonts = () => typeof fontsOrGetter === "function" ? fontsOrGetter() : fontsOrGetter;
 
   async function loadEditor(publisher: Publisher) {
-    const plan = await planQuartzExport(app, resolveFonts(), alignment);
+    const [plan, exclusions] = await Promise.all([
+      planQuartzExport(app, resolveFonts(), alignment),
+      readPublishExclusions(app),
+    ]);
     const bgImages = publisher.site.plan === "paid" ? await listThemeBackgroundImages(app) : [];
     if (isClosed()) return;
-    renderEditor(publisher, plan, bgImages);
+    renderEditor(publisher, plan, bgImages, exclusions);
   }
 
   function renderOnboarding(initialStatus = "") {
@@ -189,7 +193,9 @@ export function renderPublishPanel(
     connect.addEventListener("click", () => void authenticate("connect"));
   }
 
-  function renderEditor(publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[]) {
+  function renderEditor(
+    publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[], initialExclusions: string[]
+  ) {
     if (isClosed()) return;
     container.empty();
     let plan = initialPlan;
@@ -198,8 +204,7 @@ export function renderPublishPanel(
     const canCustomSlug = site.canCustomSlug ?? isPaid;
     let storageKey = `langscape-publish:${origin}:${site.slug}`;
     const saved = app.loadLocalStorage?.(storageKey);
-    const paths = (value: unknown): string[] => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-    const excluded = new Set(paths(saved?.exclude));
+    let excluded = new Set(initialExclusions);
 
     const form = container.createEl("fieldset", { cls: "langscape-publish-editor" });
 
@@ -445,6 +450,13 @@ export function renderPublishPanel(
     const addException = exceptionHeader.createEl("button", { text: t("publish.folders") });
     const rescan = exceptionHeader.createEl("button", { text: t("settings.fonts.rescan") });
     const exceptions = foldersSection.createDiv({ cls: "langscape-publish-exceptions" });
+    const persistExclusions = async () => {
+      try {
+        await writePublishExclusions(app, [...excluded]);
+      } catch (error) {
+        new Notice(describeError(error));
+      }
+    };
     const renderExceptions = () => {
       exceptions.empty();
       if (!excluded.size) {
@@ -453,12 +465,13 @@ export function renderPublishPanel(
       }
       const availableFolders = new Set(folderPaths(sourceFiles(plan)));
       for (const path of excluded) {
+        const isFolder = path === "/" || path.endsWith("/") || availableFolders.has(path);
         const row = exceptions.createDiv({ cls: "langscape-publish-exception" });
         const icon = row.createSpan({ cls: "langscape-publish-exception-icon" });
-        setIcon(icon, path === "/" || availableFolders.has(path) ? "folder" : "file");
+        setIcon(icon, isFolder ? "folder" : "file");
         row.createSpan({
           cls: "langscape-publish-exception-path",
-          text: path === "/" ? t("publish.root") : path,
+          text: path === "/" ? t("publish.root") : path.replace(/\/$/, ""),
         });
         const remove = row.createEl("button", {
           cls: "clickable-icon langscape-publish-exception-remove",
@@ -469,27 +482,37 @@ export function renderPublishPanel(
           excluded.delete(path);
           renderExceptions();
           update();
+          void persistExclusions();
         });
       }
     };
+    const isAlreadyExcluded = (option: PathOption) =>
+      excluded.has(option.path) ||
+      (option.kind === "folder" && excluded.has(option.path.replace(/\/$/, "")));
     addException.addEventListener("click", async () => {
       if (form.disabled) return;
       const chosen = await pickPath({
         title: t("publish.exclude"),
         placeholder: t("publish.excludePlaceholder"),
-        options: exceptionOptions(plan).filter((option) => !excluded.has(option.path)),
+        options: exceptionOptions(plan).filter((option) => !isAlreadyExcluded(option)),
       }, addException);
       if (!chosen || isClosed() || excluded.has(chosen)) return;
       excluded.add(chosen);
       renderExceptions();
       update();
+      await persistExclusions();
     });
     rescan.addEventListener("click", async () => {
       if (form.disabled || rescan.disabled) return;
       rescan.disabled = true;
       try {
-        plan = await planQuartzExport(app, resolveFonts(), alignment);
+        const [nextPlan, nextExclusions] = await Promise.all([
+          planQuartzExport(app, resolveFonts(), alignment),
+          readPublishExclusions(app),
+        ]);
         if (isClosed()) return;
+        plan = nextPlan;
+        excluded = new Set(nextExclusions);
         renderExceptions();
         update();
       } catch (error) {
@@ -525,7 +548,9 @@ export function renderPublishPanel(
       highlighted = choices(catalogue, "highlight", eligible, previous);
       const themeState = readThemeBundle();
       const size = exportSize(selection) + (themeState.bgFile?.stat.size ?? 0);
-      const generatedFiles = selection.notes.length
+      const sourceCount = selection.notes.length + selection.media.length +
+        selection.views.length + selection.fonts.length + selection.assets.length;
+      const generatedFiles = sourceCount
         ? 1 + (isPaid ? 1 : 0) + (selection.notes.some(({ path }) => path.toLowerCase() === "index.md") ? 0 : 1)
         : 0;
       const fileCount =
@@ -533,6 +558,7 @@ export function renderPublishPanel(
         selection.media.length +
         selection.views.length +
         selection.fonts.length +
+        selection.assets.length +
         (themeState.bgFile ? 1 : 0) +
         generatedFiles;
       const maxFiles = site.maxFiles;
@@ -552,9 +578,11 @@ export function renderPublishPanel(
       quotaBar.toggleClass("is-over", overSize || overFiles);
 
       const limit = site.limit.toLocaleString();
-      publish.disabled = preview.disabled = !selection.notes.length || overSize || overFiles;
-      if (!selection.notes.length) {
-        info.textContent = plan.notes.length ? t("publish.allExcluded") : t("publish.noNotesFound");
+      publish.disabled = preview.disabled = sourceCount === 0 || overSize || overFiles;
+      const planCount = plan.notes.length + plan.media.length + plan.views.length +
+        plan.fonts.length + plan.assets.length;
+      if (sourceCount === 0) {
+        info.textContent = planCount ? t("publish.allExcluded") : t("publish.noFilesFound");
       } else if (overSize) {
         info.textContent = t("publish.tooLarge", { limit });
       } else if (overFiles) {
@@ -564,7 +592,7 @@ export function renderPublishPanel(
         });
       } else {
         info.textContent = t("publish.size", {
-          count: selection.notes.length,
+          count: fileCount,
           size: size.toLocaleString(),
           limit,
         });
@@ -635,7 +663,6 @@ export function renderPublishPanel(
         };
         const url = await publisher.upload(action, zip, metadata, onProgress);
         app.saveLocalStorage?.(storageKey, {
-          exclude: [...excluded],
           ...(isPaid ? { backgroundImagePath: themeState.bgPath } : {}),
         });
         if (action === "publish") {

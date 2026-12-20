@@ -4,7 +4,8 @@ import { type TFile } from "obsidian";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import type { FontRecord } from "../../src/fonts/css";
 import {
-  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, saveQuartzExport, selectQuartzFiles,
+  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, readPublishExclusions, saveQuartzExport,
+  selectQuartzFiles, writePublishExclusions,
 } from "../../src/quartz/export";
 import { QuartzExportModal } from "../../src/quartz/modal";
 import { vault } from "./memory-vault";
@@ -49,10 +50,10 @@ function setup() {
 }
 
 describe("Quartz export", () => {
-  it("filters subtrees on path boundaries and drops embeds exclusive to hidden notes", async () => {
+  it("includes every portable file by default and filters exact files or folders", async () => {
     const { app, records } = setup();
     for (const path of ["Home.md", "Words/Hidden/A.md", "Wordsmith/B.md"]) {
-      await app.vault.create(path, "---\npublish: true\n---\nHello");
+      await app.vault.create(path, "# Hello");
     }
     const original = app.metadataCache.getFileCache;
     app.metadataCache.getFileCache = (file) => file.path === "Words/Long name.md"
@@ -60,24 +61,28 @@ describe("Quartz export", () => {
     const plan = await planQuartzExport(app, records, "center");
     const words = selectQuartzFiles(plan, ["Words"], ["Words/Hidden", "Fonts", "Audio"]);
     expect(words.notes.map((n) => n.path)).toEqual(["Words/Long name.md"]);
-    expect(words.media.map((m) => m.path)).toEqual(["Photo.png"]);
+    expect(words.media).toHaveLength(0);
     expect(words.fonts).toHaveLength(0);
     const others = selectQuartzFiles(plan, [], ["Words"]);
-    expect(others.notes.map((n) => n.path).sort()).toEqual(["Home.md", "Wordsmith/B.md"]);
-    expect(others.media).toHaveLength(0);
-    expect(selectQuartzFiles(plan, ["/"], []).notes.map((n) => n.path)).toEqual(["Home.md"]);
+    expect(others.notes.map((n) => n.path)).not.toContain("Words/Long name.md");
+    expect(others.notes.map((n) => n.path)).toContain("Home.md");
+    expect(others.media.map((m) => m.path).sort()).toEqual(["Audio/other.mp3", "Audio/word.webm", "Photo.png"]);
+    expect(selectQuartzFiles(plan, ["/"], []).notes.map((n) => n.path)).not.toContain("Words/Long name.md");
     expect(selectQuartzFiles(plan, ["Words/Hidden"], ["Words"]).notes).toHaveLength(0);
     const byFile = selectQuartzFiles(plan, [], ["Words/Long name.md"]);
     expect(byFile.notes.map((n) => n.path)).not.toContain("Words/Long name.md");
     expect(byFile.notes.map((n) => n.path)).toContain("Words/Hidden/A.md");
+    expect(selectQuartzFiles(plan, [], ["Words/"]).notes.map((n) => n.path)).not.toContain("Words/Long name.md");
   });
 
-  it("exports only public notes, direct media, selected fonts and portable settings", async () => {
+  it("exports every note, media file, font and asset without publish opt-in", async () => {
     const { app, records, values } = setup();
     const plan = await planQuartzExport(app, records, "left");
     const entries = unzipSync(await quartzArchive(app, plan));
     expect(Object.keys(entries).sort()).toEqual([
-      "content/Audio/word.webm", "content/Photo.png", "content/Words/Long name.md", "content/index.md",
+      "content/Audio/other.mp3", "content/Audio/word.webm", "content/Draft.md",
+      "content/Fonts/Other.ttf", "content/Photo.png", "content/Private.md", "content/String.md",
+      "content/Words/Long name.md", "content/index.md", "content/notes.txt",
       "langscape-fonts/Fonts/Atlas.ttf", "langscape.json",
     ]);
     expect(strFromU8(entries["content/Words/Long name.md"])).toBe(values.get("Words/Long name.md"));
@@ -109,15 +114,15 @@ describe("Quartz export", () => {
     await expect(quartzArchive(app, plan)).rejects.toThrow(/More than one public note/);
   });
 
-  it.each(["publish: false", "publish: 'true'", "publish: true\ndraft: true", "publish: true\nprivate: true"])(
-    "checks the actual Markdown if cached metadata is stale: %s", async (header) => {
-      const { app, records, values, createBinary } = setup();
-      const plan = await planQuartzExport(app, records, "center");
-      values.set(plan.notes[0].path, `---\n${header}\n---\nSecret`);
-      await expect(saveQuartzExport(app, plan, true)).rejects.toThrow(/changed/);
-      expect(createBinary).not.toHaveBeenCalled();
-    }
-  );
+  it("reads and writes hidden publish.json exclusions", async () => {
+    const { app } = setup();
+    expect(await readPublishExclusions(app)).toEqual([]);
+    await writePublishExclusions(app, ["Private/", "Notes/secret.md", "Fonts/"]);
+    expect(JSON.parse(await app.vault.adapter.read(".langscape/publish.json"))).toEqual({
+      exclude: ["Fonts/", "Notes/secret.md", "Private/"],
+    });
+    expect(await readPublishExclusions(app)).toEqual(["Fonts/", "Notes/secret.md", "Private/"]);
+  });
 
   it("rejects changed selections and oversized archives before reading the files", async () => {
     const { app, records, readBinary } = setup();
@@ -129,23 +134,26 @@ describe("Quartz export", () => {
     expect(readBinary).not.toHaveBeenCalled();
   });
 
-  it("defaults to no fonts and honors explicit selection in the modal", async () => {
+  it("includes all fonts and respects hidden publish.json exclusions in the modal", async () => {
     const { app, records, createBinary } = setup();
+    await writePublishExclusions(app, ["Audio/", "Private.md"]);
     const modal = new QuartzExportModal(app, records, "center");
     document.body.appendChild(modal.contentEl);
     await modal.onOpen();
-    const box = modal.contentEl.querySelector("input")!;
-    expect(box.checked).toBe(false);
-    box.click();
+    expect(modal.contentEl.querySelector("input")).toBeNull();
     modal.contentEl.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
     await vi.waitFor(() => expect(createBinary).toHaveBeenCalledOnce());
     const [name, bytes] = createBinary.mock.calls[0];
     expect(name).toBe("langscape-quartz.zip");
-    expect(unzipSync(new Uint8Array(bytes))["langscape-fonts/Fonts/Atlas.ttf"]).toBeDefined();
+    const entries = unzipSync(new Uint8Array(bytes));
+    expect(entries["langscape-fonts/Fonts/Atlas.ttf"]).toBeDefined();
+    expect(entries["content/Fonts/Other.ttf"]).toBeDefined();
+    expect(entries["content/Private.md"]).toBeUndefined();
+    expect(entries["content/Audio/other.mp3"]).toBeUndefined();
     modal.contentEl.remove();
   });
 
-  it("discovers .base, .phonstats, .lash, and .lsc views, defaults linked ones on in the modal, and respects exclusions", async () => {
+  it("discovers .base, .phonstats, .lash, and .lsc views and respects exclusions in the modal", async () => {
     const { app, records, createBinary } = setup();
     await app.vault.create("Dictionary.base", "views:\n  - type: table\n    name: Words\n");
     await app.vault.create("Stats/Velari.phonstats", '{"inputs":[{"kind":"text","value":"aba"}]}');
@@ -169,20 +177,11 @@ describe("Quartz export", () => {
     const excluded = selectQuartzFiles(plan, [], ["Scripts", "Changes"]);
     expect(excluded.views.map((v) => v.path).sort()).toEqual(["Dictionary.base", "Stats/Velari.phonstats"]);
 
-    // Modal starts with linked Dictionary.base checked and unlinked files unchecked
+    await writePublishExclusions(app, ["Scripts/", "Changes/"]);
     const modal = new QuartzExportModal(app, records, "center");
     document.body.appendChild(modal.contentEl);
     await modal.onOpen();
-    const checkboxes = [...modal.contentEl.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
-    const checkedLabels = checkboxes
-      .filter((c) => c.checked)
-      .map((c) => c.parentElement?.textContent ?? "");
-    expect(checkedLabels.some((t) => t.includes("Dictionary.base"))).toBe(true);
-    expect(checkedLabels.some((t) => t.includes("Scripts/Evolve.lash"))).toBe(false);
-
-    // Opt in Stats/Velari.phonstats and export ZIP
-    const statsBox = checkboxes.find((c) => c.parentElement?.textContent?.includes("Stats/Velari.phonstats"))!;
-    statsBox.click();
+    expect(modal.contentEl.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     modal.contentEl.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
     await vi.waitFor(() => expect(createBinary).toHaveBeenCalledOnce());
     const entries = unzipSync(new Uint8Array(createBinary.mock.calls[0][1]));

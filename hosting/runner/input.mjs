@@ -69,7 +69,7 @@ export function validPath(path) {
 function isAllowedSourcePath(path) {
   return path === 'langscape.json' || path === 'langscape-theme.json' ||
     THEME_BG.test(path) ||
-    (path.startsWith('content/') && (path.endsWith('.md') || MEDIA.test(path) || VIEW.test(path))) ||
+    path.startsWith('content/') ||
     (path.startsWith('langscape-fonts/') && FONT.test(path));
 }
 
@@ -162,12 +162,13 @@ function safeFrontmatterScalar(value) {
 function publishedNote(bytes) {
   const text = utf8.decode(bytes).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const header = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
-  requireValid(header && header[1].length <= 65536);
+  if (!header) return text;
+  requireValid(header[1].length <= 65536);
   const data = parse(header[1], { maxAliasCount: 0, logLevel: 'error' });
-  requireValid(data?.publish === true && !data.draft && !data.private && !data.password);
+  requireValid(data && typeof data === 'object' && !Array.isArray(data));
   // Forward safe scalar/list user properties for Obsidian Bases & Phonstats while
   // blocking Quartz control keys (permalinks, aliases, redirects, passwords, cssclasses).
-  const safe = { publish: true };
+  const safe = {};
   let count = 0;
   for (const [key, raw] of Object.entries(data)) {
     if (count >= 64) break;
@@ -185,7 +186,8 @@ function publishedNote(bytes) {
       }
     }
   }
-  return `---\n${JSON.stringify(safe)}\n---\n${text.slice(header[0].length)}`;
+  const body = text.slice(header[0].length);
+  return count ? `---\n${JSON.stringify(safe)}\n---\n${body}` : body;
 }
 
 function validateViewFile(path, bytes) {

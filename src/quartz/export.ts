@@ -1,5 +1,4 @@
-import { getFrontMatterInfo, type App, type TFile } from "obsidian";
-import { parse } from "yaml";
+import { type App, type TFile } from "obsidian";
 import { strToU8, zipSync } from "fflate";
 import { isAudioFile } from "../audio/media";
 import { isFontFile, type FontRecord } from "../fonts/css";
@@ -49,11 +48,67 @@ export interface QuartzExport {
   media: Source[];
   views: ViewSource[];
   fonts: FontSource[];
+  /** Any other portable vault file, served as a downloadable asset. */
+  assets: Source[];
   treeAlignment: TreeAlignment;
 }
 
-function publishable(data: Record<string, unknown> | undefined): boolean {
-  return data?.publish === true && !data.draft && !data.private;
+export const PUBLISH_CONFIG_PATH = ".langscape/publish.json";
+
+function normalizeExcludeRule(value: string): string {
+  let path = value.trim().replace(/\\/g, "/");
+  if (path.startsWith("./")) path = path.slice(2);
+  path = path.replace(/^\/+/, "");
+  return path;
+}
+
+/**
+ * Read hidden vault publishing exclusions. A trailing slash marks a folder;
+ * any other entry is an exact file path. Supporting `{ folders, files }` as
+ * well keeps hand-written configs readable.
+ */
+export async function readPublishExclusions(app: App): Promise<string[]> {
+  const adapter = app.vault.adapter;
+  if (!(await adapter.exists(PUBLISH_CONFIG_PATH))) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await adapter.read(PUBLISH_CONFIG_PATH));
+  } catch {
+    throw new Error(t("publish.configInvalid"));
+  }
+  const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>).exclude
+    : parsed;
+  if (raw === undefined) return [];
+  if (Array.isArray(raw)) {
+    if (!raw.every((item) => typeof item === "string")) throw new Error(t("publish.configInvalid"));
+    return raw.map(normalizeExcludeRule).filter(Boolean);
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const { folders, files } = raw as Record<string, unknown>;
+    if ((folders !== undefined && !Array.isArray(folders)) ||
+        (files !== undefined && !Array.isArray(files)) ||
+        (Array.isArray(folders) && !folders.every((item) => typeof item === "string")) ||
+        (Array.isArray(files) && !files.every((item) => typeof item === "string"))) {
+      throw new Error(t("publish.configInvalid"));
+    }
+    return [
+      ...(folders as string[] | undefined ?? []).map((folder) => {
+        const normalized = normalizeExcludeRule(folder);
+        return normalized && !normalized.endsWith("/") ? `${normalized}/` : normalized;
+      }),
+      ...(files as string[] | undefined ?? []).map(normalizeExcludeRule),
+    ].filter(Boolean);
+  }
+  throw new Error(t("publish.configInvalid"));
+}
+
+export async function writePublishExclusions(app: App, exclude: string[]): Promise<void> {
+  const adapter = app.vault.adapter;
+  const folder = PUBLISH_CONFIG_PATH.slice(0, PUBLISH_CONFIG_PATH.lastIndexOf("/"));
+  if (folder && !(await adapter.exists(folder))) await adapter.mkdir(folder);
+  const rules = [...new Set(exclude.map(normalizeExcludeRule).filter(Boolean))].sort();
+  await adapter.write(PUBLISH_CONFIG_PATH, JSON.stringify({ exclude: rules }, null, 2) + "\n");
 }
 
 function portable(path: string): boolean {
@@ -80,29 +135,21 @@ export async function planQuartzExport(
   app: App, records: FontRecord[], treeAlignment: TreeAlignment
 ): Promise<QuartzExport> {
   const files = await listVaultFiles(app.vault, (file) =>
-    portable(file.path) && (file.extension === "md" || isMedia(file) || isFontFile(file.path) || viewKind(file) !== null)
+    portable(file.path)
   );
   const notes: QuartzExport["notes"] = [];
   const fonts: FontSource[] = [];
   const localFonts = new Map(records.filter((r) => r.source === "vault").map((r) => [r.path, r]));
-  const embedded = new Set<TFile>();
   const referencedViews = new Set<TFile>();
   for (const file of files) {
-    if (isFontFile(file.path)) {
-      const font = localFonts.get(file.path);
-      if (font) fonts.push({ ...snapshot(file), font });
-    }
-    if (file.extension !== "md") continue;
+    if (file.extension.toLowerCase() !== "md") continue;
     const cache = app.metadataCache.getFileCache(file);
-    if (!publishable(cache?.frontmatter)) continue;
     const embeds: TFile[] = [];
     const viewRefs: TFile[] = [];
     for (const embed of cache?.embeds ?? []) {
       const target = app.metadataCache.getFirstLinkpathDest(embed.link.split("#")[0], file.path);
-      if (target && isMedia(target)) {
-        embedded.add(target);
-        embeds.push(target);
-      } else if (target && viewKind(target)) {
+      if (target && isMedia(target)) embeds.push(target);
+      else if (target && viewKind(target)) {
         referencedViews.add(target);
         viewRefs.push(target);
       }
@@ -116,15 +163,24 @@ export async function planQuartzExport(
     }
     notes.push({ ...snapshot(file), embeds, viewRefs });
   }
+  const media: Source[] = [];
+  const views: ViewSource[] = [];
+  const assets: Source[] = [];
   // Only the guarded traversal can admit files, never a link or a custom font path.
-  const media = files.filter((file) => isMedia(file) && embedded.has(file)).map(snapshot);
-  const views: ViewSource[] = files
-    .map((file) => {
-      const kind = viewKind(file);
-      return kind ? { ...snapshot(file), kind, referenced: referencedViews.has(file) } : null;
-    })
-    .filter((item): item is ViewSource => item !== null);
-  return { notes, media, views, fonts, treeAlignment };
+  for (const file of files) {
+    if (file.extension.toLowerCase() === "md") continue;
+    const kind = viewKind(file);
+    if (kind) {
+      views.push({ ...snapshot(file), kind, referenced: referencedViews.has(file) });
+    } else if (isMedia(file)) {
+      media.push(snapshot(file));
+    } else if (isFontFile(file.path) && localFonts.has(file.path)) {
+      fonts.push({ ...snapshot(file), font: localFonts.get(file.path)! });
+    } else {
+      assets.push(snapshot(file));
+    }
+  }
+  return { notes, media, views, fonts, assets, treeAlignment };
 }
 
 /**
@@ -132,19 +188,22 @@ export async function planQuartzExport(
  * special root-level files rule.
  */
 export function selectQuartzFiles(plan: QuartzExport, include: string[], exclude: string[]): QuartzExport {
-  const matches = (rules: string[], path: string) => rules.some((rule) =>
-    rule === "/" ? !path.includes("/") : path === rule || path.startsWith(`${rule}/`)
-  );
+  const matches = (rules: string[], path: string) => rules.some((rule) => {
+    if (rule === "/") return !path.includes("/");
+    if (rule.endsWith("/")) return path.startsWith(rule);
+    return path === rule || path.startsWith(`${rule}/`);
+  });
   const allowed = ({ path }: Source) => !matches(exclude, path);
   const notes = plan.notes.filter((note) => allowed(note) && (!include.length || matches(include, note.path)));
-  const media = new Set(notes.flatMap((note) => note.embeds));
-  const refs = new Set(notes.flatMap((note) => note.viewRefs ?? []));
-  const views = plan.views
-    .filter((item) => allowed(item) && (!include.length || matches(include, item.path) || refs.has(item.file)))
-    .map((item) => ({ ...item, referenced: refs.has(item.file) }));
+  const filter = <T extends Source>(items: T[]) =>
+    items.filter((item) => allowed(item) && (!include.length || matches(include, item.path)));
   return {
-    ...plan, notes, views, fonts: plan.fonts.filter(allowed),
-    media: plan.media.filter((item) => media.has(item.file) && allowed(item)),
+    ...plan,
+    notes,
+    media: filter(plan.media),
+    views: filter(plan.views),
+    fonts: filter(plan.fonts),
+    assets: filter(plan.assets),
   };
 }
 
@@ -165,7 +224,8 @@ export function quartzSettings(plan: QuartzExport, bundled = false): string {
 }
 
 export function exportSize(plan: QuartzExport): number {
-  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts].reduce((sum, item) => sum + item.size, 0);
+  return [...plan.notes, ...plan.media, ...plan.views, ...plan.fonts, ...plan.assets]
+    .reduce((sum, item) => sum + item.size, 0);
 }
 
 function homePage(notes: Source[], views: Source[] = []): string {
@@ -174,13 +234,12 @@ function homePage(notes: Source[], views: Source[] = []): string {
     const href = path.split("/").map(encodeURIComponent).join("/");
     return `- [${label}](<${href}>)`;
   });
-  return `---\ntitle: ${JSON.stringify(t("quartz.home"))}\npublish: true\n---\n\n${links.join("\n")}\n`;
+  return `---\ntitle: ${JSON.stringify(t("quartz.home"))}\n---\n\n${links.join("\n")}\n`;
 }
 
 export async function quartzArchive(
   app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions, maxBytes = MAX_EXPORT_BYTES
 ): Promise<Uint8Array> {
-  if (!plan.notes.length) throw new Error(t("quartz.noNotes"));
   if (exportSize(plan) > maxBytes) {
     throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
   }
@@ -200,12 +259,7 @@ export async function quartzArchive(
     return data;
   };
   for (const note of plan.notes) {
-    // The metadata cache can lag behind edits. Check the exact bytes being exported.
     const data = await read(note);
-    const info = getFrontMatterInfo(new TextDecoder().decode(data));
-    if (!info.exists || !publishable(parse(info.frontmatter))) {
-      throw new Error(t("quartz.changed", { path: note.path }));
-    }
     // Quartz lowercases page URLs. Don't generate a second home for e.g. Index.md.
     const path = note.path.toLowerCase() === "index.md" ? "index.md" : note.path;
     if (archive[`content/${path}`]) throw new Error(t("quartz.duplicateHome"));
@@ -214,6 +268,7 @@ export async function quartzArchive(
   if (!archive["content/index.md"]) archive["content/index.md"] = strToU8(homePage(plan.notes, plan.views));
   for (const item of plan.media) archive[`content/${item.path}`] = await read(item);
   for (const item of plan.views) archive[`content/${item.path}`] = await read(item);
+  for (const item of plan.assets) archive[`content/${item.path}`] = await read(item);
   for (const item of plan.fonts) archive[bundleFontPath(item)] = await read(item);
   if (themeBundle) {
     let backgroundImage = "";

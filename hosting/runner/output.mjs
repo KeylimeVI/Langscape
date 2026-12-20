@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 import { parse, parseFragment, serializeOuter } from 'parse5';
 import { zipSync } from 'fflate';
-import { FONT, limitsForPlan, MEDIA, validPath } from './input.mjs';
+import { limitsForPlan, validPath } from './input.mjs';
 import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
 
 export class SiteTooLarge extends Error {}
 const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.css$/;
+const ENGINE_SCRIPT = /^(?:(?:prescript|postscript)-[a-f0-9]+\.js|static\/scripts\/script-\d+-[a-f0-9]+\.js|static\/resource-(?:before|after)-[a-f0-9]+\.js)$/;
+const RESERVED_OUTPUT = new Set(['static/fetch-data.js', 'static/hosted.css', 'static/theme.css']);
 const LANGSCAPE_HOME_URL = 'https://keylimevi.github.io/Langscape/';
 const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.url));
 const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
@@ -180,12 +182,11 @@ async function loadTrustedEngineScripts() {
   const postscripts = [];
   const beforeResources = [];
   const afterResources = [];
-  const allowed = /^(?:(?:prescript|postscript)-[a-f0-9]+\.js|static\/scripts\/script-\d+-[a-f0-9]+\.js|static\/resource-(?:before|after)-[a-f0-9]+\.js)$/;
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const abs = join(entry.parentPath, entry.name);
     const rel = relative(enginePublic, abs).replace(/\\/g, '/');
-    if (!allowed.test(rel)) continue;
+    if (!ENGINE_SCRIPT.test(rel)) continue;
     map[rel] = await readFile(abs);
     if (rel.startsWith('prescript-')) prescripts.push(rel);
     else if (rel.startsWith('postscript-')) postscripts.push(rel);
@@ -267,7 +268,10 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
     } else if (file === 'static/contentIndex.json') {
       const raw = await readFile(`public/${file}`, 'utf8');
       addMemory(file, Buffer.from(JSON.stringify(JSON.parse(raw))));
-    } else if (MEDIA.test(file) || (file.startsWith('static/plugins/langscape/fonts/') && FONT.test(file))) {
+    } else if (ENGINE_SCRIPT.test(file) || RESERVED_OUTPUT.has(file) || file.startsWith('static/theme-assets/')) {
+      // These files are supplied by the trusted engine / theme, not the upload.
+      continue;
+    } else {
       const diskPath = `public/${file}`;
       const fileSize = (await stat(diskPath)).size;
       count++;

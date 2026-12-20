@@ -45,7 +45,7 @@ const font: FontRecord = {
 };
 
 function setup() {
-  const note = "---\npublish: true\n---\nA note";
+  const note = "A note";
   const { app, api, values } = vault({
     "Home.md": note, "Language/Words/Test.md": `${note} ![[Audio/clip.webm]]`,
     "Language/Hidden/Draft.md": note, "Private.md": "private", "Audio/clip.webm": "clip", "Fonts/Atlas.ttf": "font",
@@ -89,7 +89,7 @@ function setup() {
       button("Add file or folder").click();
       const option = await vi.waitFor(() => {
         const item = [...document.body.querySelectorAll<HTMLButtonElement>(".langscape-path-item")]
-          .find((el) => el.textContent === path);
+          .find((el) => el.textContent === path || el.textContent === `${path}/`);
         expect(item).toBeDefined();
         return item!;
       });
@@ -310,7 +310,7 @@ describe("Publishing client", () => {
 
 describe("Publishing from Obsidian", () => {
   it("defaults to all files, excludes picked entries, previews, publishes and confirms deletion", async () => {
-    const { open, local } = setup();
+    const { app, open, local } = setup();
     const { root, input, button, connect, addExclusion, modal } = open();
     expect(input("endpoint").value).toBe(DEFAULT_PUBLISH_ORIGIN);
     expect(input("invite").type).toBe("password");
@@ -322,9 +322,13 @@ describe("Publishing from Obsidian", () => {
     expect(input("font")).toBeNull();
     expect(input("view")).toBeNull();
     expect(root.querySelector("ul")).toBeNull();
-    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("3");
+    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("Files: 8");
     expect(input("listed").checked).toBe(false);
     await addExclusion("Language/Hidden");
+    await vi.waitFor(async () => {
+      const config = JSON.parse(await app.vault.adapter.read(".langscape/publish.json"));
+      expect(config.exclude).toContain("Language/Hidden/");
+    });
     input("listed").click();
     expect([...root.querySelectorAll<HTMLInputElement>("[name=highlight]")].map((box) => box.value))
       .toEqual(["Language", "Language/Words"]);
@@ -339,8 +343,8 @@ describe("Publishing from Obsidian", () => {
     expect(preview).toMatchObject({ method: "POST", url: `${origin}/api/preview`, contentType: "application/zip" });
     const archive = unzipSync(new Uint8Array(preview.body as ArrayBuffer));
     expect(Object.keys(archive).sort()).toEqual(["content/Audio/clip.webm", "content/Home.md",
-      "content/Language/Words/Test.md", "content/index.md", "langscape-fonts/Fonts/Atlas.ttf",
-      "langscape.json"]);
+      "content/Language/Words/Test.md", "content/Private.md", "content/index.md",
+      "langscape-fonts/Fonts/Atlas.ttf", "langscape.json"]);
     expect(confirm.mock.calls[0][1].body).toContain((preview.body as ArrayBuffer).byteLength.toLocaleString());
     const metadata = (i: number) => JSON.parse(decodeURIComponent(request.mock.calls[i][0].headers!["X-Langscape-Metadata"]));
     expect(metadata(1)).toEqual({ title: "ᚠ · Atlas", description: "A language directory", tags: ["IPA", "test"], listed: true,
@@ -414,22 +418,27 @@ describe("Publishing from Obsidian", () => {
     expect(confirm.mock.calls[0][1].body).toContain("30 minutes");
     expect(request).toHaveBeenCalledTimes(1);
     await addExclusion("Home.md");
+    await addExclusion("Private.md");
     await addExclusion("Language");
+    await addExclusion("Audio");
+    await addExclusion("Fonts/Atlas.ttf");
     expect(button("Update site").disabled).toBe(true);
-    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("Every publishable note is excluded");
+    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("Every file is excluded");
     button("Unpublish").click();
     await vi.waitFor(() => expect(button("Publish")).toBeDefined());
     expect(request.mock.calls[1][0].method).toBe("DELETE");
   });
 
-  it("rescans the vault to pick up notes marked publish: true after the panel opens", async () => {
+  it("rescans the vault to pick up new files after the panel opens", async () => {
     const { app, open } = setup();
     const { root, button, connect } = open();
     await connect();
-    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("3");
-    await app.vault.create("New.md", "---\npublish: true\n---\nNew note");
+    const before = root.querySelector(".langscape-publish-info")?.textContent ?? "";
+    await app.vault.create("New.md", "New note");
     button("Rescan").click();
-    await vi.waitFor(() => expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("4"));
+    await vi.waitFor(() => {
+      expect(root.querySelector(".langscape-publish-info")?.textContent).not.toBe(before);
+    });
   });
 
   it("clears typed invites when the origin changes and blocks oversized ZIPs", async () => {

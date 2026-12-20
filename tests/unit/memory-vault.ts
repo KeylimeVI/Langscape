@@ -5,6 +5,8 @@ import { vi } from "vitest";
 export function vault(files: Record<string, string>, hidden: string[] = []) {
   const root = makeFolder("/");
   const values = new Map(Object.entries(files));
+  const adapterValues = new Map<string, string>();
+  const adapterDirs = new Set<string>();
   const entries = new Map<string, TFile | TFolder>([["/", root]]);
   const folders = new Set<string>(["/"]);
   const parentPath = (name: string) => name.slice(0, Math.max(0, name.lastIndexOf("/"))) || "/";
@@ -48,8 +50,18 @@ export function vault(files: Record<string, string>, hidden: string[] = []) {
     }),
     createFolder: vi.fn(async (name: string) => addFolder(name)),
     adapter: {
-      exists: async (name: string) => entries.has(name) || hidden.includes(name),
-      stat: async (name: string) => hidden.includes(name) ? { type: "file" } : null,
+      exists: async (name: string) =>
+        entries.has(name) || hidden.includes(name) || adapterValues.has(name) ||
+        adapterDirs.has(name) || folders.has(name) || name === "/",
+      read: async (name: string) => {
+        if (adapterValues.has(name)) return adapterValues.get(name)!;
+        if (values.has(name)) return values.get(name)!;
+        throw new Error(`Missing ${name}`);
+      },
+      write: async (name: string, data: string) => { adapterValues.set(name, data); },
+      mkdir: async (name: string) => { adapterDirs.add(name); },
+      stat: async (name: string) =>
+        hidden.includes(name) || adapterValues.has(name) ? { type: "file" } : null,
     },
   } };
   return { app: app as unknown as App, api: app.vault, values };
