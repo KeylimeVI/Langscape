@@ -24,7 +24,7 @@ afterEach(async () => {
   for (const view of openViews.splice(0)) await view.onClose();
 });
 
-async function open() {
+async function open(plugin?: LangscapePlugin) {
   const events = new Map<string, (file: TFile) => void | Promise<void>>();
   const vault = {
     on: vi.fn((event: string, cb: (file: TFile) => void | Promise<void>) => {
@@ -36,7 +36,7 @@ async function open() {
   };
   const app = { vault };
   const lexurgy = { apply: vi.fn().mockResolvedValue({ words: ["new"] }) };
-  const view = new LashView({} as WorkspaceLeaf, lexurgy as unknown as LexurgyService);
+  const view = new LashView({} as WorkspaceLeaf, lexurgy as unknown as LexurgyService, plugin);
   const file = new TFile("Example.lash");
   Object.assign(view, { app, file });
   view.setViewData(NEW_LASH_TEMPLATE, true);
@@ -333,6 +333,26 @@ describe("Lash code editor and workbench", () => {
     const css = readFileSync(resolve(process.cwd(), "styles.css"), "utf8");
     expect(css).toMatch(/\.langscape-lash-output-text\s*\{[\s\S]*?user-select:\s*text/);
     expect(css).toMatch(/\.langscape-lash-output-num\s*\{[\s\S]*?user-select:\s*none/);
+  });
+
+  it("renders a known Langscape font in Results but copies the original markup", async () => {
+    const record = { family: "Tengwar", displayName: "Tengwar", className: "langscape-font-tengwar" };
+    const ui = await open({
+      settings: { lashEditorMode: "code" },
+      fontManager: { find: (name: string) => name === "tengwar" ? record : undefined },
+    } as unknown as LangscapePlugin);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const markup = "{tengwar: <b>elen síla</b>}";
+    run.mockResolvedValueOnce({ ...makePlan(), writes: [], output: [markup, "{unknown: unstyled}"] });
+
+    ui.preview.click();
+    await vi.waitFor(() => expect(ui.details.querySelector(".langscape-font-tengwar")?.textContent)
+      .toBe("<b>elen síla</b>"));
+    expect(ui.details.querySelector("b")).toBeNull();
+    expect(ui.details.textContent).toContain("{unknown: unstyled}");
+    ui.details.querySelector<HTMLButtonElement>('[data-action="copy-result-line"]')!.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(markup));
   });
 });
 

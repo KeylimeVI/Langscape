@@ -49,6 +49,7 @@ export function getPipelineFlowType(
     switch (step.kind) {
       case "select-property":
       case "lsc":
+      case "font":
       case "lexer":
         current = "text";
         break;
@@ -222,6 +223,12 @@ export function getTransformStepOptions(pipeline: VisualPipeline): NextStepOptio
         labelKey: "lash.visual.step.lsc",
       },
       {
+        id: "font",
+        category: "transform",
+        icon: "type",
+        labelKey: "lash.visual.step.font",
+      },
+      {
         id: "lexer",
         category: "transform",
         icon: "book-open",
@@ -318,6 +325,7 @@ export function getInnerTransformStepOptions(flow: VisualPropertyFlow): NextProp
   if (!flow.source) return [];
   return [
     { id: "lsc", category: "transform", icon: "file-code", labelKey: "lash.visual.step.lsc" },
+    { id: "font", category: "transform", icon: "type", labelKey: "lash.visual.step.font" },
     { id: "lexer", category: "transform", icon: "book-open", labelKey: "lash.visual.step.lexer" },
     { id: "lash", category: "transform", icon: "terminal", labelKey: "lash.visual.step.lash" },
   ];

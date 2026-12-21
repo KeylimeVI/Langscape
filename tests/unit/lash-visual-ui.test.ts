@@ -220,6 +220,82 @@ describe("Lash visual automation builder UI", () => {
     );
   });
 
+  it("offers Apply font for text flows and applies a typed font to a pipeline", async () => {
+    const ui = await openVisual('"hello"', "visual");
+    ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
+    const fontBtn = ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="font"]');
+    expect(fontBtn).not.toBeNull();
+    expect(fontBtn!.textContent).toContain("Apply font");
+    fontBtn!.click();
+
+    const input = ui.visualHost.querySelector<HTMLInputElement>(
+      ".langscape-f-chip-action .langscape-v-input"
+    )!;
+    expect(input).not.toBeNull();
+    expect(input.placeholder).not.toBe("");
+    input.value = "tengwar";
+    input.dispatchEvent(new Event("input"));
+    expect(ui.view.getViewData()).toBe('"hello" > font("tengwar")\n');
+    expect(ui.visualHost.querySelector(".langscape-v-code-preview")?.textContent).toBe(
+      '"hello" > font("tengwar")'
+    );
+  });
+
+  it("renders an existing font stage as an editable name that round-trips", async () => {
+    const ui = await openVisual('"hello" > font("tengwar")\n', "visual");
+    ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
+    const input = ui.visualHost.querySelector<HTMLInputElement>(
+      ".langscape-f-chip-action .langscape-v-input"
+    )!;
+    expect(input.value).toBe("tengwar");
+    input.value = "elvish";
+    input.dispatchEvent(new Event("input"));
+    expect(ui.view.getViewData()).toBe('"hello" > font("elvish")\n');
+  });
+
+  it("offers Apply font inside Edit each note property flows", async () => {
+    const ui = await openVisual("", "visual");
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-pill-folder")!,
+      "Protowords"
+    );
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="update-properties"]')!.click();
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-source="base-property"]')!.click();
+    await pickPopoverOption(
+      ui.visualHost.querySelector<HTMLButtonElement>(".langscape-c-mouth .langscape-v-pill-prop")!,
+      "proto"
+    );
+    const fontBtn = ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="font"]');
+    expect(fontBtn).not.toBeNull();
+    fontBtn!.click();
+    const input = ui.visualHost.querySelector<HTMLInputElement>(
+      ".langscape-c-mouth .langscape-f-chip-action .langscape-v-input"
+    )!;
+    input.value = "tengwar";
+    input.dispatchEvent(new Event("input"));
+    expect(input.value).toBe("tengwar");
+
+    // Finish the flow with a destination so the pipeline compiles and persists.
+    ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="dest-property"]')!.click();
+    ui.visualHost
+      .querySelector<HTMLButtonElement>(
+        ".langscape-c-mouth .langscape-f-chip-dest .langscape-v-pill-prop"
+      )!
+      .click();
+    const search = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLInputElement>(".langscape-path-search");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    search.value = "modern";
+    search.dispatchEvent(new Event("input"));
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() =>
+      expect(ui.view.getViewData()).toContain(':proto > font("tengwar")')
+    );
+  });
+
   it("selects rules to ignore per .lsc stage and stores the selection in the script", async () => {
     const ui = await openVisual("Protowords/*.md:proto > modern.lsc\n", "visual");
     document.body.appendChild(ui.root);

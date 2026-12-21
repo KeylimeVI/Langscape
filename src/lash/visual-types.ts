@@ -10,6 +10,7 @@ export type VisualMiniSource =
 
 export type VisualMiniStage =
   | { id: string; kind: "lsc"; file: string; disabledRules?: string[] }
+  | { id: string; kind: "font"; name: string }
   | {
       id: string;
       kind: "lexer";
@@ -73,6 +74,7 @@ export type VisualStep =
       binding: string;
     }
   | { id: string; kind: "lsc"; file: string; disabledRules?: string[] }
+  | { id: string; kind: "font"; name: string }
   | {
       id: string;
       kind: "lexer";
@@ -116,6 +118,7 @@ export type NextStepActionId =
   | "select-property"
   | "update-properties"
   | "lsc"
+  | "font"
   | "lexer"
   | "lash"
   | "dest-in-place"
@@ -126,6 +129,7 @@ export type NextStepActionId =
 
 export type NextPropertyActionId =
   | "lsc"
+  | "font"
   | "lexer"
   | "lash"
   | "dest-property"
@@ -139,6 +143,7 @@ export interface NextStepOption {
     | "lash.visual.step.selectProperty"
     | "lash.visual.step.updateProperties"
     | "lash.visual.step.lsc"
+    | "lash.visual.step.font"
     | "lash.visual.step.lexer"
     | "lash.visual.step.lash"
     | "lash.visual.dest.inPlace"
@@ -154,6 +159,7 @@ export interface NextPropertyOption {
   icon: string;
   labelKey:
     | "lash.visual.step.lsc"
+    | "lash.visual.step.font"
     | "lash.visual.step.lexer"
     | "lash.visual.step.lash"
     | "lash.visual.dest.property"

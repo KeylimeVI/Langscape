@@ -2335,6 +2335,12 @@ export class LashVisualBuilder {
         });
         this.renderLscRuleControl(chip, stage.file, stage, editable);
         break;
+      case "font":
+        this.renderFontChipBody(chip, stage.name, editable, (name) => {
+          stage.name = name;
+          this.commitInlineChange();
+        });
+        break;
       case "lexer":
         this.renderLexerChipBody(chip, stage, pipelineIndex, editable);
         break;
@@ -2397,6 +2403,9 @@ export class LashVisualBuilder {
           kind: "lsc",
           file: this.vaultData?.lscFiles.length === 1 ? this.vaultData.lscFiles[0] : "",
         });
+        break;
+      case "font":
+        flow.stages.push({ id: nextVisualId("ms"), kind: "font", name: "" });
         break;
       case "lexer": {
         const defaultFolder = this.vaultData?.folders[0] ?? "";
@@ -2676,6 +2685,12 @@ export class LashVisualBuilder {
         });
         this.renderLscRuleControl(chip, step.file, step, editable);
         break;
+      case "font":
+        this.renderFontChipBody(chip, step.name, editable, (name) => {
+          step.name = name;
+          this.commitInlineChange();
+        });
+        break;
       case "lexer":
         this.renderLexerChipBody(chip, step, pipelineIndex, editable);
         break;
@@ -2787,6 +2802,9 @@ export class LashVisualBuilder {
           kind: "lsc",
           file: this.vaultData?.lscFiles.length === 1 ? this.vaultData.lscFiles[0] : "",
         });
+        break;
+      case "font":
+        pipeline.steps.push({ id: nextVisualId("s"), kind: "font", name: "" });
         break;
       case "lexer": {
         const defaultFolder = this.vaultData?.folders[0] ?? "";
@@ -2955,6 +2973,16 @@ export class LashVisualBuilder {
       });
       parent.createSpan({ cls: "langscape-f-paren", text: ")" });
     }
+  }
+
+  private renderFontChipBody(
+    chip: HTMLElement,
+    name: string,
+    editable: boolean,
+    onChange: (name: string) => void
+  ): void {
+    setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "type");
+    this.makeTextField(chip, name, t("lash.visual.chooseFont"), editable, true, onChange);
   }
 
   // --------------------------------------------------------------------------

@@ -38,7 +38,7 @@ export const LASH_TOKEN_CLASS: Record<LashTokenTag, string> = {
 
 const EMBEDDED_VAR = /\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*/g;
 const STANDALONE_VAR = /^(?:\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*)$/;
-const KEYWORDS = new Set(["lexer", "print"]);
+const KEYWORDS = new Set(["lexer", "font", "print"]);
 const DELIMITERS = /[\s#{}(),:;<>+"`]/;
 
 /**

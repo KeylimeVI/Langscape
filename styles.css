@@ -4023,7 +4023,7 @@ body.langscape-v-dragging * {
   border-inline-end: 1px solid var(--background-modifier-border);
 }
 
-.langscape-lash-details pre.langscape-lash-output-text {
+.langscape-lash-details .langscape-lash-output-text {
   margin: 0;
   padding: 2px 0;
   max-height: none;

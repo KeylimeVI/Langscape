@@ -66,11 +66,29 @@ function lscRuleArgs(args: readonly Expression[]): string[] | null {
   return rules;
 }
 
+/** `font("name")` pipe stage. */
+function fontStageName(expr: Expression): string | null {
+  if (expr.kind !== "call" || expr.callee !== "font" || expr.args.length !== 1) return null;
+  const [name] = expr.args;
+  return name.kind === "text" ? name.value : null;
+}
+
+/** The visual builder also represents direct font calls as pipe stages. */
+function pipeParts(expr: Expression): { input: Expression; stage: Expression } | null {
+  if (expr.kind === "pipe") return expr;
+  if (expr.kind === "call" && expr.callee === "font" && expr.args.length === 2) {
+    const [input, name] = expr.args;
+    if (name.kind === "text") return { input, stage: { ...expr, args: [name] } };
+  }
+  return null;
+}
+
 function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
   const stages: VisualMiniStage[] = [];
   let cur: Expression = expr;
-  while (cur.kind === "pipe") {
-    const st = cur.stage;
+  for (let pipe = pipeParts(cur); pipe; pipe = pipeParts(cur)) {
+    const { stage: st, input } = pipe;
+    const fontName = fontStageName(st);
     if (st.kind === "ref" && st.name === "print") {
       stages.unshift({ id: nextVisualId("ms"), kind: "print" });
     } else if (st.kind === "ref" && /\.lsc$/i.test(st.name)) {
@@ -87,6 +105,8 @@ function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
       } else {
         stages.unshift({ id: nextVisualId("ms"), kind: "raw", code: astExprToLash(st) });
       }
+    } else if (fontName !== null) {
+      stages.unshift({ id: nextVisualId("ms"), kind: "font", name: fontName });
     } else if (st.kind === "ref" && /\.lash$/i.test(st.name)) {
       stages.unshift({ id: nextVisualId("ms"), kind: "lash", script: st.name });
     } else if (st.kind === "lexer") {
@@ -101,7 +121,7 @@ function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
     } else {
       stages.unshift({ id: nextVisualId("ms"), kind: "raw", code: astExprToLash(st) });
     }
-    cur = cur.input;
+    cur = input;
   }
 
   let source: VisualMiniSource;
@@ -362,6 +382,7 @@ function parseStepChain(
     }
 
     const stage = item.expr;
+    const fontName = fontStageName(stage);
     if (stage.kind === "note") {
       const { owner, flows } = parsePropertyFlows(stage);
       steps.push({
@@ -384,6 +405,8 @@ function parseStepChain(
       steps.push({ id: nextVisualId("s"), kind: "print" });
     } else if (stage.kind === "ref" && /\.lsc$/i.test(stage.name)) {
       steps.push({ id: nextVisualId("s"), kind: "lsc", file: stage.name });
+    } else if (fontName !== null) {
+      steps.push({ id: nextVisualId("s"), kind: "font", name: fontName });
     } else if (stage.kind === "call" && /\.lsc$/i.test(stage.callee)) {
       const rules = lscRuleArgs(stage.args);
       if (rules) {
@@ -458,13 +481,16 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
 
   const chain: Array<{ op: ">" | "+"; expr: Expression }> = [];
   let cur: Expression = pipeline.value;
-  while (cur.kind === "pipe" || cur.kind === "merge") {
-    if (cur.kind === "pipe") {
-      chain.unshift({ op: ">", expr: cur.stage });
-      cur = cur.input;
-    } else {
+  for (;;) {
+    const pipe = pipeParts(cur);
+    if (pipe) {
+      chain.unshift({ op: ">", expr: pipe.stage });
+      cur = pipe.input;
+    } else if (cur.kind === "merge") {
       chain.unshift({ op: "+", expr: cur.right });
       cur = cur.left;
+    } else {
+      break;
     }
   }
 
@@ -487,6 +513,7 @@ function pipelineAstToVisual(pipeline: Pipeline): VisualPipeline {
   } else {
     sources = [parseVisualSource(cur)];
   }
+
   const ownerHint = sources.length === 1 ? sourceOwnerHint(sources[0]) : undefined;
   const steps = [...initialSteps, ...parseStepChain(chain, ownerHint)];
   const hasTrailingPrint = stripTrailingPrint(steps);

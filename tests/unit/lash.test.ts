@@ -90,6 +90,27 @@ describe("Lash", () => {
     expect(plan.writes[0].after).toBe(plan.output[0]);
   });
 
+  it("applies a font to piped text and saves the same markup as it prints", async () => {
+    const { app, values } = vault(lexicon);
+    const sca = vi.fn(apply);
+    const plan = await previewLash(app,
+      `Proto/*.md:proto > font("My Font") > print >> Styled/*.md`, [], sca);
+    expect(plan.output).toEqual(["{My-Font: ama}", "{My-Font: bata}"]);
+    expect(sca).not.toHaveBeenCalled();
+    await plan.commit();
+    expect(values.get("Styled/a.md")).toBe(plan.output[0]);
+    expect(values.get("Styled/b.md")).toBe(plan.output[1]);
+  });
+
+  it("supports applying a font in expressions and as the final action", async () => {
+    const { app } = vault(lexicon);
+    const plan = await previewLash(app,
+      `font("elen", $1)\n"water" > font($1)\nProto/a.md > { :styled << (:proto > font($1)) } >> Styled.md`,
+      ["tengwar"], apply);
+    expect(plan.output).toEqual(["{tengwar: elen}", "{tengwar: water}"]);
+    expect(fields(plan.writes[0].after).styled).toBe("{tengwar: ama}");
+  });
+
   it("rejects duplicate dictionary keys", async () => {
     const { app } = vault({ ...lexicon, "Proto/c.md": lexicon["Proto/a.md"] });
     await expect(previewLash(app, `"love" > lexer(Proto:gloss, Proto:proto)`, [], apply)).rejects.toThrow(/duplicate lexer/);
@@ -99,6 +120,9 @@ describe("Lash", () => {
     ["Proto/a.md > { :foo << }", /Line 1/],
     ["Proto/a.md\n{ :bad << \"unterminated", /Line 2/],
     ["Proto/a.md > modern.lsc", /Expected text/],
+    ['Proto/a.md > font("tengwar")', /Line 1: Expected text/],
+    ['"ama" > font()', /Line 1: Pass text and a font name/],
+    ['"ama" > font(" ")', /Line 1: Font name cannot be empty/],
     ["Proto/a.md:proto > modern.lisc", /Lexurgy/],
     ["Proto/$name.md >> Out/$missing.md", /Unbound/],
     ["Proto/*.md >> Out/result.md", /Multiple writes/],

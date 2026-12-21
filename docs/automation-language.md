@@ -43,6 +43,16 @@ This is the same call syntax used for `.lash` arguments. In the Visual builder, 
 
 Rules are skipped in memory before Lexurgy runs: the `.lsc` file is never edited, and skipped rules keep their line numbers and comments. An unknown rule name stops the preview with an error naming the file; if every rule is skipped, the stage passes its text through unchanged. If the rule list changes later, the saved names stay in the script and the control points out any that are no longer present so you can clear them.
 
+### Apply a custom font
+
+Add **Apply font** after a text input or action, then enter a Langscape font nickname or name. In Code mode, use `font("name")` as a stage:
+
+```text
+"elen síla" > font("tengwar") > print >> Greeting.md
+```
+
+The action adds standard Langscape font markup (`{tengwar: elen síla}`). Preview shows the custom font if it is available in the vault, and copying or saving the result keeps the markup. Apply the font after any sound changes or dictionary lookups so they work on the original text.
+
 ## Property access
 
 Use `object:property` when naming the object explicitly: `word:modern` selects the `modern` property of `word`. Use `:property` when the context supplies the object, as inside a Markdown constructor.

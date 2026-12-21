@@ -165,6 +165,8 @@ export function stepToMiniStage(step: VisualStep): VisualMiniStage | null {
         file: step.file,
         ...(step.disabledRules?.length ? { disabledRules: [...step.disabledRules] } : {}),
       };
+    case "font":
+      return { id: nextVisualId("ms"), kind: "font", name: step.name };
     case "lexer":
       return {
         id: nextVisualId("ms"),
@@ -195,6 +197,8 @@ export function miniStageToStep(stage: VisualMiniStage): VisualStep {
         file: stage.file,
         ...(stage.disabledRules?.length ? { disabledRules: [...stage.disabledRules] } : {}),
       };
+    case "font":
+      return { id: nextVisualId("s"), kind: "font", name: stage.name };
     case "lexer":
       return {
         id: nextVisualId("s"),
@@ -454,6 +458,7 @@ function stepOutputFlow(
   switch (step.kind) {
     case "select-property":
     case "lsc":
+    case "font":
     case "lexer":
       return "text";
     case "update-properties":
@@ -514,6 +519,7 @@ function isPipelineStateLegal(
         if (flow !== "note" && flow !== "any") return false;
         break;
       case "lsc":
+      case "font":
       case "lexer":
         if (i === 0 && pipeline.sources.length > 0 && sourceHasNote) return false;
         if (flow !== "text" && flow !== "any") return false;
@@ -1499,6 +1505,8 @@ function summarizeStep(step: VisualStep): GhostBadge {
       return { role: "action", icon: "plus", label: step.target || "merge" };
     case "lsc":
       return { role: "action", icon: "file-code", label: step.file || t("lash.visual.step.lsc") };
+    case "font":
+      return { role: "action", icon: "type", label: step.name || t("lash.visual.step.font") };
     case "lexer": {
       const outFolder = step.valueFolder ?? step.folder;
       const label =
@@ -1558,6 +1566,8 @@ function summarizeMiniStage(stage: VisualMiniStage): GhostBadge {
   switch (stage.kind) {
     case "lsc":
       return { role: "action", icon: "file-code", label: stage.file || t("lash.visual.step.lsc") };
+    case "font":
+      return { role: "action", icon: "type", label: stage.name || t("lash.visual.step.font") };
     case "lexer": {
       const outFolder = stage.valueFolder ?? stage.folder;
       const label =

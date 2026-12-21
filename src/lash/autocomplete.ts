@@ -393,6 +393,9 @@ export function createLashCompletionSource(
       }
       if (!scan.inBacktick) {
         add({ label: "print", type: "keyword", detail: "display & pass through", boost: 30 });
+        add(snippetCompletion('font("${name}")', {
+          label: "font", type: "function", detail: "apply a Langscape font", boost: 28,
+        }));
         add(
           snippetCompletion("lexer(${Folder}:${gloss}, ${Folder}:${word})", {
             label: "lexer",
@@ -479,6 +482,9 @@ export function createLashCompletionSource(
 
     if (!scan.inBacktick) {
       add({ label: "print", type: "keyword", detail: "display & pass through", boost: 16 });
+      add(snippetCompletion('font(${text}, "${name}")', {
+        label: "font", type: "function", detail: "apply a Langscape font", boost: 16,
+      }));
       add(
         snippetCompletion("lexer(${Folder}:${gloss}, ${Folder}:${word})", {
           label: "lexer",

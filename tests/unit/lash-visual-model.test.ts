@@ -45,6 +45,9 @@ const fields = (source: string) => parse(source.split("---")[1]);
 describe("Lash visual model: bidirectional AST conversion", () => {
   it.each([
     ['"Lash is ready." > print'],
+    ['"hello" > font("tengwar")'],
+    ['font("hello", "tengwar")'],
+    ['Words/*.md:proto > font("tengwar") > print'],
     [
       `Protowords/$file.md + {
   $file:modern << ($file:proto > modern.lsc)
@@ -103,6 +106,29 @@ describe("Lash visual model: bidirectional AST conversion", () => {
     });
     const dynamic = lashToVisual("Words/*.md:proto > modern.lsc($1)");
     expect(dynamic.pipelines[0].steps[0]).toMatchObject({ kind: "raw-stage" });
+  });
+
+  it("parses font stages in pipes, property flows, and direct font(text, \"name\") calls", () => {
+    const pipe = lashToVisual('"hello" > font("tengwar")');
+    expect(pipe.pipelines[0].sources).toMatchObject([{ kind: "text", value: "hello" }]);
+    expect(pipe.pipelines[0].steps).toMatchObject([{ kind: "font", name: "tengwar" }]);
+    expect(visualToLash(pipe).source).toBe('"hello" > font("tengwar")\n');
+
+    const direct = lashToVisual('font("hello", "tengwar")');
+    expect(direct.pipelines[0].sources).toMatchObject([{ kind: "text", value: "hello" }]);
+    expect(direct.pipelines[0].steps).toMatchObject([{ kind: "font", name: "tengwar" }]);
+    expect(visualToLash(direct).source).toBe('"hello" > font("tengwar")\n');
+
+    const property = lashToVisual('Words/*.md:proto > font("tengwar") > print');
+    expect(property.pipelines[0].steps).toMatchObject([{ kind: "font", name: "tengwar" }]);
+    expect(visualToLash(property).source).toBe('Words/*.md:proto > font("tengwar") > print\n');
+
+    const cblock = lashToVisual('Words/*.md > {\n  :proto > font("tengwar") >> :modern\n}');
+    const cStep = cblock.pipelines[0].steps[0];
+    if (cStep.kind !== "update-properties") throw new Error("Expected update-properties step");
+    expect(cStep.flows[0].stages).toMatchObject([{ kind: "font", name: "tengwar" }]);
+    expect(visualToLash(cblock).incomplete).toEqual([]);
+    expect(visualToLash(cblock).source).toContain(':proto > font("tengwar") >>');
   });
 
   it("parses the two-pipeline screenshot script into two sequential visual pipelines with in-place updates", () => {
@@ -166,6 +192,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     ]);
     // Text-only steps and single-file write must NOT appear while flowing a folder of notes
     expect(noteNext).not.toContain("lsc");
+    expect(noteNext).not.toContain("font");
     expect(noteNext).not.toContain("lexer");
     expect(noteNext).not.toContain("dest-file");
     expect(noteNext).not.toContain("dest-property");
@@ -176,6 +203,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     const textNext = getNextStepOptions(p, []).map((o) => o.id);
     expect(textNext).toEqual([
       "lsc",
+      "font",
       "lexer",
       "lash",
       "dest-in-place",
@@ -192,6 +220,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(getPipelineFlowType(p)).toBe("any");
     const anyNext = getNextStepOptions(p, []).map((o) => o.id);
     expect(anyNext).toContain("lsc");
+    expect(anyNext).toContain("font");
     expect(anyNext).toContain("update-properties");
     expect(anyNext).toContain("dest-in-place");
     expect(anyNext).toContain("dest-print");
@@ -229,6 +258,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     flow.source = { kind: "base-property", property: "word" };
     expect(getNextPropertyStepOptions(flow).map((o) => o.id)).toEqual([
       "lsc",
+      "font",
       "lexer",
       "lash",
       "dest-property",
@@ -238,6 +268,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     flow.stages.push({ id: nextVisualId("ms"), kind: "lsc", file: "modern.lsc" });
     expect(getNextPropertyStepOptions(flow).map((o) => o.id)).toEqual([
       "lsc",
+      "font",
       "lexer",
       "lash",
       "dest-property",
@@ -248,7 +279,12 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     flow.destinations = [{ kind: "same" }];
     expect(getNextPropertyStepOptions(flow)).toEqual([]);
     expect(getInnerSaveDestinationOptions(flow).map((o) => o.id)).toEqual(["dest-property"]);
-    expect(getInnerTransformStepOptions(flow).map((o) => o.id)).toEqual(["lsc", "lexer", "lash"]);
+    expect(getInnerTransformStepOptions(flow).map((o) => o.id)).toEqual([
+      "lsc",
+      "font",
+      "lexer",
+      "lash",
+    ]);
   });
 
   it("represents standalone zero-input .lash scripts as action steps and exposes transform options after destinations", () => {
@@ -263,6 +299,7 @@ describe("Lash visual model: type-aware progressive next steps", () => {
     expect(getTransformStepOptions(visual.pipelines[0]).map((o) => o.id)).toEqual([
       "update-properties",
       "lsc",
+      "font",
       "lexer",
       "lash",
     ]);
@@ -503,6 +540,45 @@ Protowords/*.md > {
     if (dedupPayload?.kind === "pipelines") {
       expect(dedupPayload.items).toHaveLength(1);
     }
+  });
+
+  it("carries font stages through clipboard clones and accepts them as text transforms", () => {
+    const script = lashToVisual(`
+$1 > font("tengwar")
+
+Protowords/*.md > {
+  :proto >> :modern
+} >> Words/*.md
+`);
+    const p0 = script.pipelines[0];
+    const p1 = script.pipelines[1];
+    const cStep = p1.steps[0];
+    if (cStep.kind !== "update-properties") throw new Error("Expected update-properties step");
+    const flow = cStep.flows[0];
+
+    const payload = buildClipboardFromSelection(script, new Set([outerStepSelectKey(p0.id, 0)]));
+    expect(payload?.kind).toBe("outer-steps");
+    const innerTarget = {
+      kind: "inner-stages" as const,
+      pipelineId: p1.id,
+      stepIndex: 0,
+      flowId: flow.id,
+      index: 0,
+    };
+    expect(canDropOnTarget(payload!, innerTarget, script)).toBe(true);
+    applyDropToScript(script, payload!, innerTarget);
+    expect(flow.stages).toMatchObject([{ kind: "font", name: "tengwar" }]);
+
+    const innerPayload = buildClipboardFromSelection(
+      script,
+      new Set([innerStageSelectKey(p1.id, 0, flow.id, 0)])
+    );
+    expect(innerPayload?.kind).toBe("inner-stages");
+    expect(
+      canDropOnTarget(innerPayload!, { kind: "outer-steps", pipelineId: p0.id, index: 1 }, script)
+    ).toBe(true);
+    applyDropToScript(script, innerPayload!, { kind: "outer-steps", pipelineId: p0.id, index: 1 });
+    expect(p0.steps.map((s) => s.kind)).toEqual(["font", "font"]);
   });
 
   it("enforces legal pipeline drop/move targets, reorders steps, and deletes selected elements cleanly", () => {

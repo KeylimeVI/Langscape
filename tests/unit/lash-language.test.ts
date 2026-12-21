@@ -32,7 +32,7 @@ async function complete(doc: string, explicit = false) {
 
 describe("Lash syntax highlighting", () => {
   it("tokenizes operators including ><<, paths with embedded variables, properties, keywords, strings, and comments", () => {
-    const line = `Protowords/$file.md ><< { :proto ><< modern.lsc > print } # note`;
+    const line = `Protowords/$file.md ><< { :proto ><< modern.lsc > font("tengwar") > print } # note`;
     const tokens = tokenizeLashLine(line).map((tok) => [tok.tag, line.slice(tok.from, tok.to)]);
     expect(tokens).toEqual([
       ["path", "Protowords/"],
@@ -44,6 +44,11 @@ describe("Lash syntax highlighting", () => {
       ["property", "proto"],
       ["operator", "><<"],
       ["stage", "modern.lsc"],
+      ["operator", ">"],
+      ["keyword", "font"],
+      ["punctuation", "("],
+      ["string", '"tengwar"'],
+      ["punctuation", ")"],
       ["operator", ">"],
       ["keyword", "print"],
       ["punctuation", "}"],
@@ -96,7 +101,7 @@ describe("Lash IDE autocomplete", () => {
     expect(res!.options.slice(0, 2).map((o) => o.label)).toEqual(["gloss", "proto"]);
   });
 
-  it("suggests Lexurgy .lsc and Lash .lash stages, print, lexer, and constructor after '>' and '><<'", async () => {
+  it("suggests built-in and file stages after '>' and '><<'", async () => {
     const res = await complete(`Protowords/*.md:proto ><< |`, true);
     expect(res).not.toBeNull();
     const byLabel = new Map(res!.options.map((o) => [o.label, o]));
@@ -105,6 +110,7 @@ describe("Lash IDE autocomplete", () => {
     expect(byLabel.get("Scripts/modernize.lash")?.detail).toBe("Lash (.lash)");
     expect(byLabel.get("Scripts/build all.lash")?.apply).toBe("`Scripts/build all.lash`");
     expect(byLabel.has("print")).toBe(true);
+    expect(byLabel.get("font")?.detail).toBe("apply a Langscape font");
     expect(byLabel.has("lexer")).toBe(true);
     expect(byLabel.has("{ ... }")).toBe(true);
   });

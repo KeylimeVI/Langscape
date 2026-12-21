@@ -1,4 +1,5 @@
 import { setIcon, TextFileView, type EventRef, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
+import { decorateFontSpans } from "../fonts/reading-view";
 import { t } from "../i18n";
 import type { LexurgyService } from "../lexurgy/service";
 import type LangscapePlugin from "../main";
@@ -882,10 +883,12 @@ export class LashView extends TextFileView {
           text: String(index + 1),
           attr: { "aria-hidden": "true" },
         });
-        row.createEl("pre", {
+        const resultText = row.createDiv({
           cls: "langscape-lash-output-text",
           text: result,
         });
+        const fonts = this.plugin?.fontManager;
+        if (fonts && result.includes("{")) decorateFontSpans(resultText, fonts);
         const copyLineBtn = row.createEl("button", {
           cls: "langscape-lash-output-copy",
           attr: {

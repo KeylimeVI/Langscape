@@ -7,6 +7,7 @@ import {
 } from "./bindings";
 import { Note } from "./markdown";
 import { parseLash, type Destination, type Expression, type Field, type Pipeline } from "./parser";
+import { formatFontSpan } from "../fonts/spans";
 import { filterRecipeRules } from "../recipes/rules";
 
 export interface LashHost {
@@ -395,6 +396,20 @@ export async function evaluateLash(
       for (const val of argCols[0]) output.push(render(val));
       return callMode === "value" ? argCols[0] : null;
     }
+    if (calleeTemplate === "font") {
+      if (argCols.length !== 2) {
+        throw new Error('Pass text and a font name: text > font("name").');
+      }
+      const [inputs, names] = argCols;
+      const results = inputs.map((input, i) => {
+        const name = text(names[i]);
+        if (!name.trim()) throw new Error("Font name cannot be empty.");
+        return formatFontSpan(name, text(input));
+      });
+      if (callMode === "value") return results;
+      for (const result of results) output.push(result);
+      return null;
+    }
 
     const { getArgString } = makeArgLookup(ctx.argColumns);
     type CallGroup = { path: string; ignoredRules?: string[]; indices: number[] };
@@ -552,7 +567,7 @@ export async function evaluateLash(
             return (await invokeCallable(stage.callee, [input, ...extraArgs], ctx, "value"))!;
           }
           if (stage.kind !== "ref") {
-            throw new Error("Expected a constructor, lexer, print, .lsc, or .lash stage.");
+            throw new Error("Expected a constructor, lexer, font, print, .lsc, or .lash stage.");
           }
           if (stage.name === "print") {
             for (const value of input) output.push(render(value));

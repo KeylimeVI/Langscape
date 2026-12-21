@@ -59,6 +59,12 @@ function compileLscStage(
   return { code: formatLscStage(cleanFile, disabledRules), incomplete: null };
 }
 
+function compileFontStage(name: string): { code: string; incomplete: string | null } {
+  const clean = name.trim();
+  if (!clean) return { code: "", incomplete: "Choose a font name or nickname." };
+  return { code: `font(${JSON.stringify(clean)})`, incomplete: null };
+}
+
 function compileTargetOwner(
   targetKind: "folder" | "file" | "binding",
   target: string,
@@ -87,6 +93,12 @@ function compileMiniStages(
     switch (stage.kind) {
       case "lsc": {
         const compiled = compileLscStage(stage.file, stage.disabledRules);
+        if (compiled.incomplete) return { codes: [], incomplete: compiled.incomplete };
+        codes.push(compiled.code);
+        break;
+      }
+      case "font": {
+        const compiled = compileFontStage(stage.name);
         if (compiled.incomplete) return { codes: [], incomplete: compiled.incomplete };
         codes.push(compiled.code);
         break;
@@ -418,6 +430,12 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
       }
       case "lsc": {
         const compiled = compileLscStage(step.file, step.disabledRules);
+        if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+        compiledSteps.push({ op: ">", code: compiled.code });
+        break;
+      }
+      case "font": {
+        const compiled = compileFontStage(step.name);
         if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
         compiledSteps.push({ op: ">", code: compiled.code });
         break;
