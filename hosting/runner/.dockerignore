@@ -1,6 +1,9 @@
 *
 !package*.json
 !*.mjs
+!gloss/
+!gloss/*.mjs
+!gloss/LICENSE
 !themes/
 !themes/*.mjs
 !themes/assets/
