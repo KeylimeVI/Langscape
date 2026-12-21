@@ -1,16 +1,16 @@
 export type GlossKind = "gloss" | "ngloss";
 
-export interface GlossFontSpanRange {
-  from: number;
-  to: number;
+export interface GlossLineFont {
+  font: string;
+  content: string;
 }
 
 export interface GlossParseOptions {
-  fontSpans?: (line: string) => GlossFontSpanRange[];
+  resolveFont?: (name: string) => boolean;
 }
 
 export interface GlossRenderOptions extends GlossParseOptions {
-  inline?: (text: string) => string;
+  renderFont?: (fontName: string, text: string) => string;
 }
 
 export interface GlossToken {
@@ -22,6 +22,7 @@ export interface GlossCommandToken {
   lineNo: number;
   name: string;
   star: boolean;
+  font: string | null;
   params: GlossToken[];
 }
 
@@ -46,9 +47,21 @@ export interface GlossElement {
   levels: string[];
 }
 
+export interface GlossFonts {
+  number: string | null;
+  label: string | null;
+  preamble: string | null;
+  levelA: string | null;
+  levelB: string | null;
+  levelC: string | null;
+  translation: string | null;
+  source: string | null;
+}
+
 export interface GlossData {
   nlevel: boolean;
   options: GlossOptions;
+  fonts: GlossFonts;
   number: { value: string };
   label: string;
   preamble: string;
@@ -86,6 +99,13 @@ export interface GlossCommandSpec {
 
 export const GLOSS_COMMANDS: readonly GlossCommandSpec[];
 export const GLOSS_CSS: string;
+
+export function extractGlossLineFont(
+  value: string,
+  resolveFont?: (name: string) => boolean
+): GlossLineFont | null;
+
+export function wrapGlossLineFont(fontName: string, content?: string): string;
 
 export function tokenizeGloss(
   source: string,

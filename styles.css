@@ -6156,6 +6156,53 @@ textarea.langscape-gloss-row-input {
   font-family: var(--font-monospace);
 }
 
+button.langscape-gloss-font-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  max-width: 9em;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+button.langscape-gloss-font-pill[hidden] {
+  display: none;
+}
+
+button.langscape-gloss-font-pill:hover,
+button.langscape-gloss-font-pill:focus-visible {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+.langscape-gloss-font-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.langscape-gloss-font-pill-clear {
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-faint);
+}
+
+button.langscape-gloss-font-pill:hover .langscape-gloss-font-pill-clear {
+  color: var(--text-error);
+}
+
 button.langscape-gloss-row-remove {
   display: inline-flex;
   align-items: center;

@@ -86,10 +86,11 @@ describe("ling-gloss coexistence and postprocessor", () => {
     expect(isLingGlossActive(loaded)).toBe(true);
   });
 
-  it("renders gloss and ngloss code blocks with vault font spans and yields to ling-gloss", () => {
+  it("renders gloss and ngloss code blocks with line-level vault fonts and yields to ling-gloss", () => {
     const container = document.createElement("div");
     container.innerHTML = [
-      '<pre><code class="language-gloss">\\gla {gothic: elen síla} lum\n\\glb [star shines] go\n\\ft A star shines.</code></pre>',
+      '<pre><code class="language-gloss">\\gla {gothic: elen síla lum}\n\\glb star shines go\n\\ft A star shines.</code></pre>',
+      '<pre><code class="language-gloss">\\gla elen {gothic: síla}\n\\glb star shines</code></pre>',
       '<pre><code class="language-js">const x = 1;</code></pre>',
     ].join("");
 
@@ -98,7 +99,7 @@ describe("ling-gloss coexistence and postprocessor", () => {
     } as unknown as App;
     createGlossPostProcessor(activeApp, manager)(container);
     // Yields to ling-gloss: code block stays untouched
-    expect(container.querySelector("code.language-gloss")).not.toBeNull();
+    expect(container.querySelectorAll("code.language-gloss")).toHaveLength(2);
 
     const inactiveApp = {
       plugins: { enabledPlugins: new Set<string>() },
@@ -107,12 +108,21 @@ describe("ling-gloss coexistence and postprocessor", () => {
 
     expect(container.querySelector("code.language-gloss")).toBeNull();
     expect(container.querySelector("code.language-js")?.textContent).toBe("const x = 1;");
-    const fontSpan = container.querySelector<HTMLElement>(".ling-gloss-level-a .langscape-font");
-    expect(fontSpan).not.toBeNull();
-    expect(fontSpan?.textContent).toBe("elen síla");
-    expect(fontSpan?.dataset.langscapeFont).toBe("Noto Sans Gothic");
-    expect(fontSpan?.getAttribute("data-langscape-dir")).toBe("rtl-native");
-    expect(container.querySelector(".ling-gloss-translation")?.textContent).toBe("A star shines.");
+
+    const glosses = container.querySelectorAll<HTMLElement>(".langscape-gloss-rendered");
+    expect(glosses).toHaveLength(2);
+
+    // First gloss: whole-line font splits into 3 aligned words, each rendered with the font
+    const firstElements = glosses[0].querySelectorAll<HTMLElement>(".ling-gloss-element");
+    expect(firstElements).toHaveLength(3);
+    const fontSpans = [...glosses[0].querySelectorAll<HTMLElement>(".ling-gloss-level-a .langscape-font")];
+    expect(fontSpans.map((el) => el.textContent)).toEqual(["elen", "síla", "lum"]);
+    expect(fontSpans[0].dataset.langscapeFont).toBe("Noto Sans Gothic");
+    expect(fontSpans[0].getAttribute("data-langscape-dir")).toBe("rtl-native");
+    expect(glosses[0].querySelector(".ling-gloss-translation")?.textContent).toBe("A star shines.");
+
+    // Second gloss: inline/mixed font syntax is ignored (not rendered as a font)
+    expect(glosses[1].querySelector(".langscape-font")).toBeNull();
   });
 
   it("escapes HTML in gloss text when rendering into DOM", () => {

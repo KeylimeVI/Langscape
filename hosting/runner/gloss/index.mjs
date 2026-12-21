@@ -8,6 +8,7 @@ const COMMAND_LINE_RE = /^\\([A-Za-z][A-Za-z0-9_-]*)(\*)?(?:([ \t\v\f\u00A0]+)([
 
 const TIER_COMMANDS = ['gla', 'glb', 'glc'];
 const TIER_COMMAND_SET = new Set(TIER_COMMANDS);
+const FONT_LINE_COMMANDS = new Set(['gla', 'glb', 'glc', 'ex', 'ft', 'lbl', 'src', 'num']);
 
 const SET_OPTION_TABLE = {
   style: { type: 'list', key: ['styles', 'global'] },
@@ -87,28 +88,75 @@ function formatWhitespace(text) {
   return text.trim().replace(/\s+/g, ' ');
 }
 
-function normalizeFontSpans(line, fontSpansFn) {
-  if (typeof fontSpansFn !== 'function') return [];
-  let spans;
-  try {
-    spans = fontSpansFn(line);
-  } catch {
-    return [];
+export function extractGlossLineFont(value, resolveFont) {
+  const raw = String(value ?? '');
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const isAllowed = (name) =>
+    typeof resolveFont === 'function' ? Boolean(resolveFont(name)) : true;
+
+  // Legacy `{font:Name|content}`
+  if (trimmed.startsWith('{font:') && trimmed.endsWith('}')) {
+    const pipe = trimmed.indexOf('|', 6);
+    if (pipe > 6 && trimmed.indexOf('}', pipe + 1) === trimmed.length - 1) {
+      const name = trimmed.slice(6, pipe).trim();
+      if (name && !/[{}|\r\n]/.test(name) && isAllowed(name)) {
+        return { font: name, content: trimmed.slice(pipe + 1, -1) };
+      }
+    }
+    return null;
   }
-  if (!Array.isArray(spans) || spans.length === 0) return [];
-  return spans
-    .filter(
-      (span) =>
-        span &&
-        typeof span.from === 'number' &&
-        typeof span.to === 'number' &&
-        Number.isInteger(span.from) &&
-        Number.isInteger(span.to) &&
-        span.from >= 0 &&
-        span.to > span.from &&
-        span.to <= line.length,
-    )
-    .sort((a, b) => a.from - b.from || b.to - a.to);
+
+  // Standard `{nickname: content}`
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const colon = trimmed.indexOf(':', 1);
+    if (colon > 1 && trimmed.indexOf('}', colon + 1) === trimmed.length - 1) {
+      const name = trimmed.slice(1, colon).trim();
+      if (name && !/[{}|\r\n"']/.test(name) && isAllowed(name)) {
+        let contentStart = colon + 1;
+        if (contentStart < trimmed.length - 1 && trimmed[contentStart] === ' ') {
+          contentStart += 1;
+        }
+        return { font: name, content: trimmed.slice(contentStart, -1) };
+      }
+    }
+    return null;
+  }
+
+  // Legacy `'''nickname content'''`
+  if (trimmed.startsWith("'''") && trimmed.endsWith("'''") && trimmed.length >= 6) {
+    if (trimmed.indexOf("'''", 3) === trimmed.length - 3) {
+      const inner = trimmed.slice(3, -3);
+      const sep = inner.search(/\s/);
+      if (sep > 0) {
+        const name = inner.slice(0, sep).trim();
+        if (name && !/[{}|\r\n']/.test(name) && isAllowed(name)) {
+          let contentStart = sep + 1;
+          while (
+            contentStart < inner.length &&
+            (inner[contentStart] === ' ' || inner[contentStart] === '\t')
+          ) {
+            contentStart += 1;
+          }
+          return { font: name, content: inner.slice(contentStart) };
+        }
+      }
+    }
+    return null;
+  }
+
+  return null;
+}
+
+export function wrapGlossLineFont(fontName, content = '') {
+  const safeName = String(fontName ?? '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[{}|'":\r\n]/g, '');
+  if (!safeName) return String(content ?? '');
+  const safeContent = String(content ?? '').replace(/\}/g, ' ');
+  return `{${safeName}: ${safeContent}}`;
 }
 
 function pushToken(buffer, tokens, quoted) {
@@ -118,26 +166,13 @@ function pushToken(buffer, tokens, quoted) {
   }
 }
 
-function tokenizeLine(lineNo, line, fontSpansFn) {
-  const spans = normalizeFontSpans(line, fontSpansFn);
-  let spanIdx = 0;
+function tokenizeLine(lineNo, line) {
   let isEscape = false;
   let isQuoted = false;
   const buffer = [];
   const tokens = [];
 
   for (let i = 0; i < line.length; ) {
-    if (!isEscape) {
-      while (spanIdx < spans.length && spans[spanIdx].from < i) spanIdx++;
-      if (spanIdx < spans.length && spans[spanIdx].from === i) {
-        const span = spans[spanIdx];
-        buffer.push(line.slice(span.from, span.to));
-        i = span.to;
-        spanIdx++;
-        continue;
-      }
-    }
-
     const char = line[i];
     i += 1;
 
@@ -190,18 +225,9 @@ function tokenizeLine(lineNo, line, fontSpansFn) {
   return tokens;
 }
 
-function tryGetCommand(lineNo, token) {
-  if (!token || token.type !== 'simple') return null;
-  if (!token.value.startsWith('\\')) return null;
-  const star = token.value.endsWith('*');
-  const name = star ? token.value.slice(1, -1) : token.value.slice(1);
-  if (!name) return null;
-  return { lineNo, name, star, params: [] };
-}
-
 export function tokenizeGloss(source, options = {}) {
-  const fontSpansFn = options?.fontSpans;
-  const commands = [];
+  const resolveFont = typeof options?.resolveFont === 'function' ? options.resolveFont : null;
+  const rawCommands = [];
   const errors = [];
   let lineNo = 0;
 
@@ -211,18 +237,68 @@ export function tokenizeGloss(source, options = {}) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
-    try {
-      const tokens = tokenizeLine(lineNo, trimmed, fontSpansFn);
-      const command = indent ? commands[commands.length - 1] ?? null : tryGetCommand(lineNo, tokens.shift());
-      if (!command) {
-        throw new Error(`found values without a command (line ${lineNo})`);
+    if (indent) {
+      const prev = rawCommands[rawCommands.length - 1];
+      if (!prev) {
+        errors.push(`found values without a command (line ${lineNo})`);
+        continue;
       }
-      command.params.push(...tokens);
-      if (!indent) {
-        commands.push(command);
+      prev.lines.push({ lineNo, text: trimmed });
+      continue;
+    }
+
+    const match = COMMAND_LINE_RE.exec(trimmed);
+    if (!match) {
+      errors.push(`found values without a command (line ${lineNo})`);
+      continue;
+    }
+    const name = match[1];
+    const star = Boolean(match[2]);
+    const rest = (match[4] ?? '').trim();
+    rawCommands.push({
+      lineNo,
+      name,
+      star,
+      lines: rest ? [{ lineNo, text: rest }] : [],
+    });
+  }
+
+  const commands = [];
+  for (const rawCmd of rawCommands) {
+    let font = null;
+    let linesToTokenize = rawCmd.lines;
+
+    if (resolveFont && FONT_LINE_COMMANDS.has(rawCmd.name) && rawCmd.lines.length > 0) {
+      const combined = rawCmd.lines.map((entry) => entry.text).join('\n');
+      const extracted = extractGlossLineFont(combined, resolveFont);
+      if (extracted) {
+        font = extracted.font;
+        const baseLineNo = rawCmd.lines[0].lineNo;
+        linesToTokenize = extracted.content
+          .split(NEWLINE_RE)
+          .map((part, idx) => ({ lineNo: baseLineNo + idx, text: part.trim() }))
+          .filter((entry) => entry.text.length > 0);
       }
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+    }
+
+    const params = [];
+    let failed = false;
+    for (const entry of linesToTokenize) {
+      try {
+        params.push(...tokenizeLine(entry.lineNo, entry.text));
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+        failed = true;
+      }
+    }
+    if (!failed) {
+      commands.push({
+        lineNo: rawCmd.lineNo,
+        name: rawCmd.name,
+        star: rawCmd.star,
+        font,
+        params,
+      });
     }
   }
 
@@ -245,6 +321,16 @@ function createEmptyGlossData(nlevel) {
         translation: [],
         source: [],
       },
+    },
+    fonts: {
+      number: null,
+      label: null,
+      preamble: null,
+      levelA: null,
+      levelB: null,
+      levelC: null,
+      translation: null,
+      source: null,
     },
     number: { value: '' },
     label: '',
@@ -295,18 +381,23 @@ export function parseGloss(source, kind = 'gloss', options = {}) {
     try {
       switch (name) {
         case 'ex':
+          if (command.font) data.fonts.preamble = command.font;
           if (params.length > 0) data.preamble = params.map((p) => p.value).join(' ');
           break;
         case 'ft':
+          if (command.font) data.fonts.translation = command.font;
           if (params.length > 0) data.translation = params.map((p) => p.value).join(' ');
           break;
         case 'lbl':
+          if (command.font) data.fonts.label = command.font;
           if (params.length > 0) data.label = params.map((p) => p.value).join(' ');
           break;
         case 'src':
+          if (command.font) data.fonts.source = command.font;
           if (params.length > 0) data.source = params.map((p) => p.value).join(' ');
           break;
         case 'num':
+          if (command.font) data.fonts.number = command.font;
           if (params.length > 1) {
             throw new Error(`more than one value provided to “${name}” command`);
           }
@@ -318,6 +409,8 @@ export function parseGloss(source, kind = 'gloss', options = {}) {
           if (data.nlevel) {
             throw new Error(`command “${name}” is only allowed in regular mode`);
           }
+          const fontKey = name === 'gla' ? 'levelA' : name === 'glb' ? 'levelB' : 'levelC';
+          if (command.font) data.fonts[fontKey] = command.font;
           if (params.length === 0) break;
           const level = name === 'gla' ? 0 : name === 'glb' ? 1 : 2;
           ensureArrayLength(data.elements, params.length, () => ({ levels: [] }));
@@ -387,46 +480,6 @@ export function parseGloss(source, kind = 'gloss', options = {}) {
   return { success: true, data };
 }
 
-function replaceAltSpacesInSpan(spanText) {
-  if (spanText.startsWith('{font:')) {
-    const pipe = spanText.indexOf('|');
-    if (pipe > 0 && spanText.endsWith('}')) {
-      return spanText.slice(0, pipe + 1) + spanText.slice(pipe + 1, -1).replace(/_+/g, ' ') + '}';
-    }
-  } else if (spanText.startsWith('{') && spanText.endsWith('}')) {
-    const colon = spanText.indexOf(':');
-    if (colon > 0) {
-      return spanText.slice(0, colon + 1) + spanText.slice(colon + 1, -1).replace(/_+/g, ' ') + '}';
-    }
-  } else if (spanText.startsWith("'''") && spanText.endsWith("'''")) {
-    const inner = spanText.slice(3, -3);
-    const sep = inner.search(/\s/);
-    if (sep > 0) {
-      return "'''" + inner.slice(0, sep) + inner.slice(sep).replace(/_+/g, ' ') + "'''";
-    }
-  }
-  return spanText.replace(/_+/g, ' ');
-}
-
-function applyAltSpaces(text, fontSpansFn) {
-  if (!text.includes('_')) return text;
-  const spans = normalizeFontSpans(text, fontSpansFn);
-  if (spans.length === 0) return text.replace(/_+/g, ' ');
-  let out = '';
-  let cursor = 0;
-  for (const span of spans) {
-    if (span.from > cursor) {
-      out += text.slice(cursor, span.from).replace(/_+/g, ' ');
-    }
-    out += replaceAltSpacesInSpan(text.slice(span.from, span.to));
-    cursor = span.to;
-  }
-  if (cursor < text.length) {
-    out += text.slice(cursor).replace(/_+/g, ' ');
-  }
-  return out;
-}
-
 function levelMetadata(levelNo) {
   switch (levelNo) {
     case 0: return ['level-a', 'levelA'];
@@ -461,23 +514,29 @@ export function renderGloss(source, kind = 'gloss', options = {}) {
     return { html: renderErrorsHtml(errors), errors };
   }
 
-  const inline = typeof options?.inline === 'function' ? options.inline : escapeHtml;
-  const fontSpansFn = options?.fontSpans;
-  const format = (text, { glaSpaces = false } = {}) => {
+  const renderFont = typeof options?.renderFont === 'function' ? options.renderFont : null;
+  const format = (text, { glaSpaces = false, font = null } = {}) => {
     let value = text;
-    if (glaSpaces) value = applyAltSpaces(value, fontSpansFn);
+    if (glaSpaces) value = value.replace(/_+/g, ' ');
     value = formatWhitespace(value);
-    return value ? inline(value) : '';
+    if (!value) return '';
+    if (font && renderFont) {
+      return renderFont(font, value);
+    }
+    return escapeHtml(value);
   };
 
   const bodyParts = [];
 
   if (data.label.length > 0) {
-    bodyParts.push(renderDiv(['ling-gloss-label'], format(data.label)));
+    bodyParts.push(renderDiv(['ling-gloss-label'], format(data.label, { font: data.fonts.label })));
   }
   if (data.preamble.length > 0) {
     bodyParts.push(
-      renderDiv(['ling-gloss-preamble', ...sanitizeCssClasses(styles.preamble)], format(data.preamble)),
+      renderDiv(
+        ['ling-gloss-preamble', ...sanitizeCssClasses(styles.preamble)],
+        format(data.preamble, { font: data.fonts.preamble }),
+      ),
     );
   }
   if (data.elements.length > 0) {
@@ -485,9 +544,10 @@ export function renderGloss(source, kind = 'gloss', options = {}) {
       const levelParts = levels.map((level, levelNo) => {
         const [levelKind, styleKey] = levelMetadata(levelNo);
         const glaSpaces = altSpaces && data.nlevel && levelNo === 0;
+        const font = levelNo <= 2 ? data.fonts[styleKey] : null;
         return renderDiv(
           [`ling-gloss-${levelKind}`, ...sanitizeCssClasses(styles[styleKey])],
-          format(level, { glaSpaces }),
+          format(level, { glaSpaces, font }),
         );
       });
       return renderDiv(['ling-gloss-element'], levelParts.join(''));
@@ -500,7 +560,7 @@ export function renderGloss(source, kind = 'gloss', options = {}) {
       postambleParts.push(
         renderDiv(
           ['ling-gloss-translation', ...sanitizeCssClasses(styles.translation)],
-          format(data.translation),
+          format(data.translation, { font: data.fonts.translation }),
         ),
       );
     }
@@ -508,7 +568,7 @@ export function renderGloss(source, kind = 'gloss', options = {}) {
       postambleParts.push(
         renderDiv(
           ['ling-gloss-source', ...sanitizeCssClasses(styles.source)],
-          format(data.source),
+          format(data.source, { font: data.fonts.source }),
         ),
       );
     }
@@ -519,7 +579,10 @@ export function renderGloss(source, kind = 'gloss', options = {}) {
     return { html: '<div class="ling-gloss ling-gloss-empty"></div>', errors: [] };
   }
 
-  const numberHtml = renderDiv(['ling-gloss-number'], format(data.number.value));
+  const numberHtml = renderDiv(
+    ['ling-gloss-number'],
+    format(data.number.value, { font: data.fonts.number }),
+  );
   const bodyHtml = renderDiv(
     ['ling-gloss-body', ...sanitizeCssClasses(styles.global)],
     bodyParts.join(''),

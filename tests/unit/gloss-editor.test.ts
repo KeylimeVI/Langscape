@@ -222,24 +222,68 @@ describe("gloss Live Preview interactive editor", () => {
     expect(view.state.doc.toString()).toBe("```gloss\n\\gla N\n\\glb elen\n\\glc star\n```");
   });
 
-  it("supports inserting vault fonts directly into the focused gloss line textbox", () => {
-    const doc = "```gloss\n\\gla elen\n\\glb star\n```";
+  it("applies line-level fonts without showing {font: ...} in the textbox and aligns each word", () => {
+    const doc = "```gloss\n\\gla hello world\n\\glb hi world\n```";
     const view = mountView(doc, "```gloss\n\\gla ".length);
 
     const firstInput = view.dom.querySelector<HTMLInputElement>(".langscape-gloss-row-input")!;
     firstInput.focus();
-    firstInput.setSelectionRange(0, 4);
 
     const active = getActiveGlossInput(document);
     expect(active).not.toBeNull();
     insertFontRecordIntoGlossInput(active!, gothicFont);
 
-    expect(view.state.doc.toString()).toBe("```gloss\n\\gla {gothic: elen}\n\\glb star\n```");
-    const fontSpan = view.dom.querySelector<HTMLElement>(
-      ".langscape-gloss-editor-preview .langscape-font"
+    // Underlying Markdown stores the line-level font wrapper, but the textbox hides it
+    expect(view.state.doc.toString()).toBe("```gloss\n\\gla {gothic: hello world}\n\\glb hi world\n```");
+    expect(firstInput.value).toBe("hello world");
+
+    // Each word in the fonted line aligns as its own column with the font applied
+    const previewElements = [
+      ...view.dom.querySelectorAll<HTMLElement>(".langscape-gloss-editor-preview .ling-gloss-element"),
+    ];
+    expect(previewElements).toHaveLength(2);
+    expect(previewElements[0].querySelector(".ling-gloss-level-a .langscape-font")?.textContent).toBe(
+      "hello"
     );
-    expect(fontSpan).not.toBeNull();
-    expect(fontSpan?.textContent).toBe("elen");
+    expect(previewElements[0].querySelector(".ling-gloss-level-b")?.textContent).toBe("hi");
+    expect(previewElements[1].querySelector(".ling-gloss-level-a .langscape-font")?.textContent).toBe(
+      "world"
+    );
+    expect(previewElements[1].querySelector(".ling-gloss-level-b")?.textContent).toBe("world");
+
+    // Typing in the textbox keeps the line-level font without exposing the wrapper
+    firstInput.value = "hello brave world";
+    firstInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(view.state.doc.toString()).toBe(
+      "```gloss\n\\gla {gothic: hello brave world}\n\\glb hi world\n```"
+    );
+    expect(firstInput.value).toBe("hello brave world");
+
+    // Clicking the font pill removes the font from the line
+    const fontPill = view.dom.querySelector<HTMLButtonElement>(".langscape-gloss-font-pill")!;
+    expect(fontPill.hidden).toBe(false);
+    expect(fontPill.dataset.font).toBe("gothic");
+    fontPill.click();
+    expect(view.state.doc.toString()).toBe("```gloss\n\\gla hello brave world\n\\glb hi world\n```");
+    expect(firstInput.value).toBe("hello brave world");
+    expect(fontPill.hidden).toBe(true);
+    expect(view.dom.querySelector(".langscape-gloss-editor-preview .langscape-font")).toBeNull();
+  });
+
+  it("hides existing {font: ...} wrappers on load and ignores raw inline font workarounds", () => {
+    const doc = "```gloss\n\\gla {gothic: hello world}\n\\glb hi {gothic: world}\n```";
+    const view = mountView(doc, "```gloss\n\\gla ".length);
+
+    const inputs = view.dom.querySelectorAll<HTMLInputElement>(".langscape-gloss-row-input");
+    expect(inputs[0].value).toBe("hello world");
+    // Mixed/inline workaround is not unwrapped and not rendered as a font
+    expect(inputs[1].value).toBe("hi {gothic: world}");
+    expect(
+      view.dom.querySelectorAll(".langscape-gloss-editor-preview .ling-gloss-level-a .langscape-font")
+    ).toHaveLength(2);
+    expect(
+      view.dom.querySelector(".langscape-gloss-editor-preview .ling-gloss-level-b .langscape-font")
+    ).toBeNull();
   });
 
   it("yields to ling-gloss when ling-gloss is enabled", () => {

@@ -145,6 +145,8 @@ export const lashEn = {
   "gloss.contextCopy": "Copy",
   "gloss.contextPaste": "Paste",
   "gloss.contextInsertFont": "Insert font",
+  "gloss.removeFont": "Remove font",
+  "gloss.removeFontTooltip": "Remove font: {font}",
   "gloss.cmd.gla": "Gloss line 1",
   "gloss.cmd.glb": "Gloss line 2",
   "gloss.cmd.glc": "Gloss line 3",

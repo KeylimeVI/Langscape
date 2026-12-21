@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findFontSpans } from "../../src/fonts/spans";
 import {
   GLOSS_CSS,
   appendGlossRow,
   deleteGlossRow,
+  extractGlossLineFont,
   glossRows,
   parseGloss,
   renderGloss,
@@ -11,15 +11,12 @@ import {
   serializeGlossRow,
   tokenizeGloss,
   updateGlossRowValue,
+  wrapGlossLineFont,
 } from "../../hosting/runner/gloss/index.mjs";
 
-const fontSpansFor = (known: string[]) => {
+const resolveKnown = (known: string[]) => {
   const set = new Set(known.map((name) => name.toLowerCase()));
-  return (line: string) =>
-    findFontSpans(line, { resolve: (name) => set.has(name.toLowerCase()) }).map((span) => ({
-      from: span.start,
-      to: span.end,
-    }));
+  return (name: string) => set.has(name.toLowerCase());
 };
 
 describe("shared gloss core", () => {
@@ -83,42 +80,94 @@ describe("shared gloss core", () => {
     expect(rendered.html).toContain('class="ling-gloss-level-x">EXTRA</div>');
   });
 
-  it("keeps vault font spans atomic during tokenization so spaces inside spans do not split columns", () => {
+  it("treats font as a line-level property so each word in a fonted line aligns individually", () => {
     const source = [
-      "\\gla {gothic: elen síla} lum-ta",
-      "\\glb [star shines] go-PST",
+      "\\gla {rl: hello world [take away] []}",
+      "\\glb hi world remove-INF []",
+      "\\ft {rl: hello world}",
     ].join("\n");
 
-    const parsed = parseGloss(source, "gloss", { fontSpans: fontSpansFor(["gothic"]) });
+    const resolveFont = resolveKnown(["rl"]);
+    const parsed = parseGloss(source, "gloss", { resolveFont });
     expect(parsed.success).toBe(true);
     if (!parsed.success) return;
+    expect(parsed.data.fonts.levelA).toBe("rl");
+    expect(parsed.data.fonts.levelB).toBeNull();
+    expect(parsed.data.fonts.translation).toBe("rl");
     expect(parsed.data.elements).toEqual([
-      { levels: ["{gothic: elen síla}", "star shines"] },
-      { levels: ["lum-ta", "go-PST"] },
+      { levels: ["hello", "hi"] },
+      { levels: ["world", "world"] },
+      { levels: ["take away", "remove-INF"] },
+      { levels: ["", ""] },
     ]);
 
     const rendered = renderGloss(source, "gloss", {
-      fontSpans: fontSpansFor(["gothic"]),
-      inline: (text) =>
-        text.replace(/\{gothic:\s*([^}]+)\}/g, '<span class="langscape-font">$1</span>'),
+      resolveFont,
+      renderFont: (font, text) => `<span class="langscape-font" data-font="${font}">${text}</span>`,
     });
     expect(rendered.errors).toEqual([]);
     expect(rendered.html).toContain(
-      '<div class="ling-gloss-level-a"><span class="langscape-font">elen síla</span></div>'
+      '<div class="ling-gloss-level-a"><span class="langscape-font" data-font="rl">hello</span></div><div class="ling-gloss-level-b">hi</div>'
+    );
+    expect(rendered.html).toContain(
+      '<div class="ling-gloss-level-a"><span class="langscape-font" data-font="rl">world</span></div><div class="ling-gloss-level-b">world</div>'
+    );
+    expect(rendered.html).toContain(
+      '<div class="ling-gloss-level-a"><span class="langscape-font" data-font="rl">take away</span></div><div class="ling-gloss-level-b">remove-INF</div>'
+    );
+    expect(rendered.html).toContain('<div class="ling-gloss-level-a"></div>');
+    expect(rendered.html).toContain(
+      '<div class="ling-gloss-translation"><span class="langscape-font" data-font="rl">hello world</span></div>'
     );
   });
 
-  it("does not corrupt font span nicknames containing underscores under glaspaces", () => {
-    const source = [
-      "\\set glaspaces",
-      "\\gl {my_font: a_b}[gloss]",
-    ].join("\n");
-    const rendered = renderGloss(source, "ngloss", {
-      fontSpans: fontSpansFor(["my_font"]),
-      inline: (text) => text,
+  it("ignores inline or mixed font syntax in raw gloss lines", () => {
+    const resolveFont = resolveKnown(["rl", "gothic"]);
+    const renderFont = (font: string, text: string) =>
+      `<span class="langscape-font" data-font="${font}">${text}</span>`;
+
+    const partial = renderGloss("\\gla hello {rl: world}\n\\glb hi world", "gloss", {
+      resolveFont,
+      renderFont,
     });
-    expect(rendered.errors).toEqual([]);
-    expect(rendered.html).toContain("{my_font: a b}");
+    expect(partial.errors).toEqual([]);
+    expect(partial.html).not.toContain("langscape-font");
+
+    const mixed = renderGloss("\\gla {rl: hello} {gothic: world}\n\\glb hi world", "gloss", {
+      resolveFont,
+      renderFont,
+    });
+    expect(mixed.errors).toEqual([]);
+    expect(mixed.html).not.toContain("langscape-font");
+
+    const repeated = renderGloss("\\gla {rl: hello} {rl: world}\n\\glb hi world", "gloss", {
+      resolveFont,
+      renderFont,
+    });
+    expect(repeated.errors).toEqual([]);
+    expect(repeated.html).not.toContain("langscape-font");
+  });
+
+  it("round-trips extractGlossLineFont and wrapGlossLineFont including empty and trailing-space values", () => {
+    const resolve = resolveKnown(["rl"]);
+    expect(wrapGlossLineFont("rl", "hello world")).toBe("{rl: hello world}");
+    expect(extractGlossLineFont("{rl: hello world}", resolve)).toEqual({
+      font: "rl",
+      content: "hello world",
+    });
+    expect(wrapGlossLineFont("rl", "")).toBe("{rl: }");
+    expect(extractGlossLineFont("{rl: }", resolve)).toEqual({
+      font: "rl",
+      content: "",
+    });
+    expect(wrapGlossLineFont("rl", "hello ")).toBe("{rl: hello }");
+    expect(extractGlossLineFont("{rl: hello }", resolve)).toEqual({
+      font: "rl",
+      content: "hello ",
+    });
+    expect(extractGlossLineFont("{rl: hello} {rl: world}", resolve)).toBeNull();
+    expect(extractGlossLineFont("hello {rl: world}", resolve)).toBeNull();
+    expect(extractGlossLineFont("{unknown: hello}", resolve)).toBeNull();
   });
 
   it("escapes HTML and sanitizes custom CSS classes", () => {

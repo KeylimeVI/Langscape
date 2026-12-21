@@ -43,7 +43,6 @@ import { createSyntaxTreePostProcessor } from "./trees/postprocess";
 import {
   createGlossLivePreviewExtension,
   getActiveGlossInput,
-  insertFontIntoGlossInput,
   insertFontRecordIntoGlossInput,
   refreshGlossViews,
 } from "./gloss/editor";
@@ -265,8 +264,8 @@ export default class LangscapePlugin extends Plugin {
       new FontPickerModal(this.app, {
         manager: this.fontManager,
         initialText: input.value.slice(start, end),
-        onChoose: (markup) => {
-          insertFontIntoGlossInput(activeGlossInput, markup);
+        onChoose: (_markup, record) => {
+          insertFontRecordIntoGlossInput(activeGlossInput, record);
         },
       }).open();
       return;

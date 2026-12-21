@@ -1,9 +1,7 @@
 import { parseFragment } from 'parse5';
 import {
-  findFontSpans,
   fontElementProperties,
   loadFontCatalog,
-  parseFontSpanSegments,
 } from './.engine/.quartz/plugins/langscape-quartz/dist/index.js';
 import { renderGloss } from './gloss/index.mjs';
 
@@ -45,33 +43,15 @@ function renderFontSpan(record, text) {
   return `<span ${attributes.join(' ')}>${escapeText(text)}</span>`;
 }
 
-// Escape caller-visible gloss text and expand Langscape font markup with the
-// pinned plugin's parser and attribution properties. Unknown nicknames remain
-// literal, matching regular note text.
-function createGlossInline(fontCatalog) {
-  const resolve = (name) => Boolean(fontCatalog?.find(name));
-  return (text) => {
-    if (!fontCatalog) return escapeText(text);
-    return parseFontSpanSegments(text, resolve).map((segment) => {
-      if (segment.type !== 'span') return escapeText(segment.text);
-      const record = fontCatalog.find(segment.name);
-      return record ? renderFontSpan(record, segment.text) : escapeText(segment.text);
-    }).join('');
-  };
-}
-
-function createGlossFontSpans(fontCatalog) {
-  const resolve = (name) => Boolean(fontCatalog?.find(name));
-  return (line) => {
-    if (!fontCatalog) return [];
-    return findFontSpans(line, { resolve }).map((span) => ({ from: span.start, to: span.end }));
-  };
-}
-
+// Resolve line-level vault fonts and render each cell/line with the pinned
+// Quartz plugin's font attributes. Inline/mixed font syntax is ignored.
 export function createGlossRenderer(fontCatalog) {
   const options = {
-    inline: createGlossInline(fontCatalog),
-    fontSpans: createGlossFontSpans(fontCatalog),
+    resolveFont: (name) => Boolean(fontCatalog?.find(name)),
+    renderFont: (fontName, text) => {
+      const record = fontCatalog?.find(fontName);
+      return record ? renderFontSpan(record, text) : escapeText(text);
+    },
   };
   return (source, kind) => renderGloss(source, kind, options);
 }

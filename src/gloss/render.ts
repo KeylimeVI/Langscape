@@ -11,7 +11,6 @@ import {
   type FontRecord,
 } from "../fonts/css";
 import type { FontManager } from "../fonts/manager";
-import { findFontSpans, parseFontSpanSegments } from "../fonts/spans";
 import { isLingGlossActive } from "./coexistence";
 
 function escapeHtml(value: string): string {
@@ -43,18 +42,12 @@ function renderObsidianFontSpan(record: FontRecord, text: string): string {
 }
 
 export function createObsidianGlossOptions(manager: FontManager): GlossRenderOptions {
-  const resolve = (name: string) => Boolean(manager.find(name));
   return {
-    fontSpans: (line: string) =>
-      findFontSpans(line, { resolve }).map((span) => ({ from: span.start, to: span.end })),
-    inline: (text: string) =>
-      parseFontSpanSegments(text, resolve)
-        .map((segment) => {
-          if (segment.type !== "span" || !segment.name) return escapeHtml(segment.text);
-          const record = manager.find(segment.name);
-          return record ? renderObsidianFontSpan(record, segment.text) : escapeHtml(segment.text);
-        })
-        .join(""),
+    resolveFont: (name: string) => Boolean(manager.find(name)),
+    renderFont: (fontName: string, text: string) => {
+      const record = manager.find(fontName);
+      return record ? renderObsidianFontSpan(record, text) : escapeHtml(text);
+    },
   };
 }
 

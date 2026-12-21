@@ -468,8 +468,8 @@ test('hosted pages render gloss and ngloss blocks with vault fonts, sanitize aut
     'content/index.md': strToU8([
       '```gloss',
       '\\num 1',
-      '\\gla {sc: elen síla} [] [take away]',
-      '\\glb [star shines] [] remove-INF',
+      '\\gla {sc: elen síla [] [take away]}',
+      '\\glb star {sc: shines} [] remove-INF',
       '\\ft <script>alert(1)</script>A star shines.',
       '```',
       '',
@@ -492,10 +492,18 @@ test('hosted pages render gloss and ngloss blocks with vault fonts, sanitize aut
   assert(html.includes('class="ling-gloss-number">1</div>'));
   assert.match(
     html,
-    /<div class="ling-gloss-level-a"><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*data-langscape-dir="rtl-native"[^>]*>elen síla<\/span><\/div>/,
+    /<div class="ling-gloss-level-a"><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*data-langscape-dir="rtl-native"[^>]*>elen<\/span><\/div>/,
+  );
+  assert.match(
+    html,
+    /<div class="ling-gloss-level-a"><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*data-langscape-dir="rtl-native"[^>]*>síla<\/span><\/div>/,
   );
   assert(html.includes('<div class="ling-gloss-level-a"></div>'));
-  assert(html.includes('<div class="ling-gloss-level-a">take away</div>'));
+  assert.match(
+    html,
+    /<div class="ling-gloss-level-a"><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*data-langscape-dir="rtl-native"[^>]*>take away<\/span><\/div>/,
+  );
+  assert(!/<div class="ling-gloss-level-b"><span[^>]*langscape-font/.test(html));
   assert(html.includes('<div class="ling-gloss-level-a">a b</div>'));
   assert(html.includes('<div class="ling-gloss-level-x">three</div>'));
   assert(!/<script>alert\(1\)<\/script>/i.test(html));

@@ -17,15 +17,16 @@ import {
   GLOSS_COMMANDS,
   appendGlossRow,
   deleteGlossRow,
+  extractGlossLineFont,
   glossRows,
   reorderGlossRows,
   updateGlossRowValue,
+  wrapGlossLineFont,
   type GlossKind,
   type GlossRow,
 } from "../../hosting/runner/gloss/index.mjs";
 import type { FontRecord } from "../fonts/css";
 import type { FontManager } from "../fonts/manager";
-import { findFontSpans, formatFontSpan } from "../fonts/spans";
 import { t, type TranslationKey } from "../i18n";
 import { formatFontMenuTitle } from "../ui/menus";
 import { confirmAction } from "../ui/modals";
@@ -39,6 +40,9 @@ export const refreshGlossViews = StateEffect.define<null>();
 export interface ActiveGlossInputTarget {
   input: HTMLInputElement | HTMLTextAreaElement;
   view: EditorView;
+  supportsFont: boolean;
+  getFontName: () => string | null;
+  setFont: (font: FontRecord | null) => void;
   commitValue: (nextValue: string) => void;
 }
 
@@ -57,11 +61,42 @@ interface MountedRow {
   rowEl: HTMLElement;
   input: HTMLInputElement | HTMLTextAreaElement;
   handle: HTMLButtonElement;
+  fontPill: HTMLButtonElement;
   actualIndex: number;
   kind: GlossRow["kind"];
   command: string;
   star: boolean;
   multiline: boolean;
+  fontName: string | null;
+}
+
+const FONT_SUPPORTED_COMMANDS = new Set([
+  "gla",
+  "glb",
+  "glc",
+  "ex",
+  "ft",
+  "lbl",
+  "src",
+  "num",
+]);
+
+function supportsLineFont(row: Pick<GlossRow, "kind" | "command">): boolean {
+  return row.kind === "command" && FONT_SUPPORTED_COMMANDS.has(row.command);
+}
+
+function decodeRowFont(
+  row: GlossRow,
+  manager: FontManager
+): { fontName: string | null; displayValue: string } {
+  if (!supportsLineFont(row)) {
+    return { fontName: null, displayValue: row.value };
+  }
+  const extracted = extractGlossLineFont(row.value, (name) => Boolean(manager.find(name)));
+  if (!extracted) {
+    return { fontName: null, displayValue: row.value };
+  }
+  return { fontName: extracted.font, displayValue: extracted.content };
 }
 
 const activeGlossInputs = new WeakMap<Document, ActiveGlossInputTarget>();
@@ -124,9 +159,9 @@ function visibleRowsFor(source: string): VisibleGlossRow[] {
   return visible;
 }
 
-function hasGlossText(source: string): boolean {
+function hasGlossText(source: string, manager: FontManager): boolean {
   return glossRows(source).some(
-    (row) => row.kind !== "blank" && row.value.trim().length > 0
+    (row) => row.kind !== "blank" && decodeRowFont(row, manager).displayValue.trim().length > 0
   );
 }
 
@@ -173,46 +208,12 @@ export function getActiveGlossInput(doc: Document = document): ActiveGlossInputT
   return null;
 }
 
-/** Insert font span markup at the current selection of a gloss line textbox. */
-export function insertFontIntoGlossInput(
-  target: ActiveGlossInputTarget,
-  markup: string
-): void {
-  const { input } = target;
-  const value = input.value;
-  const start = input.selectionStart ?? value.length;
-  const end = input.selectionEnd ?? value.length;
-  const hadSelection = value.slice(start, end).trim().length > 0;
-  const nextValue = value.slice(0, start) + markup + value.slice(end);
-  input.value = nextValue;
-  target.commitValue(nextValue);
-
-  const span = findFontSpans(markup, { includeEmpty: true })[0];
-  let selFrom = start + markup.length;
-  let selTo = selFrom;
-  if (!hadSelection && span) {
-    selFrom = start + span.contentStart;
-    selTo = start + span.contentEnd;
-  }
-  input.focus();
-  try {
-    input.setSelectionRange(selFrom, selTo);
-  } catch {
-    // Ignore selection errors on detached inputs.
-  }
-}
-
-/** Format and insert a vault font record into a gloss line textbox. */
+/** Apply a vault font as the line-level font for the active gloss line textbox. */
 export function insertFontRecordIntoGlossInput(
   target: ActiveGlossInputTarget,
   font: FontRecord
 ): void {
-  const { input } = target;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  const selected = input.value.slice(start, end).trim();
-  const markup = formatFontSpan(font.nickname || font.displayName, selected);
-  insertFontIntoGlossInput(target, markup);
+  target.setFont(font);
 }
 
 function replaceFenceBody(
@@ -495,9 +496,9 @@ class GlossEditController {
 
     if (sourceChanged || fontChanged) {
       this.renderPreview();
+      this.syncRows();
     }
     if (sourceChanged) {
-      this.syncRows();
       this.rebuildAddMenu();
     }
     this.applyPendingFocus();
@@ -568,7 +569,7 @@ class GlossEditController {
 
   private async deleteGloss(): Promise<void> {
     this.setAddMenuOpen(false);
-    if (hasGlossText(this.fence.source)) {
+    if (hasGlossText(this.fence.source, this.manager)) {
       let confirmed = false;
       if (this.app) {
         confirmed = await confirmAction(this.app, {
@@ -596,27 +597,60 @@ class GlossEditController {
     );
   }
 
+  private updateRowFontPill(mounted: MountedRow): void {
+    const pill = mounted.fontPill;
+    if (!mounted.fontName) {
+      pill.hidden = true;
+      pill.replaceChildren();
+      delete pill.dataset.font;
+      pill.removeAttribute("aria-label");
+      return;
+    }
+    const record = this.manager.find(mounted.fontName);
+    const label = record?.nickname || record?.displayName || mounted.fontName;
+    const doc = pill.ownerDocument;
+    pill.hidden = false;
+    pill.dataset.font = mounted.fontName;
+    pill.setAttribute("aria-label", t("gloss.removeFontTooltip", { font: label }));
+    pill.setAttribute("data-tooltip-position", "top");
+    const nameSpan = doc.createElement("span");
+    nameSpan.className = "langscape-gloss-font-pill-name";
+    nameSpan.textContent = label;
+    const clearSpan = doc.createElement("span");
+    clearSpan.className = "langscape-gloss-font-pill-clear";
+    clearSpan.setAttribute("aria-hidden", "true");
+    clearSpan.textContent = "×";
+    pill.replaceChildren(nameSpan, clearSpan);
+  }
+
   private syncRows(): void {
     const visible = visibleRowsFor(this.fence.source);
+    const decodedList = visible.map((entry) => decodeRowFont(entry.row, this.manager));
     const compatible =
       visible.length === this.mountedRows.length &&
       visible.every((entry, idx) => {
         const mounted = this.mountedRows[idx];
+        const decoded = decodedList[idx];
         return (
           mounted.kind === entry.row.kind &&
           mounted.command === entry.row.command &&
           mounted.star === entry.row.star &&
-          mounted.multiline === entry.row.value.includes("\n")
+          mounted.multiline === decoded.displayValue.includes("\n")
         );
       });
 
     if (compatible) {
       for (let i = 0; i < visible.length; i += 1) {
         const entry = visible[i];
+        const decoded = decodedList[i];
         const mounted = this.mountedRows[i];
         mounted.actualIndex = entry.actualIndex;
-        if (mounted.input.value !== entry.row.value) {
-          mounted.input.value = entry.row.value;
+        if (mounted.fontName !== decoded.fontName) {
+          mounted.fontName = decoded.fontName;
+          this.updateRowFontPill(mounted);
+        }
+        if (mounted.input.value !== decoded.displayValue) {
+          mounted.input.value = decoded.displayValue;
           if (mounted.input instanceof HTMLTextAreaElement) {
             resizeTextarea(mounted.input);
           }
@@ -689,7 +723,8 @@ class GlossEditController {
       }
       rowEl.appendChild(badge);
 
-      const multiline = row.value.includes("\n");
+      const decoded = decodeRowFont(row, this.manager);
+      const multiline = decoded.displayValue.includes("\n");
       const input: HTMLInputElement | HTMLTextAreaElement = multiline
         ? doc.createElement("textarea")
         : doc.createElement("input");
@@ -697,7 +732,7 @@ class GlossEditController {
         input.type = "text";
       }
       input.className = "langscape-gloss-row-input";
-      input.value = row.value;
+      input.value = decoded.displayValue;
       input.placeholder = rowPlaceholder(row);
       input.setAttribute(
         "aria-label",
@@ -708,6 +743,11 @@ class GlossEditController {
         resizeTextarea(input);
       }
       rowEl.appendChild(input);
+
+      const fontPill = doc.createElement("button");
+      fontPill.type = "button";
+      fontPill.className = "langscape-gloss-font-pill";
+      rowEl.appendChild(fontPill);
 
       const removeBtn = doc.createElement("button");
       removeBtn.type = "button";
@@ -721,17 +761,23 @@ class GlossEditController {
         rowEl,
         input,
         handle,
+        fontPill,
         actualIndex: entry.actualIndex,
         kind: row.kind,
         command: row.command,
         star: row.star,
         multiline,
+        fontName: decoded.fontName,
       };
+      this.updateRowFontPill(mounted);
       this.mountedRows.push(mounted);
       this.rowsEl.appendChild(rowEl);
 
-      const commitValue = (nextValue: string) => {
-        const updated = updateGlossRowValue(this.fence.source, mounted.actualIndex, nextValue);
+      const commitValue = (nextDisplayValue: string) => {
+        const storedValue = mounted.fontName
+          ? wrapGlossLineFont(mounted.fontName, nextDisplayValue)
+          : nextDisplayValue;
+        const updated = updateGlossRowValue(this.fence.source, mounted.actualIndex, storedValue);
         if (!updated) return;
         const from = this.fence.bodyFrom + updated.from;
         const to = this.fence.bodyFrom + updated.to;
@@ -745,11 +791,37 @@ class GlossEditController {
         });
       };
 
+      const setFont = (font: FontRecord | null) => {
+        if (!supportsLineFont(mounted)) return;
+        const nextFontName = font ? (font.nickname || font.displayName) : null;
+        if (mounted.fontName === nextFontName) {
+          input.focus();
+          return;
+        }
+        mounted.fontName = nextFontName;
+        this.updateRowFontPill(mounted);
+        commitValue(input.value);
+        input.focus();
+      };
+
       const target: ActiveGlossInputTarget = {
         input,
         view: this.view,
+        supportsFont: supportsLineFont(mounted),
+        getFontName: () => mounted.fontName,
+        setFont,
         commitValue,
       };
+
+      fontPill.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      fontPill.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setFont(null);
+      });
 
       input.addEventListener("focus", () => {
         activeGlossInputs.set(doc, target);
@@ -1067,8 +1139,10 @@ class GlossEditController {
     event: MouseEvent,
     target: ActiveGlossInputTarget
   ): void {
+    if (!target.supportsFont) return;
     const fonts = this.manager.list();
-    if (fonts.length === 0) return;
+    const activeFontName = target.getFontName();
+    if (fonts.length === 0 && !activeFontName) return;
     event.preventDefault();
     event.stopPropagation();
 
@@ -1138,12 +1212,24 @@ class GlossEditController {
         });
     });
 
+    if (activeFontName) {
+      menu.addItem((item) => {
+        item
+          .setTitle(t("gloss.removeFont"))
+          .setIcon("x")
+          .setSection("fonts")
+          .onClick(() => target.setFont(null));
+      });
+    }
+
+    const activeRecord = activeFontName ? this.manager.find(activeFontName) : undefined;
     for (const font of fonts) {
       menu.addItem((item) => {
         item
           .setTitle(formatFontMenuTitle(font))
           .setIcon("type")
           .setSection("fonts")
+          .setChecked(Boolean(activeRecord && activeRecord.id === font.id))
           .onClick(() => insertFontRecordIntoGlossInput(target, font));
       });
     }
