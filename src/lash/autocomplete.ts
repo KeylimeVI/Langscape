@@ -6,11 +6,19 @@ import {
   type CompletionSource,
 } from "@codemirror/autocomplete";
 
+export interface LashFontChoice {
+  /** Font nickname, or its display name when there is no nickname. */
+  name: string;
+  /** Font name shown in the picker. */
+  label: string;
+}
+
 export interface LashCompletionData {
   mdFiles: readonly string[];
   lscFiles: readonly string[];
   lashFiles?: readonly string[];
   folders: readonly string[];
+  fonts?: readonly LashFontChoice[];
   propertiesByFile: ReadonlyMap<string, readonly string[]>;
   allProperties: readonly string[];
   args?: readonly string[];

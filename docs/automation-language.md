@@ -45,7 +45,7 @@ Rules are skipped in memory before Lexurgy runs: the `.lsc` file is never edited
 
 ### Apply a custom font
 
-Add **Apply font** after a text input or action, then enter a Langscape font nickname or name. In Code mode, use `font("name")` as a stage:
+Add **Apply font** after a text input or action, then choose an available font. In Code mode, use `font("name")` as a stage:
 
 ```text
 "elen síla" > font("tengwar") > print >> Greeting.md

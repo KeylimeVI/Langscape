@@ -43,4 +43,23 @@ describe("path popover", () => {
     create.click();
     await expect(promise).resolves.toBe("Languages/Modern");
   });
+
+  it("labels an option separately from its stored value and searches its label", async () => {
+    const promise = pickPath({
+      title: "Choose a font",
+      placeholder: "Search fonts",
+      options: [
+        { path: "tengwar", label: "Tengwar Script", kind: "file", icon: "type" },
+        { path: "elvish", label: "Elvish", kind: "file", icon: "type" },
+      ],
+    });
+    const input = document.querySelector(".langscape-path-search") as HTMLInputElement;
+    input.value = "script";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const rows = document.querySelectorAll<HTMLButtonElement>(".langscape-path-item");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("Tengwar Script");
+    rows[0].click();
+    await expect(promise).resolves.toBe("tengwar");
+  });
 });

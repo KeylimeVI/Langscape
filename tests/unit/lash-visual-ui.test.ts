@@ -30,7 +30,11 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function openVisual(initialSource = "", initialMode: "code" | "visual" = "code") {
+async function openVisual(
+  initialSource = "",
+  initialMode: "code" | "visual" = "code",
+  fonts: Array<{ displayName: string; nickname?: string }> = []
+) {
   const root = new TFolder("");
   const protoDir = new TFolder("Protowords");
   const wordsDir = new TFolder("Words");
@@ -75,6 +79,7 @@ async function openVisual(initialSource = "", initialMode: "code" | "visual" = "
   const plugin = {
     settings: { ...DEFAULT_SETTINGS, lashEditorMode: initialMode },
     saveSettings: vi.fn().mockResolvedValue(undefined),
+    fontManager: { list: () => fonts },
   };
   const view = new LashView(
     {} as WorkspaceLeaf,
@@ -220,41 +225,50 @@ describe("Lash visual automation builder UI", () => {
     );
   });
 
-  it("offers Apply font for text flows and applies a typed font to a pipeline", async () => {
-    const ui = await openVisual('"hello"', "visual");
+  it("offers Apply font for text flows and picks an available font", async () => {
+    const ui = await openVisual('"hello"', "visual", [
+      { displayName: "Tengwar", nickname: "tengwar" },
+      { displayName: "Elvish", nickname: "elvish" },
+    ]);
     ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
     const fontBtn = ui.visualHost.querySelector<HTMLButtonElement>('[data-next-action="font"]');
     expect(fontBtn).not.toBeNull();
     expect(fontBtn!.textContent).toContain("Apply font");
     fontBtn!.click();
 
-    const input = ui.visualHost.querySelector<HTMLInputElement>(
-      ".langscape-f-chip-action .langscape-v-input"
+    const picker = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-f-chip-action .langscape-v-pill-font"
     )!;
-    expect(input).not.toBeNull();
-    expect(input.placeholder).not.toBe("");
-    input.value = "tengwar";
-    input.dispatchEvent(new Event("input"));
+    expect(picker).not.toBeNull();
+    await pickPopoverOption(picker, "Tengwar");
     expect(ui.view.getViewData()).toBe('"hello" > font("tengwar")\n');
     expect(ui.visualHost.querySelector(".langscape-v-code-preview")?.textContent).toBe(
       '"hello" > font("tengwar")'
     );
   });
 
-  it("renders an existing font stage as an editable name that round-trips", async () => {
-    const ui = await openVisual('"hello" > font("tengwar")\n', "visual");
+  it("renders an existing font stage as a picker that switches fonts", async () => {
+    const ui = await openVisual(
+      '"hello" > font("tengwar")\n',
+      "visual",
+      [
+        { displayName: "Tengwar", nickname: "tengwar" },
+        { displayName: "Elvish", nickname: "elvish" },
+      ]
+    );
     ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
-    const input = ui.visualHost.querySelector<HTMLInputElement>(
-      ".langscape-f-chip-action .langscape-v-input"
+    const picker = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-f-chip-action .langscape-v-pill-font"
     )!;
-    expect(input.value).toBe("tengwar");
-    input.value = "elvish";
-    input.dispatchEvent(new Event("input"));
+    expect(picker.textContent).toContain("tengwar");
+    await pickPopoverOption(picker, "Elvish");
     expect(ui.view.getViewData()).toBe('"hello" > font("elvish")\n');
   });
 
   it("offers Apply font inside Edit each note property flows", async () => {
-    const ui = await openVisual("", "visual");
+    const ui = await openVisual("", "visual", [
+      { displayName: "Tengwar", nickname: "tengwar" },
+    ]);
     ui.visualHost.querySelector<HTMLButtonElement>('[data-source-kind="folder-notes"]')!.click();
     await pickPopoverOption(
       ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-pill-folder")!,
@@ -269,12 +283,11 @@ describe("Lash visual automation builder UI", () => {
     const fontBtn = ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="font"]');
     expect(fontBtn).not.toBeNull();
     fontBtn!.click();
-    const input = ui.visualHost.querySelector<HTMLInputElement>(
-      ".langscape-c-mouth .langscape-f-chip-action .langscape-v-input"
+    const picker = ui.visualHost.querySelector<HTMLButtonElement>(
+      ".langscape-c-mouth .langscape-f-chip-action .langscape-v-pill-font"
     )!;
-    input.value = "tengwar";
-    input.dispatchEvent(new Event("input"));
-    expect(input.value).toBe("tengwar");
+    expect(picker).not.toBeNull();
+    await pickPopoverOption(picker, "Tengwar");
 
     // Finish the flow with a destination so the pipeline compiles and persists.
     ui.visualHost.querySelector<HTMLButtonElement>('[data-inner-next="dest-property"]')!.click();

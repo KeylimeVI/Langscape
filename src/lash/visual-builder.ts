@@ -2338,7 +2338,7 @@ export class LashVisualBuilder {
       case "font":
         this.renderFontChipBody(chip, stage.name, editable, (name) => {
           stage.name = name;
-          this.commitInlineChange();
+          this.commitStructuralChange();
         });
         break;
       case "lexer":
@@ -2688,7 +2688,7 @@ export class LashVisualBuilder {
       case "font":
         this.renderFontChipBody(chip, step.name, editable, (name) => {
           step.name = name;
-          this.commitInlineChange();
+          this.commitStructuralChange();
         });
         break;
       case "lexer":
@@ -2981,8 +2981,27 @@ export class LashVisualBuilder {
     editable: boolean,
     onChange: (name: string) => void
   ): void {
-    setIcon(chip.createSpan({ cls: "langscape-f-chip-icon", attr: { "aria-hidden": "true" } }), "type");
-    this.makeTextField(chip, name, t("lash.visual.chooseFont"), editable, true, onChange);
+    this.makePickerPill({
+      parent: chip,
+      cls: "langscape-v-pill-font",
+      icon: "type",
+      label: name || t("lash.visual.chooseFont"),
+      isEmpty: !name,
+      editable,
+      title: t("lash.visual.chooseFont"),
+      placeholder: t("lash.visual.chooseFont"),
+      allowCustom: false,
+      initialValue: "",
+      getOptions: (data) =>
+        (data.fonts ?? []).map((font): PathOption => ({
+          path: font.name,
+          label: font.label,
+          detail: font.name !== font.label ? font.name : undefined,
+          kind: "file",
+          icon: "type",
+        })),
+      onPick: (chosen) => onChange(chosen.trim()),
+    });
   }
 
   // --------------------------------------------------------------------------

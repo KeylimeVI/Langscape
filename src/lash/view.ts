@@ -6,7 +6,7 @@ import type LangscapePlugin from "../main";
 import { DEFAULT_SETTINGS } from "../settings";
 import { describeError } from "../utils/errors";
 import { listVaultFiles, listVaultFolders } from "../utils/vault";
-import type { LashCompletionData } from "./autocomplete";
+import type { LashCompletionData, LashFontChoice } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
 import { previewLash, type LashPreview, type LashWrite } from "./vault";
 import { readLscRuleNames } from "./rules";
@@ -50,7 +50,7 @@ export class LashView extends TextFileView {
   private readonly undoStack: LashPreview[] = [];
   private status: { state: string; text: string } | null = null;
   private lastSyntax: LashSyntaxCheck = { valid: true, empty: true };
-  private completionCache: Omit<LashCompletionData, "args"> | null = null;
+  private completionCache: Omit<LashCompletionData, "args" | "fonts"> | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -687,9 +687,11 @@ export class LashView extends TextFileView {
   private async getCompletionData(): Promise<LashCompletionData> {
     const args = this.readArgs();
     const currentPath = this.file?.path;
-    const withCurrent = (cached: Omit<LashCompletionData, "args">): LashCompletionData => ({
+    const fonts = this.getFontChoices();
+    const withCurrent = (cached: Omit<LashCompletionData, "args" | "fonts">): LashCompletionData => ({
       ...cached,
       lashFiles: (cached.lashFiles ?? []).filter((path) => path !== currentPath),
+      fonts,
       args,
     });
     if (this.completionCache) {
@@ -702,6 +704,7 @@ export class LashView extends TextFileView {
         lscFiles: [],
         lashFiles: [],
         folders: [],
+        fonts,
         propertiesByFile: new Map(),
         allProperties: [],
         args,
@@ -752,11 +755,19 @@ export class LashView extends TextFileView {
         lscFiles: [],
         lashFiles: [],
         folders: [],
+        fonts,
         propertiesByFile: new Map(),
         allProperties: [],
         args,
       };
     }
+  }
+
+  private getFontChoices(): LashFontChoice[] {
+    return (this.plugin?.fontManager?.list?.() ?? []).map((font) => ({
+      name: font.nickname?.trim() || font.displayName,
+      label: font.displayName,
+    }));
   }
 
   private renderStatus(): void {

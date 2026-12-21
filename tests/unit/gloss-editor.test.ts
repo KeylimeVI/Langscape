@@ -95,9 +95,9 @@ describe("gloss Live Preview interactive editor", () => {
 
     const badges = [...view.dom.querySelectorAll<HTMLElement>(".langscape-gloss-row-badge")];
     expect(badges).toHaveLength(2);
-    expect(badges[0].textContent).toBe("Gloss line 1");
+    expect(badges[0].textContent).toBe("Gloss 1");
     expect(badges[0].getAttribute("aria-label")).toBe("\\gla");
-    expect(badges[1].textContent).toBe("Gloss line 2");
+    expect(badges[1].textContent).toBe("Gloss 2");
     expect(badges[1].getAttribute("aria-label")).toBe("\\glb");
   });
 
@@ -126,7 +126,7 @@ describe("gloss Live Preview interactive editor", () => {
     expect(commands).not.toContain("glb");
 
     const glcBtn = options.find((btn) => btn.dataset.command === "glc")!;
-    expect(glcBtn.textContent).toBe("Gloss line 3");
+    expect(glcBtn.textContent).toBe("Gloss 3");
     expect(glcBtn.getAttribute("aria-label")).toBe("\\glc");
 
     const ftBtn = options.find((btn) => btn.dataset.command === "ft")!;

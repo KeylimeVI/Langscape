@@ -339,7 +339,10 @@ describe("Lash code editor and workbench", () => {
     const record = { family: "Tengwar", displayName: "Tengwar", className: "langscape-font-tengwar" };
     const ui = await open({
       settings: { lashEditorMode: "code" },
-      fontManager: { find: (name: string) => name === "tengwar" ? record : undefined },
+      fontManager: {
+        find: (name: string) => name === "tengwar" ? record : undefined,
+        list: () => [record],
+      },
     } as unknown as LangscapePlugin);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
