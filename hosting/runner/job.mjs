@@ -1,9 +1,22 @@
 import { spawn } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, rm, stat, symlink } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { relative, sep, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-export const runnerDir = import.meta.dirname;
+// Node's permission model checks real paths, not symlinked aliases. On macOS
+// os.tmpdir() is usually /var/folders/... while the same directory resolves
+// through /private/var/folders/..., and a runtime folder can itself be reached
+// through a symlink. Resolve the runner directory once so the read allowlist
+// matches what the build child actually opens.
+export const runnerDir = (() => {
+  try {
+    return realpathSync(import.meta.dirname);
+  } catch {
+    return import.meta.dirname;
+  }
+})();
 export const engineDir = join(runnerDir, '.engine');
 export const projectWritable = ['content', 'langscape-fonts', 'public', '.quartz/plugins/@quartz-community'];
 
@@ -72,7 +85,6 @@ async function linkEngineEntry(source, destination) {
 // shared engine pieces stay read-only through links (junctions on Windows).
 export async function createBuildProject(dir = engineDir) {
   const job = await mkdtemp(join(tmpdir(), 'langscape-'));
-  const cwd = join(job, 'project');
   let cleaned = false;
   const cleanup = async () => {
     if (cleaned) return;
@@ -80,14 +92,18 @@ export async function createBuildProject(dir = engineDir) {
     cleaned = true;
   };
   try {
+    // Keep the returned paths canonical as well: the child's cwd and every
+    // permission flag must name the same real directory Node checks.
+    const realJob = await realpath(job);
+    const cwd = join(realJob, 'project');
     await mkdir(cwd);
     for (const name of projectWritable) await mkdir(join(cwd, name), { recursive: true });
     for (const name of engineDependencies) await linkEngineEntry(join(dir, name), join(cwd, name));
+    return { dir: realJob, cwd, cleanup };
   } catch (error) {
     await cleanup().catch(() => {});
     throw error;
   }
-  return { dir: job, cwd, cleanup };
 }
 
 // Keep only the built ZIP while a preview is being served. Removing the source

@@ -4684,6 +4684,21 @@ body.langscape-v-dragging * {
   margin-bottom: 0;
 }
 
+.langscape-publish-settings {
+  display: grid;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-settings .langscape-publish-homepage {
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.langscape-publish-settings .mod-warning {
+  justify-self: start;
+  margin-top: var(--size-4-2);
+}
+
 .langscape-publish-quota {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);

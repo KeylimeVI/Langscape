@@ -19,7 +19,7 @@ import {
   type UploadProgress,
 } from "../../src/quartz/publish-client";
 import { PublishModal } from "../../src/quartz/publish-modal";
-import { LocalPreview, saveLocalPreviewSetup } from "../../src/quartz/local-preview";
+import { LocalPreview } from "../../src/quartz/local-preview";
 import { formatBytes } from "../../src/quartz/format-bytes";
 import { vault } from "./memory-vault";
 
@@ -344,57 +344,92 @@ describe("Publishing client", () => {
 describe("Publishing from Obsidian", () => {
   const localUrl = "http://127.0.0.1:54321/preview/7ceecdae-19ff-4323-9c03-956429e16bde/";
 
-  it("previews locally without a hosting account and applies the shared publish settings", async () => {
+  it("previews locally in one click on desktop, opens the URL automatically, and keeps a clickable fallback", async () => {
     const { app, open } = setup();
     const localPreview = new LocalPreview();
     const launch = vi.spyOn(localPreview, "launch").mockResolvedValue(localUrl);
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
     const { root, input, button, modal } = open(localPreview);
-    await vi.waitFor(() => expect(button("Preview on this device")).toBeDefined());
+    await vi.waitFor(() => expect(button("Preview")).toBeDefined());
+    expect(button("Preview on this device")).toBeUndefined();
     expect(button("Preview online")).toBeUndefined();
-    button("Preview on this device").click();
-    const entry = input("localPreviewEntry");
-    expect(entry.closest("[hidden]")).toBeNull();
-    expect(launch).not.toHaveBeenCalled();
-    entry.value = "/trusted/Langscape/hosting/local-preview.mjs";
-    entry.dispatchEvent(new Event("change"));
+    expect(input("localPreviewEntry")).toBeNull();
+    expect(input("localPreviewNode")).toBeNull();
+    expect(root.textContent).not.toContain("Local preview setup");
+    expect(root.textContent).not.toContain("local-preview.mjs");
+    expect(root.querySelector('a[href*="docs/quartz.md"]')).toBeNull();
+
     input("title").value = "Local grammar";
     await app.vault.adapter.write(".langscape/publish.json", JSON.stringify({
       exclude: ["Private.md"], homepage: "Home.md", showProperties: false,
     }));
     button("Rescan").click();
     await vi.waitFor(() => expect(root.querySelector(".langscape-publish-homepage-value")?.textContent).toBe("Home.md"));
-    button("Preview on this device").click();
+    button("Preview").click();
     await vi.waitFor(() => expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href).toBe(localUrl));
-    const [config, zip, title, plan] = launch.mock.calls[0];
+    expect(launch).toHaveBeenCalledTimes(1);
+    const [zip, title, plan] = launch.mock.calls[0];
     const files = unzipSync(zip);
-    expect(config).toEqual({ entry: entry.value, node: "" });
     expect({ title, plan }).toEqual({ title: "Local grammar", plan: "free" });
     expect(files["content/Private.md"]).toBeUndefined();
     expect(JSON.parse(new TextDecoder().decode(files["langscape.json"])))
       .toMatchObject({ homepage: "Home.md", showProperties: false });
     expect(confirm).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
+    expect(opened).toHaveBeenCalledWith(localUrl, "_blank", "noopener,noreferrer");
+    const fallback = root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")!;
+    expect(fallback.target).toBe("_blank");
+    expect(fallback.rel).toContain("noopener");
     modal.close();
+    opened.mockRestore();
   });
 
-  it("keeps online preview explicit on desktop and never uploads after a local failure", async () => {
+  it("shows Preparing preview… while the first-use runtime downloads, then opens automatically", async () => {
+    const { open } = setup();
+    const localPreview = new LocalPreview();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const launch = vi.spyOn(localPreview, "launch").mockImplementation(async (_archive, _title, _plan, onInstalling) => {
+      onInstalling?.();
+      await gate;
+      return localUrl;
+    });
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const { root, button, modal } = open(localPreview);
+    await vi.waitFor(() => expect(button("Preview")).toBeDefined());
+    button("Preview").click();
+    await vi.waitFor(() => expect(root.querySelector(".langscape-publish-status")?.textContent).toContain("Preparing preview…"));
+    expect(root.querySelector(".langscape-publish-status")?.getAttribute("aria-busy")).toBe("true");
+    expect(launch.mock.calls[0][3]).toBeTypeOf("function");
+    release();
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith(localUrl, "_blank", "noopener,noreferrer"));
+    expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href).toBe(localUrl);
+    modal.close();
+    opened.mockRestore();
+  });
+
+  it("keeps hosted preview explicit under ⋯ and never uploads after a local failure", async () => {
     const { app, open } = setup();
-    saveLocalPreviewSetup(app, { entry: "/trusted/Langscape/hosting/local-preview.mjs", node: "" });
     await connectPublisher(app, origin, token);
     request.mockResolvedValueOnce({ status: 200, json: { ...site, plan: "paid" } });
     const localPreview = new LocalPreview();
     const launch = vi.spyOn(localPreview, "launch").mockRejectedValue(new Error("Local render failed"));
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
     const { root, button, menuAction, modal } = open(localPreview);
-    await vi.waitFor(() => expect(button("Preview on this device")).toBeDefined());
-    button("Preview on this device").click();
+    await vi.waitFor(() => expect(button("Preview")).toBeDefined());
+    expect([...root.querySelectorAll(".langscape-publish-actions button")].map((el) => el.textContent))
+      .toEqual(["Preview", "Publish"]);
+    button("Preview").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Local render failed"));
-    expect(launch.mock.calls[0][3]).toBe("paid");
+    expect(launch.mock.calls[0][2]).toBe("paid");
     expect(request.mock.calls.every(([req]) => req.method === "GET")).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
     menuAction("Preview online");
     await vi.waitFor(() => expect(request.mock.calls.at(-1)?.[0].url).toBe(`${origin}/api/preview`));
     expect(confirm).toHaveBeenCalledTimes(1);
     modal.close();
+    opened.mockRestore();
   });
 
   it("lets desktop users continue offline while a saved connection is pending", async () => {
@@ -404,11 +439,12 @@ describe("Publishing from Obsidian", () => {
     request.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const { root, button, modal } = open(new LocalPreview());
     button("Continue offline").click();
-    await vi.waitFor(() => expect(button("Preview on this device")).toBeDefined());
+    await vi.waitFor(() => expect(button("Preview")).toBeDefined());
     finish({ status: 200, json: site });
     await Promise.resolve();
     expect(root.querySelector<HTMLElement>(".langscape-publish-address")?.hidden).toBe(true);
     expect(button("Preview online")).toBeUndefined();
+    expect(button("Preview")).toBeDefined();
     modal.close();
   });
 
@@ -727,9 +763,9 @@ describe("Publishing from Obsidian", () => {
       '.langscape-publish-editor > .langscape-publish-field [name="title"]'
     )).not.toBeNull();
     expect(root.querySelector(".langscape-publish-address a.langscape-publish-slug-readonly")).not.toBeNull();
-    const homepage = root.querySelector(".langscape-publish-editor > .langscape-publish-homepage");
+    const homepage = root.querySelector(".langscape-publish-homepage");
     expect(homepage).not.toBeNull();
-    expect(homepage?.closest("details")).toBeNull();
+    expect(homepage?.closest("details")?.querySelector("summary")?.textContent).toBe("Settings");
     expect(root.querySelector(".langscape-publish-editor > .langscape-publish-actions")?.closest("details"))
       .toBeNull();
     expect(root.querySelector('[name="showProperties"]')).toBeNull();
@@ -779,6 +815,46 @@ describe("Publishing from Obsidian", () => {
     await vi.waitFor(() => expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/publish`)).toBe(true));
     expect(metadataFor("publish")).toMatchObject({ title: "ᚠ · Independent Title", listed: false, folders: [] });
     expect(root.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("ᚠ · Independent Title");
+    modal.close();
+  });
+
+  it("uses confirmed Preview online as the only preview on mobile", async () => {
+    const { open } = setup();
+    const { root, button, connect, modal } = open();
+    await connect();
+    expect(root.querySelector(".langscape-publish-actions")?.textContent).toContain("Preview online");
+    expect(button("Preview")).toBeUndefined();
+    expect(root.textContent).not.toContain("Local preview");
+    button("Preview online").click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][1].body).toContain("30 minutes");
+    await vi.waitFor(() => expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href)
+      .toBe("https://preview.example/test"));
+    expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/preview`)).toBe(true);
+    modal.close();
+  });
+
+  it("keeps homepage, catalogue and plan usage in one Settings disclosure and shows quota overruns outside it", async () => {
+    const { open } = setup();
+    const { root, button, connect, modal } = open();
+    request.mockResolvedValueOnce({ status: 200, json: { ...site, maxFiles: 1 } });
+    await connect();
+    const details = [...root.querySelectorAll<HTMLDetailsElement>("details")];
+    const summary = (el: HTMLDetailsElement) => el.querySelector("summary")?.textContent ?? "";
+    const settings = details.find((el) => summary(el) === "Settings");
+    expect(settings).toBeDefined();
+    expect(settings?.open).toBe(false);
+    expect(settings?.querySelector(".langscape-publish-homepage")).not.toBeNull();
+    expect(settings?.querySelector(".langscape-publish-quota")?.textContent).toContain("10 MB");
+    expect(settings?.querySelector(".langscape-publish-plan")?.textContent).toBe("Free tier");
+    expect(settings?.querySelector('[name="listed"]')).not.toBeNull();
+    expect(settings?.querySelector(".langscape-publish-exceptions")).toBeNull();
+    expect(details.map(summary)).toEqual(expect.arrayContaining(["Settings", "Appearance & theme", "Files & folders"]));
+    const info = root.querySelector<HTMLElement>(".langscape-publish-info")!;
+    expect(info.hidden).toBe(false);
+    expect(info.textContent).toContain("1-file limit");
+    expect(button("Preview online").disabled).toBe(true);
+    expect(button("Publish").disabled).toBe(true);
     modal.close();
   });
 

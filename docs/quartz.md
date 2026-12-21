@@ -82,30 +82,21 @@ Already maintaining a site by hand? **Export settings (JSON)** saves `langscape.
 Langscape hosting builds your site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
 
 1. Open **Settings → Langscape → Publishing** or run **Langscape: Publish with Langscape**. Enable a Free site or connect an existing site with its token. Obsidian stores the token in Secret Storage. Connecting doesn't upload anything.
-2. Set the **Site title**, even on a Free site with an assigned address. Pick any included Markdown note as the **Homepage**. It keeps its original URL; visitors to the site root open that note. Without a selection, Langscape uses root `index.md` if included, or generates a list of pages.
-3. Under **Except**, exclude individual files or whole folders. Use **Rescan** if you add or rename files while the panel is open. In **⋯**, turn off **Show Markdown properties** if you don't want a properties panel. `title` and `modified` never appear in the panel, and there is no panel if no other properties remain. This affects display only: the upload still includes properties, and Bases can still use them. The homepage, exclusions and property preference are stored in `.langscape/publish.json`.
-4. On desktop, click **Preview on this device** and open the `127.0.0.1` link. See [one-time setup](#desktop-preview-setup) below. No preview files are uploaded. For a shareable link, use **⋯ → Preview online**; on mobile, **Preview online** is the only option. Anyone with an online preview link can view it for 30 minutes. Neither preview changes your live site or catalogue listing.
+2. Set the **Site title**, even on a Free site with an assigned address. To change the **Homepage**, open **Settings** and select any included Markdown note. It keeps its original URL; visitors to the site root open that note. Without a selection, Langscape uses root `index.md` if included, or generates a list of pages.
+3. Under **Files & folders → Except**, exclude individual files or whole folders. Use **Rescan** if you add or rename files while the panel is open. In **⋯**, turn off **Show Markdown properties** if you don't want a properties panel. `title` and `modified` never appear in the panel, and there is no panel if no other properties remain. This affects display only: the upload still includes properties, and Bases can still use them. The homepage, exclusions and property preference are stored in `.langscape/publish.json`.
+4. On desktop, click **Preview**. Langscape builds the site locally and opens it in your browser. For a shareable link, use **⋯ → Preview online**; on mobile, **Preview online** is the only option. Anyone with an online preview link can view it for 30 minutes. Neither preview changes your live site or catalogue listing.
 5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
 
-**Catalogue:** Sites are unlisted by default. Check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, add it to `.langscape/publish.json` exclusions.
+**Catalogue:** Sites are unlisted by default. Under **Settings**, check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, add it to `.langscape/publish.json` exclusions.
 
 **Appearance & tiers:** Free hosted sites use Light and Dark mode (with a top-right theme toggle) and display a small **Made with Langscape** link beneath the vault title. Pro sites unlock **Appearance & theme** in the publish modal: 10 curated theme presets (with open-license fonts, artwork, and subtle UI motion), custom accent color, solid background color or vault background image (up to 4 MB), sanitized custom CSS (up to 16 KB, with `@import` and external `url()` directives stripped), and the option to hide the Langscape link. Both tiers honor each vault font's existing header-bold setting.
 
-**Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
+**Settings → Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
 
 Limits: Free sites allow up to 10 MB, 20 MiB built output, and 750 files; Pro sites allow up to 1 GiB, 10,000 files, and themes. Sites can't run their own scripts, external CSS imports, or arbitrary Quartz plugins.
 
-### Desktop preview setup
+### Desktop preview
 
-Install **Git** and **Node.js 24** (with npm 11), then run the following in a folder outside any vault or sync folder. This installs the same pinned Quartz renderer as online publishing. Only this setup needs internet access.
+The first click downloads the same pinned Quartz renderer used by online publishing. It includes its own runtime; you don't need to install Node.js, Git, or anything else. The renderer is cached on this device, so later previews can run offline. The download comes from Langscape's GitHub releases and does not send any vault content.
 
-```sh
-git clone --branch beta https://github.com/KeylimeVI/Langscape.git Langscape-preview
-cd Langscape-preview
-npm --prefix hosting/runner ci
-npm --prefix hosting/runner run setup
-```
-
-In **Settings → Langscape → Publishing → ⋯ → Local preview setup**, enter the absolute path to `Langscape-preview/hosting/local-preview.mjs` from that checkout. Only use a renderer you installed and trust. If Obsidian cannot find Node, enter the absolute path to your Node executable (on Unix, `command -v node`; on Windows, `where.exe node`). These paths are saved on this device, not in the vault. You don't have to start a separate terminal process for each preview.
-
-Preview works without an account. When disconnected, it uses the default Free appearance and limits; when connected, it uses the site's tier and the current selections in the panel. Each preview replaces the previous local preview, and its link expires after 30 minutes or when you close Obsidian. If local rendering fails, Langscape does not switch to online preview or upload anything.
+Preview works without an account. When disconnected, it uses the default Free appearance and limits; when connected, it uses the site's tier and the current selections in the panel. The preview is only available on your device. Each preview replaces the previous one, and its link expires after 30 minutes or when you close Obsidian. If local rendering fails, Langscape never switches to online preview or uploads anything automatically.

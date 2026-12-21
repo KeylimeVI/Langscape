@@ -1,5 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+
+// Quartz treats a Git plugin with no subdirectory as installed only when its
+// checkout still has a .git directory (it resolves HEAD). The desktop preview
+// runtime is distributed without .git, so mark the already prepared plugin as
+// a root subdirectory install; Quartz then recognizes it by package.json and
+// never tries to clone it inside the permission-restricted build.
+const preparedPluginDir = fileURLToPath(new URL('./.engine/.quartz/plugins/langscape-quartz', import.meta.url));
+const preparedWithoutGit = existsSync(join(preparedPluginDir, 'package.json')) &&
+  !existsSync(join(preparedPluginDir, '.git'));
 
 // Start with the pinned theme and layout, but opt in to plugins individually.
 // This excludes remote fonts, analytics, social cards, arbitrary redirects,
@@ -76,7 +87,10 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
     return plugin;
   });
   plugins.push({
-    source: 'github:KeylimeVI/langscape-quartz', enabled: true, order: 25,
+    source: preparedWithoutGit
+      ? { repo: 'github:KeylimeVI/langscape-quartz', subdir: '.' }
+      : 'github:KeylimeVI/langscape-quartz',
+    enabled: true, order: 25,
     options: {
       treeAlignment,
       settingsPath: 'langscape.json',

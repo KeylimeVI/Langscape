@@ -15,7 +15,7 @@ import {
   savedEndpoint, savedInvite, type Publisher, type SiteMetadata, type UploadProgress,
 } from "./publish-client";
 import { formatBytes } from "./format-bytes";
-import { LOCAL_PREVIEW_SETUP_URL, readLocalPreviewSetup, saveLocalPreviewSetup, type LocalPreview } from "./local-preview";
+import type { LocalPreview } from "./local-preview";
 import { CUSTOM_CSS_LIMIT, DEFAULT_THEME_PRESETS, EMPTY_THEME, isValidHexColor, type SiteTheme } from "./themes";
 
 export interface PublishPanelOptions {
@@ -90,7 +90,34 @@ function choices(parent: HTMLElement, name: string, paths: string[], selected: s
 }
 
 function siteLink(parent: HTMLElement, url: string) {
-  parent.createEl("a", { text: url, attr: { href: url, target: "_blank", rel: "noopener noreferrer" } });
+  return parent.createEl("a", { text: url, attr: { href: url, target: "_blank", rel: "noopener noreferrer" } });
+}
+
+function openExternalPreview(link: HTMLAnchorElement) {
+  const browser = () => {
+    try {
+      const view = link.ownerDocument.defaultView;
+      if (view) {
+        view.open(link.href, "_blank", "noopener,noreferrer");
+        return;
+      }
+    } catch { /* The link is still available in the panel. */ }
+    link.click();
+  };
+  // A preview opens after an async install/build, so Chromium may no longer treat
+  // window.open as user-gesture initiated. Prefer Obsidian's Electron shell.
+  try {
+    const shell = typeof require === "function"
+      ? (require("electron") as { shell?: { openExternal?: (target: string) => Promise<void> } }).shell
+      : undefined;
+    if (shell?.openExternal) {
+      void shell.openExternal(link.href).catch(browser);
+      return;
+    }
+  } catch {
+    // Electron is unavailable (for example on mobile or in tests); use the browser path.
+  }
+  browser();
 }
 
 function hasSavedInvite(app: App, endpoint: string): boolean {
@@ -242,14 +269,6 @@ export function renderPublishPanel(
     const header = form.createDiv({ cls: "langscape-publish-header" });
     const headerMain = header.createDiv({ cls: "langscape-publish-header-main" });
     const live = headerMain.createDiv({ cls: "langscape-publish-site" });
-    const badges = headerMain.createDiv({ cls: "langscape-publish-badges" });
-    if (publisher) badges.createSpan({
-      cls: `langscape-publish-plan${isPaid ? " is-paid" : ""}`,
-      text: t(isPaid ? "publish.planPaid" : "publish.planFree"),
-    });
-    const quotaEl = badges.createSpan({ cls: "langscape-publish-quota" });
-    const quotaBar = headerMain.createDiv({ cls: "langscape-publish-quota-bar" });
-    const quotaFill = quotaBar.createDiv({ cls: "langscape-publish-quota-fill" });
 
     const headerActions = header.createDiv({ cls: "langscape-publish-header-actions" });
     const menuWrap = headerActions.createDiv({ cls: "langscape-publish-menu-wrap" });
@@ -287,10 +306,9 @@ export function renderPublishPanel(
       text,
     });
     const webPreviewItem = localPreview && publisher ? menuAction(t("publish.preview")) : null;
-    const localSetupItem = localPreview ? menuAction(t("publish.localPreviewSetup")) : null;
     const copyTokenBtn = publisher ? menuAction(t("publish.copyToken")) : null;
     const disconnectBtn = publisher ? menuAction(t("publish.disconnect")) : null;
-    const menuItems = [showPropertiesItem, webPreviewItem, localSetupItem, copyTokenBtn, disconnectBtn]
+    const menuItems = [showPropertiesItem, webPreviewItem, copyTokenBtn, disconnectBtn]
       .filter((item): item is HTMLButtonElement => !!item);
     const enabledMenuItems = () => menuItems.filter((item) => !item.disabled);
     const ownerDocument = container.ownerDocument;
@@ -430,8 +448,40 @@ export function renderPublishPanel(
       });
     }
 
-    // Homepage stays in the main area so the published entry point is visible at a glance.
-    const homepageBlock = form.createDiv({ cls: "langscape-publish-homepage" });
+    // Primary action bar
+    const info = form.createDiv({ cls: "langscape-publish-info", attr: { "aria-live": "polite" } });
+    const setInfo = (text = "") => {
+      info.textContent = text;
+      info.hidden = !text;
+    };
+    const actions = form.createDiv({ cls: "modal-button-container langscape-publish-actions" });
+    const preview = actions.createEl("button", {
+      cls: publisher ? "" : "mod-cta",
+      text: t(localPreview ? "publish.previewLocal" : "publish.preview"),
+    });
+    const publish = actions.createEl("button", { cls: "mod-cta" });
+    publish.hidden = !publisher;
+    const result = form.createDiv({ cls: "langscape-publish-site langscape-publish-status", attr: { role: "status" } });
+    const setStatus = (text: string, busy = false) => {
+      result.empty();
+      result.setAttr("aria-busy", busy ? "true" : "false");
+      if (busy) result.createSpan({ cls: "langscape-publish-spinner", attr: { "aria-hidden": "true" } });
+      if (text) result.createSpan({ cls: "langscape-publish-status-text", text });
+    };
+
+    // Everything secondary lives in one Settings disclosure so the panel stays compact.
+    const settings = section(form, t("common.settings"));
+    const settingsBody = settings.createDiv({ cls: "langscape-publish-settings" });
+    const badges = settingsBody.createDiv({ cls: "langscape-publish-badges" });
+    if (publisher) badges.createSpan({
+      cls: `langscape-publish-plan${isPaid ? " is-paid" : ""}`,
+      text: t(isPaid ? "publish.planPaid" : "publish.planFree"),
+    });
+    const quotaEl = badges.createSpan({ cls: "langscape-publish-quota" });
+    const quotaBar = settingsBody.createDiv({ cls: "langscape-publish-quota-bar" });
+    const quotaFill = quotaBar.createDiv({ cls: "langscape-publish-quota-fill" });
+
+    const homepageBlock = settingsBody.createDiv({ cls: "langscape-publish-homepage" });
     homepageBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.homepage") });
     const homepageRow = homepageBlock.createDiv({ cls: "langscape-publish-homepage-row" });
     const homepageValue = homepageRow.createSpan({ cls: "langscape-publish-homepage-value" });
@@ -487,27 +537,23 @@ export function renderPublishPanel(
       await persistConfig();
     });
 
-    // Primary action bar
-    const info = form.createDiv({ cls: "langscape-publish-info", attr: { "aria-live": "polite" } });
-    const setInfo = (text = "") => {
-      info.textContent = text;
-      info.hidden = !text;
-    };
-    const actions = form.createDiv({ cls: "modal-button-container langscape-publish-actions" });
-    const remove = actions.createEl("button", { cls: "mod-warning", text: t("publish.unpublish") });
-    const preview = actions.createEl("button", {
-      cls: publisher ? "" : "mod-cta",
-      text: t(localPreview ? "publish.previewLocal" : "publish.preview"),
-    });
-    const publish = actions.createEl("button", { cls: "mod-cta" });
-    publish.hidden = !publisher;
-    const result = form.createDiv({ cls: "langscape-publish-site langscape-publish-status", attr: { role: "status" } });
-    const setStatus = (text: string, busy = false) => {
-      result.empty();
-      result.setAttr("aria-busy", busy ? "true" : "false");
-      if (busy) result.createSpan({ cls: "langscape-publish-spinner", attr: { "aria-hidden": "true" } });
-      if (text) result.createSpan({ cls: "langscape-publish-status-text", text });
-    };
+    const catalogueSection = section(settingsBody, t("publish.catalogueSection"));
+    catalogueSection.hidden = !publisher;
+    const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
+    hint(catalogueSection, t("publish.visibility"));
+    const listing = catalogueSection.createDiv();
+    const descriptionLabel = listing.createEl("label", { cls: "langscape-publish-field", text: t("publish.description") });
+    const description = descriptionLabel.createEl("textarea", { attr: { name: "description", maxlength: "400", rows: "2" } });
+    description.value = site.description;
+    const tags = field(listing, "tags", t("publish.tags"), site.tags.join(", "));
+    const highlights = listing.createDiv({ cls: "langscape-publish-subsection" });
+    highlights.createEl("strong", { text: t("publish.highlights") });
+    hint(highlights, t("publish.highlightsHint"));
+    const catalogue = highlights.createDiv();
+    let highlighted = () => site.listed ? site.folders : [];
+
+    const remove = settingsBody.createEl("button", { cls: "mod-warning", text: t("publish.unpublish") });
+    remove.hidden = true;
 
     const updateLive = () => {
       live.empty();
@@ -516,8 +562,7 @@ export function renderPublishPanel(
         remove.hidden = true;
         return;
       }
-      if (site.published) siteLink(live, site.url);
-      else live.setText(t("publish.notLive", { slug: site.slug }));
+      live.setText(site.published ? "" : t("publish.notLive"));
       addressLink.href = site.url;
       addressLink.textContent = site.url;
       remove.hidden = !site.published;
@@ -525,36 +570,7 @@ export function renderPublishPanel(
     };
     updateLive();
 
-    const setupFields = localPreview ? form.createDiv({ cls: "langscape-publish-card" }) : null;
-    const setup = localPreview ? readLocalPreviewSetup(app) : null;
-    if (setupFields && setup) {
-      setupFields.hidden = true;
-      setupFields.createEl("strong", { text: t("publish.localPreviewSetup") });
-      hint(setupFields, t("publish.localPreviewSetupHint"));
-      setupFields.createEl("a", {
-        text: t("publish.localPreviewGuide"),
-        attr: { href: LOCAL_PREVIEW_SETUP_URL, target: "_blank", rel: "noopener noreferrer" },
-      });
-      const entry = field(setupFields, "localPreviewEntry", t("publish.localPreviewEntry"), setup.entry);
-      entry.placeholder = "…/hosting/local-preview.mjs";
-      const node = field(setupFields, "localPreviewNode", t("publish.localPreviewNode"), setup.node);
-      node.placeholder = "node";
-      const save = () => {
-        setup.entry = entry.value.trim();
-        setup.node = node.value.trim();
-        saveLocalPreviewSetup(app, setup);
-      };
-      entry.addEventListener("change", save);
-      node.addEventListener("change", save);
-      localSetupItem?.addEventListener("click", () => {
-        closeMenu();
-        setupFields.hidden = !setupFields.hidden;
-        if (!setupFields.hidden) entry.focus();
-        else moreButton.focus();
-      });
-    }
-
-    // Collapsible 1: Appearance & Theme
+    // Appearance & theme
     const appearance = section(form, t("publish.appearance"));
     appearance.hidden = !publisher;
     const presets = site.presets?.length ? site.presets : DEFAULT_THEME_PRESETS;
@@ -763,22 +779,6 @@ export function renderPublishPanel(
       }
     });
 
-    // Collapsible 3: Conlang Catalogue
-    const catalogueSection = section(form, t("publish.catalogueSection"));
-    catalogueSection.hidden = !publisher;
-    const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
-    hint(catalogueSection, t("publish.visibility"));
-    const listing = catalogueSection.createDiv();
-    const label = listing.createEl("label", { cls: "langscape-publish-field", text: t("publish.description") });
-    const description = label.createEl("textarea", { attr: { name: "description", maxlength: "400", rows: "2" } });
-    description.value = site.description;
-    const tags = field(listing, "tags", t("publish.tags"), site.tags.join(", "));
-    const highlights = listing.createDiv({ cls: "langscape-publish-subsection" });
-    highlights.createEl("strong", { text: t("publish.highlights") });
-    hint(highlights, t("publish.highlightsHint"));
-    const catalogue = highlights.createDiv();
-    let highlighted = () => site.listed ? site.folders : [];
-
     const update = () => {
       listing.hidden = !listed.checked;
       selection = selectQuartzFiles(plan, [], [...excluded]);
@@ -864,11 +864,6 @@ export function renderPublishPanel(
           setStatus(t("publish.removed"));
           return;
         }
-        if (action === "local" && !setup?.entry) {
-          if (setupFields) setupFields.hidden = false;
-          setStatus(t("publish.localPreviewSetupHint"));
-          return;
-        }
         const willList = action !== "local" && listed.checked;
         const metadata: SiteMetadata = {
           title: title.value.trim(),
@@ -887,12 +882,14 @@ export function renderPublishPanel(
         if (isClosed()) return;
         if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: formatBytes(site.limit) }));
         if (action === "local") {
-          if (!localPreview || !setup) return;
+          if (!localPreview) return;
           setStatus(t("publish.buildingLocalPreview"), true);
-          const url = await localPreview.launch(setup, zip, metadata.title, isPaid ? "paid" : "free");
+          const url = await localPreview.launch(zip, metadata.title, isPaid ? "paid" : "free", () => {
+            if (!isClosed()) setStatus(t("publish.preparingPreview"), true);
+          });
           if (isClosed()) return;
           setStatus(t("publish.localPreviewReady"));
-          siteLink(result, url);
+          openExternalPreview(siteLink(result, url));
           return;
         }
         if (!publisher) return;
