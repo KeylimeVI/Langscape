@@ -198,7 +198,9 @@ export function formatFontMenuTitle(font: FontRecord): string {
 export interface NoteMenuActions {
   fonts: readonly FontRecord[];
   inTableCell?: boolean;
+  inCodeBlock?: boolean;
   onInsertSyntaxTree: () => void;
+  onInsertGloss?: () => void;
   onRecordAudio?: () => void;
   onSelectAudioFile?: () => void;
   onAddProperty?: () => void;
@@ -235,6 +237,18 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       .onClick(() => actions.onInsertSyntaxTree());
     if (inTableCell) item.setDisabled(true);
   });
+
+  if (actions.onInsertGloss) {
+    const insertGloss = actions.onInsertGloss;
+    menu.addItem((item) => {
+      item
+        .setTitle(t("menus.gloss"))
+        .setIcon("align-left")
+        .setSection(NOTE_INSERT_SECTION)
+        .onClick(insertGloss);
+      if (inTableCell || actions.inCodeBlock) item.setDisabled(true);
+    });
+  }
 
   if (hasAudioActions) {
     let needsSelectFallback = false;

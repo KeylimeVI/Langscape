@@ -133,7 +133,7 @@ function rawRequest(port, path, { method = 'GET', headers = {}, body } = {}) {
 test('local preview serves real Quartz output with pretty links, JS, media, search, ranges and strict headers', { skip }, async t => {
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const zip = archive({
-    'content/index.md': note('{tree: S(NP, VP)}\n\n[[Grammar Book/Words]]\n\n![[Map.png]]\n\n![[Dict.base]]'),
+    'content/index.md': note('{tree: S(NP, VP)}\n\n```gloss\n\\gla elen síla\n\\glb star shines\n\\ft A star shines.\n```\n\n[[Grammar Book/Words]]\n\n![[Map.png]]\n\n![[Dict.base]]'),
     'content/Grammar Book/Words.md': note('Nested page'),
     'content/Dict.base': strToU8('views:\n  - type: table\n    name: Dictionary\n    order:\n      - file.name\n'),
     'content/Map.png': pixel,
@@ -162,6 +162,8 @@ test('local preview serves real Quartz output with pretty links, JS, media, sear
   assert(html.includes(`src="/preview/${ready.secret}/static/fetch-data.js"`));
   assert(html.includes('class="explorer"'));
   assert(html.includes('bases-table'));
+  assert(html.includes('class="ling-gloss"'));
+  assert(html.includes('A star shines.'));
   assert(html.includes('class="langscape-watermark"'));
 
   const page = await fetch(`${ready.url}grammar-book/words`);

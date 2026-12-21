@@ -86,6 +86,9 @@ async function requireRuntime(root, platform) {
     'hosting/runner/output.mjs',
     'hosting/runner/input.mjs',
     'hosting/runner/configuration.mjs',
+    'hosting/runner/gloss-page.mjs',
+    'hosting/runner/gloss/index.mjs',
+    'hosting/runner/gloss/LICENSE',
     'hosting/runner/homepage.mjs',
     'hosting/runner/syntax-trees.mjs',
     'hosting/runner/themes/registry.mjs',
@@ -145,6 +148,12 @@ function fixtureExport() {
       MARKER,
       '',
       '{tree: S(NP, VP)}',
+      '',
+      '```gloss',
+      '\\gla elen síla',
+      '\\glb star shines',
+      '\\ft A star shines.',
+      '```',
       '',
       '![[Words.base]]',
       '',
@@ -291,6 +300,8 @@ async function smoke(root, args) {
     assert(html.includes(MARKER), 'Rendered note marker');
     assert(html.includes('Runtime Smoke'), 'Rendered page title');
     assert(html.includes('bases-table'), 'Rendered Bases table');
+    assert(html.includes('class="ling-gloss"'), 'Rendered interlinear gloss');
+    assert(html.includes('A star shines.'), 'Rendered gloss translation');
     assert(html.includes('langscape-watermark'), 'Free preview watermark');
 
     const second = await fetch(`${ready.url}second`);

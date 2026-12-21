@@ -458,6 +458,55 @@ test('hosted headings honor the vault font header-bold setting', async t => {
   assert.match(heading[1], /<span[^>]*data-langscape-no-header-bold="true"[^>]*>Sample<\/span>/);
 });
 
+test('hosted pages render gloss and ngloss blocks with vault fonts, sanitize authored HTML, and leave other fences literal', async t => {
+  const { post } = await start(t);
+  const font = await readFile(new URL('../themes/assets/a-marcellus.woff2', import.meta.url));
+  const path = 'langscape-fonts/Script.woff2';
+  const body = archive({
+    'langscape.json': config([{ path, alias: 'Script', nickname: 'sc', direction: 'rtl-native' }]),
+    [path]: font,
+    'content/index.md': strToU8([
+      '```gloss',
+      '\\num 1',
+      '\\gla {sc: elen síla} [] [take away]',
+      '\\glb [star shines] [] remove-INF',
+      '\\ft <script>alert(1)</script>A star shines.',
+      '```',
+      '',
+      '```ngloss',
+      '\\set glaspaces',
+      '\\gl a_b[one][two][three]',
+      '```',
+      '',
+      '```js',
+      'const literal = "\\\\gla not a gloss";',
+      '```',
+      '',
+    ].join('\n')),
+  });
+  const response = await post(body);
+  assert.equal(response.status, 200, response.ok ? '' : await response.text());
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  const html = strFromU8(files['index.html']);
+  assert(html.includes('class="ling-gloss"'));
+  assert(html.includes('class="ling-gloss-number">1</div>'));
+  assert.match(
+    html,
+    /<div class="ling-gloss-level-a"><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*data-langscape-dir="rtl-native"[^>]*>elen síla<\/span><\/div>/,
+  );
+  assert(html.includes('<div class="ling-gloss-level-a"></div>'));
+  assert(html.includes('<div class="ling-gloss-level-a">take away</div>'));
+  assert(html.includes('<div class="ling-gloss-level-a">a b</div>'));
+  assert(html.includes('<div class="ling-gloss-level-x">three</div>'));
+  assert(!/<script>alert\(1\)<\/script>/i.test(html));
+  assert(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;A star shines.'));
+  assert(html.includes('language-js'));
+  assert(!html.includes('language-gloss'));
+  assert(!html.includes('language-ngloss'));
+  const hostedCss = strFromU8(files['static/hosted.css']);
+  assert(hostedCss.includes('.ling-gloss-elements'));
+});
+
 test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy script vectors while preserving safe rules', () => {
   const safe = sanitizeCustomCss([
     '/* comment */',

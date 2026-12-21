@@ -475,4 +475,47 @@ describe("Langscape context submenus", () => {
     expect(onRecordAudio).toHaveBeenCalledTimes(1);
     expect(onSelectAudioFile).toHaveBeenCalledTimes(1);
   });
+
+  it("adds Gloss inside NOTE_INSERT_SECTION and disables it in table cells and code blocks", () => {
+    const onInsertGloss = vi.fn();
+    const normal = new Menu();
+    (normal as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    addLangscapeNoteMenu(normal, {
+      fonts: [],
+      onInsertSyntaxTree: vi.fn(),
+      onInsertGloss,
+      onInsertFont: vi.fn(),
+    });
+    const glossItem = (normal as any).items.find((entry: any) => entry.title === "Gloss");
+    expect(glossItem).toBeDefined();
+    expect(glossItem.section).toBe(NOTE_INSERT_SECTION);
+    expect(glossItem.icon).toBe("align-left");
+    expect(Boolean(glossItem.disabled)).toBe(false);
+    glossItem.handler();
+    expect(onInsertGloss).toHaveBeenCalledTimes(1);
+
+    const inCode = new Menu();
+    (inCode as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    addLangscapeNoteMenu(inCode, {
+      fonts: [],
+      inCodeBlock: true,
+      onInsertSyntaxTree: vi.fn(),
+      onInsertGloss,
+      onInsertFont: vi.fn(),
+    });
+    const disabledInCode = (inCode as any).items.find((entry: any) => entry.title === "Gloss");
+    expect(disabledInCode.disabled).toBe(true);
+
+    const inTable = new Menu();
+    (inTable as any).sections = ["selection.insert.basic", "selection.insert.advanced", "insert"];
+    addLangscapeNoteMenu(inTable, {
+      fonts: [],
+      inTableCell: true,
+      onInsertSyntaxTree: vi.fn(),
+      onInsertGloss,
+      onInsertFont: vi.fn(),
+    });
+    const disabledInTable = (inTable as any).items.find((entry: any) => entry.title === "Gloss");
+    expect(disabledInTable.disabled).toBe(true);
+  });
 });

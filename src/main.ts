@@ -40,8 +40,17 @@ import {
 } from "./trees/editor";
 import type { TreeAlignmentPreference } from "./trees/render";
 import { createSyntaxTreePostProcessor } from "./trees/postprocess";
+import {
+  createGlossLivePreviewExtension,
+  getActiveGlossInput,
+  insertFontIntoGlossInput,
+  insertFontRecordIntoGlossInput,
+  refreshGlossViews,
+} from "./gloss/editor";
+import { createGlossPostProcessor } from "./gloss/render";
 import { addLangscapeFileMenu, addLangscapeNoteMenu, isEditorInTableCell } from "./ui/menus";
 import { AddPropertyModal } from "./ui/property-modal";
+import { insertGloss, isEditorInCode } from "./ui/insert-gloss";
 import { QuartzExportModal } from "./quartz/modal";
 import { PublishModal } from "./quartz/publish-modal";
 import { LocalPreview } from "./quartz/local-preview";
@@ -113,13 +122,14 @@ export default class LangscapePlugin extends Plugin {
         void this.saveSettings();
       },
     };
-    // Trees must be processed before fonts: tree labels can contain font spans,
-    // and the tree parser needs to see the raw braces. The tree renderer applies
-    // fonts inside each label itself.
+    // Trees and glosses must be processed before fonts: labels and gloss lines
+    // can contain font spans, and their renderers apply fonts internally.
     this.registerMarkdownPostProcessor(createSyntaxTreePostProcessor(this.fontManager, treeAlignment));
+    this.registerMarkdownPostProcessor(createGlossPostProcessor(this.app, this.fontManager));
     this.registerMarkdownPostProcessor(createMergedTablePostProcessor(this.app));
     this.registerMarkdownPostProcessor(createFontPostProcessor(this.fontManager));
     this.registerEditorExtension(createSyntaxTreeExtension(this.fontManager, this.app, treeAlignment));
+    this.registerEditorExtension(createGlossLivePreviewExtension(this.fontManager, this.app));
     this.registerEditorExtension(createMergedTableExtension(this.fontManager));
     this.register(installTableMenuPatch());
     this.registerEditorExtension(createFontLivePreviewExtension(this.fontManager));
@@ -137,7 +147,9 @@ export default class LangscapePlugin extends Plugin {
         addLangscapeNoteMenu(menu, {
           fonts: this.fontManager.list(),
           inTableCell: isEditorInTableCell(editor),
+          inCodeBlock: isEditorInCode(editor),
           onInsertSyntaxTree: () => this.insertSyntaxTree(editor),
+          onInsertGloss: () => insertGloss(editor),
           onRecordAudio: () => this.openAudioRecorder(editor),
           onSelectAudioFile: () => this.openAudioFilePicker(editor),
           onAddProperty: () => this.addNoteProperty(),
@@ -217,7 +229,11 @@ export default class LangscapePlugin extends Plugin {
         const cm = editor?.cm;
         if (cm) {
           cm.dispatch({
-            effects: [refreshSyntaxTrees.of(null), refreshFontViews.of(null)],
+            effects: [
+              refreshSyntaxTrees.of(null),
+              refreshGlossViews.of(null),
+              refreshFontViews.of(null),
+            ],
           });
         }
         view.previewMode?.rerender(true);
@@ -236,6 +252,25 @@ export default class LangscapePlugin extends Plugin {
   }
 
   async insertFontSpan(): Promise<void> {
+    const activeGlossInput = getActiveGlossInput();
+    if (activeGlossInput) {
+      if (this.fontManager.list().length === 0) {
+        new Notice(t("notices.noFontsLoaded"));
+        this.openSettings();
+        return;
+      }
+      const { input } = activeGlossInput;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      new FontPickerModal(this.app, {
+        manager: this.fontManager,
+        initialText: input.value.slice(start, end),
+        onChoose: (markup) => {
+          insertFontIntoGlossInput(activeGlossInput, markup);
+        },
+      }).open();
+      return;
+    }
     const basesEditor = this.fontDomDecorator?.getActiveBasesEditor() ?? null;
     const view = basesEditor ? null : this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view && !basesEditor) {
@@ -271,6 +306,11 @@ export default class LangscapePlugin extends Plugin {
   }
 
   insertFontSpanForRecord(editor: Editor, font: FontRecord): void {
+    const activeGlossInput = getActiveGlossInput();
+    if (activeGlossInput) {
+      insertFontRecordIntoGlossInput(activeGlossInput, font);
+      return;
+    }
     const selection = editor.getSelection();
     const hadSelection = selection.trim().length > 0;
     const content = hadSelection ? selection.trim() : "";
@@ -435,6 +475,7 @@ export default class LangscapePlugin extends Plugin {
       name: t("commands.insertFontSpan"),
       checkCallback: (checking) => {
         if (
+          !getActiveGlossInput() &&
           !this.app.workspace.getActiveViewOfType(MarkdownView) &&
           !this.fontDomDecorator?.getActiveBasesEditor()
         ) {
@@ -453,6 +494,16 @@ export default class LangscapePlugin extends Plugin {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return false;
         if (checking) return true;
         this.insertSyntaxTree();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "insert-gloss",
+      name: t("commands.insertGloss"),
+      editorCheckCallback: (checking, editor) => {
+        if (isEditorInTableCell(editor) || isEditorInCode(editor)) return false;
+        if (!checking) insertGloss(editor);
         return true;
       },
     });

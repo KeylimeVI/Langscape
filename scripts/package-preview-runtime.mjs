@@ -31,7 +31,7 @@ const LIMITS = {
 };
 
 const RUNNER_MODULES = [
-  'build.mjs', 'configuration.mjs', 'homepage.mjs', 'input.mjs', 'job.mjs',
+  'build.mjs', 'configuration.mjs', 'gloss-page.mjs', 'homepage.mjs', 'input.mjs', 'job.mjs',
   'options.mjs', 'output.mjs', 'syntax-trees.mjs',
 ];
 
@@ -395,6 +395,8 @@ async function main() {
       await copyFileInto(staging, records, join(runnerDir, name), `hosting/runner/${name}`);
     }
     await copyFileInto(staging, records, join(runnerDir, 'package.json'), 'hosting/runner/package.json');
+    await copyTree(staging, records, join(runnerDir, 'gloss'), 'hosting/runner/gloss',
+      { skipped, skipFile: (_rel, name) => name === '.DS_Store' || name.endsWith('.d.mts') });
     await copyTree(staging, records, join(runnerDir, 'themes'), 'hosting/runner/themes',
       { skipped, skipFile: (_rel, name) => name === '.DS_Store' });
     await copyTree(staging, records, join(runnerDir, 'node_modules'), 'hosting/runner/node_modules', {
@@ -442,6 +444,7 @@ async function main() {
       `- Langscape ${langscapePackage.version ?? ''} (see Langscape-LICENSE)`,
       `- Quartz ${enginePackage.version ?? ''} (see hosting/runner/.engine/LICENSE.txt)`,
       `- Langscape for Quartz ${pluginPackage.version ?? ''} (see hosting/runner/.engine/.quartz/plugins/langscape-quartz/LICENSE)`,
+      '- Interlinear gloss renderer adapted from obsidian-ling-gloss (see hosting/runner/gloss/LICENSE)',
       '- Other npm packages under hosting/runner/node_modules and hosting/runner/.engine/node_modules.',
       '  Their license files are kept inside each package directory; versions and SPDX',
       '  identifiers are listed in runtime-packages.json.',

@@ -5829,7 +5829,470 @@ button.langscape-ps-phoneme-pill.is-clickable:hover {
 .langscape-ps-group-phonemes,
 .langscape-ps-phoneme-token,
 .langscape-ps-phoneme-pill,
-.langscape-ps-bar-label {
+.langscape-ps-bar-label,
+.langscape-gloss-row-badge,
+.langscape-gloss-add-cmd {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* ==========================================================================
+   Interlinear Glosses (Ling Gloss compatible) & Interactive Live Preview Editor
+   ========================================================================== */
+
+.ling-gloss {
+  width: 100%;
+  display: flex;
+  margin-block: 0.75em;
+  line-height: 1.45;
+}
+
+.ling-gloss-number {
+  padding-inline-end: 1em;
+  white-space: nowrap;
+}
+
+.ling-gloss-number::before {
+  content: "(";
+}
+
+.ling-gloss-number::after {
+  content: ")";
+}
+
+.ling-gloss-number:empty {
+  display: none;
+}
+
+.ling-gloss-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ling-gloss-body > div:not(:last-child) {
+  margin-bottom: 0.45em;
+}
+
+.ling-gloss-preamble {
+  font-weight: 600;
+}
+
+.ling-gloss-elements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75em 1.1em;
+}
+
+.ling-gloss-element {
+  white-space: nowrap;
+}
+
+.ling-gloss-element > div:empty::before {
+  content: "\00a0";
+}
+
+.ling-gloss-level-a {
+  font-style: italic;
+}
+
+.ling-gloss-level-a.ling-style-cjk {
+  font-style: normal !important;
+}
+
+.ling-gloss-postamble {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+}
+
+.ling-gloss-translation {
+  font-style: italic;
+}
+
+.ling-gloss-translation::before {
+  content: "“";
+}
+
+.ling-gloss-translation::after {
+  content: "”";
+}
+
+.ling-gloss-source::before {
+  content: "(";
+}
+
+.ling-gloss-source::after {
+  content: ")";
+}
+
+.ling-gloss-element.ling-gloss-align-left {
+  text-align: start;
+}
+
+.ling-gloss-element.ling-gloss-align-right {
+  text-align: end;
+}
+
+.ling-gloss-element.ling-gloss-align-center {
+  text-align: center;
+}
+
+.ling-gloss-source.ling-style-right {
+  flex-grow: 1 !important;
+  text-align: right !important;
+}
+
+.ling-gloss-source.ling-style-line {
+  flex-grow: 1 !important;
+  flex-basis: 100% !important;
+}
+
+.ling-gloss-source.ling-style-alt::before {
+  content: "[" !important;
+}
+
+.ling-gloss-source.ling-style-alt::after {
+  content: "]" !important;
+}
+
+.ling-gloss-error {
+  margin: 0.4em 0;
+  color: var(--text-error);
+  font-style: italic;
+}
+
+.ling-gloss-error::before {
+  content: "❌ ";
+  font-style: normal;
+}
+
+.ling-gloss-empty {
+  margin-block: 0.25em;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.langscape-gloss-view {
+  padding: 6px 8px;
+  margin-block: 6px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.langscape-gloss-view:hover {
+  background: var(--background-modifier-hover);
+}
+
+.langscape-gloss-view .ling-gloss {
+  margin-block: 0.15em;
+}
+
+.langscape-gloss-editor {
+  margin-block: 8px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.langscape-gloss-editor-preview {
+  padding: 2px 4px 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.langscape-gloss-editor-preview .ling-gloss {
+  margin-block: 0;
+}
+
+.langscape-gloss-editor-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.langscape-gloss-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 2px;
+  border-radius: var(--radius-s);
+  transition: background-color 100ms ease, opacity 100ms ease;
+}
+
+.langscape-gloss-row.is-dragging {
+  opacity: 0.55;
+  background: var(--background-modifier-hover);
+}
+
+.langscape-gloss-row.is-drop-before::before,
+.langscape-gloss-row.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--interactive-accent);
+  pointer-events: none;
+}
+
+.langscape-gloss-row.is-drop-before::before {
+  top: -4px;
+}
+
+.langscape-gloss-row.is-drop-after::after {
+  bottom: -4px;
+}
+
+button.langscape-gloss-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+button.langscape-gloss-drag-handle:hover,
+button.langscape-gloss-drag-handle:focus-visible {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+button.langscape-gloss-drag-handle:active {
+  cursor: grabbing;
+}
+
+button.langscape-gloss-drag-handle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.langscape-gloss-row-badge {
+  flex: 0 0 auto;
+  min-width: 3.1em;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+  user-select: none;
+}
+
+.langscape-gloss-row-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-family: var(--font-text);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+.langscape-gloss-row-input:focus {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  outline: none;
+}
+
+textarea.langscape-gloss-row-input {
+  resize: vertical;
+  font-family: var(--font-monospace);
+}
+
+button.langscape-gloss-row-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 100ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.langscape-gloss-row:hover button.langscape-gloss-row-remove,
+.langscape-gloss-row:focus-within button.langscape-gloss-row-remove {
+  opacity: 1;
+}
+
+button.langscape-gloss-row-remove:hover,
+button.langscape-gloss-row-remove:focus-visible {
+  color: var(--text-error);
+  background: var(--background-modifier-hover);
+}
+
+button.langscape-gloss-row-remove svg {
+  width: 14px;
+  height: 14px;
+}
+
+.langscape-gloss-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+}
+
+.langscape-gloss-add-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+button.langscape-gloss-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px dashed var(--background-modifier-border-hover, var(--background-modifier-border));
+  border-radius: 999px;
+  background: var(--background-primary);
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.langscape-gloss-add-wrap:hover button.langscape-gloss-add-btn,
+.langscape-gloss-add-wrap:focus-within button.langscape-gloss-add-btn,
+.langscape-gloss-add-wrap.is-open button.langscape-gloss-add-btn {
+  color: var(--interactive-accent);
+  border-style: solid;
+  border-color: var(--interactive-accent);
+  background: var(--background-primary);
+}
+
+button.langscape-gloss-add-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.langscape-gloss-add-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  min-width: 215px;
+  padding: 6px 4px 4px;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: var(--shadow-s, 0 4px 14px rgba(0, 0, 0, 0.16));
+}
+
+/* Invisible hover bridge so moving pointer from '+' into menu never closes it */
+.langscape-gloss-add-menu::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+
+.langscape-gloss-add-wrap:hover .langscape-gloss-add-menu,
+.langscape-gloss-add-wrap:focus-within .langscape-gloss-add-menu,
+.langscape-gloss-add-wrap.is-open .langscape-gloss-add-menu {
+  display: flex;
+}
+
+button.langscape-gloss-add-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: start;
+  cursor: pointer;
+}
+
+button.langscape-gloss-add-option:hover,
+button.langscape-gloss-add-option:focus-visible {
+  background: var(--background-modifier-hover);
+}
+
+.langscape-gloss-add-cmd {
+  flex: 0 0 auto;
+  min-width: 3.1em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-accent);
+}
+
+.langscape-gloss-add-label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+button.langscape-gloss-font-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+button.langscape-gloss-font-btn:hover,
+button.langscape-gloss-font-btn:focus-visible {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+}
+
+.langscape-gloss-font-btn-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.langscape-gloss-font-btn-icon svg {
+  width: 13px;
+  height: 13px;
 }

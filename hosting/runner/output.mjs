@@ -9,6 +9,8 @@ import { createHomepageRedirect } from './homepage.mjs';
 import { limitsForPlan, validPath } from './input.mjs';
 import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
+import { GLOSS_CSS } from './gloss/index.mjs';
+import { createGlossRenderer, loadGlossFontCatalog, renderGlossBlocks } from './gloss-page.mjs';
 
 export class SiteTooLarge extends Error {}
 // ZIP entries and URLs use `/` even if Node reports native Windows paths.
@@ -36,7 +38,7 @@ const HOSTED_CSS = Buffer.from([
   '.page > button.darkmode:hover{border-color:var(--secondary);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,0.14)}',
   '.page > button.darkmode svg{position:static;width:18px;height:18px;top:auto}',
   '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem;padding-right:3.5rem!important;box-sizing:border-box}.page > #quartz-body .sidebar.right{padding-top:0!important}.page > #quartz-body .page-header{margin-top:0}.page > button.darkmode{top:0.75rem;right:0.75rem}}',
-].join('') + '\n');
+].join('') + '\n' + GLOSS_CSS);
 const elements = new Set(('div span main article header section nav footer aside details summary ' +
   'h1 h2 h3 h4 h5 h6 a abbr b bdi bdo blockquote br cite code dd del dfn dl dt em figcaption ' +
   'figure hr i ins kbd li mark ol p pre q rp rt ruby s samp small strong sub sup time u ul var wbr ' +
@@ -154,7 +156,13 @@ function injectWatermark(body) {
   found.parent.childNodes[found.index] = wrapper;
 }
 
-export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true } = {}) {
+let defaultGlossRenderer = null;
+function glossRenderer() {
+  defaultGlossRenderer ??= createGlossRenderer(loadGlossFontCatalog());
+  return defaultGlossRenderer;
+}
+
+export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true, renderGloss } = {}) {
   const doc = parse(html);
   const root = doc.childNodes.find(node => node.tagName === 'html');
   const head = root.childNodes.find(node => node.tagName === 'head');
@@ -163,6 +171,9 @@ export function cleanPage(html, page, prefix, styles, scripts, { showWatermark =
   root.attrs = [{ name: 'lang', value: 'en' }];
   head.attrs = [];
   body.attrs = body.attrs.filter(a => ['data-slug', 'data-basepath'].includes(a.name));
+  // Replace trusted gloss fences (including nested and transcluded blocks)
+  // before the final sanitizer runs on the whole rendered DOM.
+  renderGlossBlocks(body, renderGloss ?? glossRenderer());
   cleanChildren(body, page, prefix);
   hoistDarkmodeButton(body);
   if (showWatermark) injectWatermark(body);
@@ -318,11 +329,12 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   styles.push('static/hosted.css');
   if (hasThemeStylesheet) styles.push('static/theme.css');
 
-  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect };
+  const renderGloss = createGlossRenderer(loadGlossFontCatalog());
+  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect, renderGloss };
 }
 
 export async function siteZip(baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect, renderGloss } =
     await prepareSiteAssets(baseUrl, opts);
   const files = Object.assign(Object.create(null), memoryFiles);
   let size = initialSize;
@@ -333,7 +345,7 @@ export async function siteZip(baseUrl, opts = {}) {
     const raw = await readFile(`public/${page}`, 'utf8');
     const cleaned = page === 'index.html' && homepageRedirect
       ? homepageRedirect
-      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss }));
     size += cleaned.length;
     if (size > limits.outputLimit) throw new SiteTooLarge();
     files[page] = cleaned;
@@ -381,7 +393,7 @@ function buildCentralRecord(nameBuf, flags, crc, size, localOffset) {
 }
 
 export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect, renderGloss } =
     await prepareSiteAssets(baseUrl, opts);
   const fh = await open(outPath, 'wx');
   try {
@@ -461,7 +473,7 @@ export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
       const raw = await readFile(`public/${page}`, 'utf8');
       const cleaned = page === 'index.html' && homepageRedirect
         ? homepageRedirect
-        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss }));
       await addBufferEntry(page, cleaned);
     }
     for (const item of diskFiles) {
