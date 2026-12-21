@@ -28,7 +28,7 @@ On desktop, use **Langscape: Create Lash script** (or right-click a folder → *
 
 Use **[Langscape: Export for Quartz](docs/quartz.md)** to prepare a website from your vault files. Everything portable is included by default; exclude paths in `.langscape/publish.json` or from the Publishing settings list. The export runs locally and doesn't upload your vault.
 
-With an invitation, **[Langscape: Publish with Langscape](docs/quartz.md#publish-with-langscape-invite-only)** uploads the same selection to a Langscape hosting server and publishes it as a website. Hosting is optional and isn't required for any other feature.
+**[Langscape: Publish with Langscape](docs/quartz.md#publish-with-langscape)** uploads the same selection to a Langscape hosting server and publishes it as a website. Hosting is optional and isn't required for any other feature.
 
 ## Get started
 

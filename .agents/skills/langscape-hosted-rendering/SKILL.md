@@ -1,0 +1,15 @@
+---
+name: langscape-hosted-rendering
+description: Debug, change, or verify the Quartz renderer used by Langscape publishing, including missing syntax trees, Explorer behavior, homepage selection, and Markdown properties.
+---
+
+# Langscape hosted rendering
+
+- **Symptom:** A valid `{tree: ...}` line renders as literal text when prose or an invalid tree shares its Markdown paragraph. A clean standalone test can pass while the real page still fails.
+- **Cause:** The pinned Langscape Quartz plugin handles a paragraph as a unit; it skips transformation if another line in that paragraph is not a valid tree.
+- **Fix:** `hosting/runner/syntax-trees.mjs` isolates valid top-level tree lines in the renderer's temporary content copy using Markdown node positions and the pinned tree parser. Do not rewrite the user's vault or split fenced code, inline code, or nested Markdown block structure. Leave invalid syntax visible as text.
+- **Verify:** Run `npm --prefix hosting/runner test` against the prepared pinned engine. The mixed-paragraph integration test builds real Quartz and checks for both rendered SVG-tree markup and the untouched invalid/code lines. The Docker build runs the same tests offline. After deploying, use an unlisted preview with synthetic notes to check the live image, not just the catalogue status.
+
+Publish options live in `.langscape/publish.json` in the vault. The upload carries only the active `homepage` and a non-default `showProperties` flag in `langscape.json`, not the local exclusions. A custom homepage opens the existing rendered note by its normal slug, so relative links still resolve. The property toggle changes rendering, not the data available to Bases or the contents of the upload.
+
+Use `langscape-homelab-tools` for Docker/Wrangler access. Already published snapshots are static; use a fresh preview or republish to verify a renderer change.

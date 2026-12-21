@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { strToU8, unzipSync } from "fflate";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { RequestUrlParam, TFile } from "obsidian";
 import type { FontRecord } from "../../src/fonts/css";
 import { DEFAULT_SETTINGS } from "../../src/settings";
@@ -100,7 +102,26 @@ function setup() {
         expect(labels).toContain(path);
       });
     };
-    return { root, input, button, connect, addExclusion, modal };
+    const removeExclusion = async (path: string) => {
+      const row = [...root.querySelectorAll(".langscape-publish-exception")]
+        .find((el) => el.querySelector(".langscape-publish-exception-path")?.textContent === path);
+      expect(row).toBeDefined();
+      row!.querySelector<HTMLButtonElement>(".langscape-publish-exception-remove")!.click();
+      await vi.waitFor(() => {
+        const labels = [...root.querySelectorAll(".langscape-publish-exception-path")]
+          .map((el) => el.textContent);
+        expect(labels).not.toContain(path);
+      });
+    };
+    const menuAction = (text: string) => {
+      const more = root.querySelector<HTMLButtonElement>(".langscape-publish-more")!;
+      if (more.getAttribute("aria-expanded") !== "true") more.click();
+      const item = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((el) => el.textContent === text);
+      expect(item).toBeDefined();
+      item!.click();
+    };
+    return { root, input, button, connect, addExclusion, removeExclusion, menuAction, modal };
   };
   return { app, local, secrets, open };
 }
@@ -378,7 +399,7 @@ describe("Publishing from Obsidian", () => {
 
   it("enables Free publishing in 1 click, shows read-only address, and disconnects cleanly", async () => {
     const { open } = setup();
-    const { root, input, button, modal } = open();
+    const { root, input, button, menuAction, modal } = open();
     request.mockResolvedValueOnce({
       status: 201,
       json: {
@@ -400,7 +421,7 @@ describe("Publishing from Obsidian", () => {
     expect(input("slug")).toBeNull();
     expect(root.querySelector(".langscape-publish-quota")?.textContent).toContain("10 MB");
 
-    button("Disconnect").click();
+    menuAction("Disconnect");
     await vi.waitFor(() => expect(button("Enable Free Publishing")).toBeDefined());
     modal.close();
   });
@@ -495,6 +516,7 @@ describe("Publishing from Obsidian", () => {
     const freeModal = open();
     await freeModal.connect();
     expect(freeModal.root.querySelector(".langscape-publish-plan")?.textContent).toBe("Free tier");
+    expect(freeModal.input("title").disabled).toBe(false);
     expect(freeModal.root.querySelector(".langscape-theme-locked")).not.toBeNull();
     expect(freeModal.root.querySelector('[name="themePreset"]')).toBeNull();
     freeModal.modal.close();
@@ -519,6 +541,7 @@ describe("Publishing from Obsidian", () => {
     const paidModal = open();
     await paidModal.connect();
     expect(paidModal.root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
+    expect(paidModal.input("title").disabled).toBe(false);
     expect(paidModal.root.querySelector(".langscape-publish-quota")?.textContent).toContain("1 GB");
     expect(paidModal.input("slug").value).toBe("atlas");
     expect(paidModal.input("themePreset", "vellum-codex").checked).toBe(true);
@@ -604,5 +627,211 @@ describe("Publishing from Obsidian", () => {
     expect(link?.textContent).toBe(site.url);
     expect(link?.target).toBe("_blank");
     modal.close();
+  });
+
+  it("keeps the site title editable for Free and sends it with previews and unlisted publishes", async () => {
+    const { open } = setup();
+    const { root, input, button, connect, modal } = open();
+    await connect();
+    expect(input("title").disabled).toBe(false);
+    expect(input("slug")).toBeNull();
+    expect(root.textContent).toContain("separate from your site address");
+
+    const more = root.querySelector<HTMLButtonElement>(".langscape-publish-more")!;
+    const menu = root.querySelector<HTMLElement>(".langscape-publish-menu")!;
+    expect(more.getAttribute("aria-label")).toBe("More publishing actions");
+    expect(more.getAttribute("aria-haspopup")).toBe("menu");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(menu.hidden).toBe(true);
+    expect(menu.getAttribute("role")).toBe("menu");
+    expect(more.getAttribute("aria-controls")).toBe(menu.id);
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent))
+      .toEqual(["Copy recovery token", "Disconnect"]);
+
+    more.click();
+    expect(menu.hidden).toBe(false);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(menu.hidden).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more);
+
+    more.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(menu.hidden).toBe(false);
+    expect(document.activeElement?.textContent).toBe("Copy recovery token");
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(menu.hidden).toBe(true);
+
+    input("title").value = "ᚠ · Independent Title";
+    button("Preview online").click();
+    await vi.waitFor(() => {
+      expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/preview`)).toBe(true);
+    });
+    const metadataFor = (path: string) => {
+      const call = request.mock.calls.find(([req]) => req.url === `${origin}/api/${path}`)!;
+      return JSON.parse(decodeURIComponent(call[0].headers!["X-Langscape-Metadata"]));
+    };
+    expect(metadataFor("preview")).toMatchObject({ title: "ᚠ · Independent Title", listed: false });
+
+    button("Publish").click();
+    await vi.waitFor(() => expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/publish`)).toBe(true));
+    expect(metadataFor("publish")).toMatchObject({ title: "ᚠ · Independent Title", listed: false, folders: [] });
+    expect(root.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("ᚠ · Independent Title");
+    modal.close();
+  });
+
+  it("persists homepage, Markdown properties, and exclusions together and falls back for excluded homepages", async () => {
+    const { app, open } = setup();
+    const about = await app.vault.create("Deep/Notes/About.md", "About this language");
+    const { root, input, button, connect, addExclusion, removeExclusion, modal } = open();
+    await connect();
+    expect(input("showProperties").checked).toBe(true);
+    await addExclusion("Private.md");
+
+    const openHomepagePicker = async () => {
+      const trigger = [...root.querySelectorAll<HTMLButtonElement>(".langscape-publish-homepage-row button")]
+        .find((el) => /homepage/i.test(el.textContent ?? ""))!;
+      trigger.click();
+      return await vi.waitFor(() => {
+        const items = [...document.body.querySelectorAll<HTMLButtonElement>(".langscape-path-item")];
+        expect(items.length).toBeGreaterThan(0);
+        return items;
+      });
+    };
+    const options = await openHomepagePicker();
+    const labels = options.map((el) => el.textContent);
+    expect(labels).toContain("Deep/Notes/About.md");
+    expect(labels).toContain("Language/Words/Test.md");
+    expect(labels).not.toContain("Private.md");
+    options.find((el) => el.textContent === "Deep/Notes/About.md")!.click();
+    await vi.waitFor(() => {
+      expect(root.querySelector(".langscape-publish-homepage-value")?.textContent).toBe("Deep/Notes/About.md");
+    });
+    const config = async () => JSON.parse(await app.vault.adapter.read(".langscape/publish.json"));
+    await vi.waitFor(async () => {
+      const saved = await config();
+      expect(saved).toMatchObject({ exclude: ["Private.md"], homepage: "Deep/Notes/About.md" });
+      expect(saved.showProperties ?? true).toBe(true);
+    });
+
+    input("showProperties").click();
+    await vi.waitFor(async () => expect((await config()).showProperties).toBe(false));
+
+    await addExclusion("Deep/Notes/About.md");
+    expect(root.querySelector(".langscape-publish-homepage-status")?.textContent)
+      .toContain("“Deep/Notes/About.md” is excluded from publishing");
+    expect(root.querySelector(".langscape-publish-info")?.textContent)
+      .toContain("“Deep/Notes/About.md” is excluded from publishing");
+    expect((await config()).homepage).toBe("Deep/Notes/About.md");
+
+    button("Preview online").click();
+    await vi.waitFor(() => {
+      expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/preview`)).toBe(true);
+    });
+    const previewRequest = (index = 0) => request.mock.calls.filter(
+      ([req]) => req.url === `${origin}/api/preview`
+    )[index]![0];
+    let archive = unzipSync(new Uint8Array(previewRequest().body as ArrayBuffer));
+    expect(archive["content/Deep/Notes/About.md"]).toBeUndefined();
+    expect(archive["content/Private.md"]).toBeUndefined();
+    expect(archive["content/index.md"]).toBeDefined();
+    expect(JSON.parse(new TextDecoder().decode(archive["langscape.json"])).homepage).toBeUndefined();
+
+    await removeExclusion("Deep/Notes/About.md");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".langscape-publish-homepage-status")?.textContent ?? "").toBe("");
+    });
+    button("Preview online").click();
+    await vi.waitFor(() => {
+      expect(request.mock.calls.filter(([req]) => req.url === `${origin}/api/preview`)).toHaveLength(2);
+    });
+    archive = unzipSync(new Uint8Array(previewRequest(1).body as ArrayBuffer));
+    expect(archive["content/Deep/Notes/About.md"]).toBeDefined();
+    const settings = JSON.parse(new TextDecoder().decode(archive["langscape.json"]));
+    expect(settings.homepage).toBe("Deep/Notes/About.md");
+    expect(settings.showProperties).toBe(false);
+    await vi.waitFor(async () => {
+      const saved = await config();
+      expect(saved).toMatchObject({ exclude: ["Private.md"], homepage: "Deep/Notes/About.md" });
+      expect(saved.showProperties).toBe(false);
+    });
+
+    await app.vault.delete(about);
+    button("Rescan").click();
+    await vi.waitFor(() => {
+      expect(root.querySelector(".langscape-publish-homepage-status")?.textContent)
+        .toContain("“Deep/Notes/About.md” is not available in this vault");
+    });
+    modal.close();
+  });
+
+  it("shows a status spinner while packaging and clears it on completion", async () => {
+    const { app, open } = setup();
+    const { root, button, connect, modal } = open();
+    await connect();
+    const readBinary = app.vault.readBinary.bind(app.vault);
+    let release!: () => void;
+    let held = false;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    app.vault.readBinary = vi.fn(async (file: TFile) => {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return readBinary(file);
+    });
+    button("Preview online").click();
+    await vi.waitFor(() => expect(root.querySelector(".langscape-publish-spinner")).not.toBeNull());
+    expect(root.querySelector(".langscape-publish-status")?.textContent).toContain("Packaging files");
+    expect(root.querySelector(".langscape-publish-status")?.getAttribute("aria-busy")).toBe("true");
+    release();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href)
+        .toBe("https://preview.example/test");
+    });
+    expect(root.querySelector(".langscape-publish-spinner")).toBeNull();
+    expect(root.querySelector(".langscape-publish-status")?.getAttribute("aria-busy")).toBe("false");
+    modal.close();
+  });
+
+  it("shows building status with a spinner during chunked uploads and disables the animation for reduced motion", async () => {
+    const { open } = setup();
+    const { root, button, connect, modal } = open();
+    request.mockResolvedValueOnce({ status: 200, json: { ...site, chunkSize: 100 } });
+    await connect();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    request.mockImplementation(async ({ url, method }) => {
+      if (url === `${origin}/api/uploads`) {
+        return { status: 201, json: { uploadId: "up_1", chunkSize: 100 } };
+      }
+      if (method === "PUT") {
+        const partNumber = Number(url.split("/").pop());
+        return { status: 200, json: { partNumber, etag: `etag-${partNumber}` } };
+      }
+      if (url.endsWith("/complete")) {
+        await gate;
+        return { status: 200, json: { url: "https://preview.example/chunked" } };
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    button("Preview online").click();
+    await vi.waitFor(() => {
+      expect(root.querySelector(".langscape-publish-status")?.textContent).toContain("Building the preview");
+    });
+    expect(root.querySelector(".langscape-publish-spinner")).not.toBeNull();
+    expect(root.querySelector(".langscape-publish-status")?.getAttribute("aria-busy")).toBe("true");
+    release();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-status a")?.href)
+        .toBe("https://preview.example/chunked");
+    });
+    expect(root.querySelector(".langscape-publish-spinner")).toBeNull();
+    modal.close();
+
+    const css = readFileSync(resolve(process.cwd(), "styles.css"), "utf8");
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.langscape-publish-spinner\s*\{[^}]*animation:\s*none/
+    );
   });
 });

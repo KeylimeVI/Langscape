@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 import { configuration } from './configuration.mjs';
 import { extractExportFromFile, InvalidExport } from './input.mjs';
 import { SiteTooLarge, writeSiteZipToFile } from './output.mjs';
+import { normalizeContentSyntaxTrees } from './syntax-trees.mjs';
 
 // Defense in depth for accidental dependency changes. The deployment must also
 // deny container egress; Node 24's permission model doesn't restrict networking.
@@ -29,11 +30,14 @@ try {
   const pageTitle = process.argv[3] || 'Langscape';
   const plan = process.argv[4] === 'paid' ? 'paid' : 'free';
   const { config, theme, bgFile } = await extractExportFromFile('../source.zip', '.', plan);
-  await writeFile('quartz.config.yaml', configuration(baseUrl, config.treeAlignment, pageTitle), { flag: 'wx' });
+  await normalizeContentSyntaxTrees('content');
+  await writeFile('quartz.config.yaml', configuration(baseUrl, config.treeAlignment, pageTitle, {
+    showProperties: config.showProperties !== false,
+  }), { flag: 'wx' });
   const { default: build } = await import(renderer);
   const { Mutex } = await import('./.engine/node_modules/async-mutex/index.mjs');
   await build({ directory: 'content', output: 'public', concurrency: 1, baseDir: '' }, new Mutex(), () => {});
-  await writeSiteZipToFile('../result.zip', baseUrl, { plan, theme, bgFile });
+  await writeSiteZipToFile('../result.zip', baseUrl, { plan, theme, bgFile, homepage: config.homepage });
 } catch (error) {
   // Only numeric classifications cross the process boundary. The server always
   // discards stdout and stderr, which may include private note text or paths.

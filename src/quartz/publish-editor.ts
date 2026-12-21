@@ -6,9 +6,9 @@ import { confirmAction } from "../ui/modals";
 import { pickPath, type PathOption } from "../ui/path-picker";
 import { describeError } from "../utils/errors";
 import {
-  exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, readPublishExclusions,
-  selectQuartzFiles, writePublishExclusions,
-  type QuartzExport, type ThemeArchiveOptions,
+  exportSize, listThemeBackgroundImages, planQuartzExport, quartzArchive, readPublishConfig,
+  selectQuartzFiles, writePublishConfig,
+  type PublishConfig, type QuartzExport, type ThemeArchiveOptions,
 } from "./export";
 import {
   ORIGIN_KEY, claimPublisher, connectPublisher, disconnectPublisher, metadataHeader,
@@ -23,6 +23,8 @@ export interface PublishPanelOptions {
 export interface PublishPanelController {
   dispose: () => void;
 }
+
+let publishMenuCount = 0;
 
 export function formatBytes(bytes: number): string {
   if (bytes >= 1_073_741_824) {
@@ -123,19 +125,22 @@ export function renderPublishPanel(
   let disposed = false;
   const isClosed = () => disposed || (options?.isDisposed?.() ?? false);
   const resolveFonts = () => typeof fontsOrGetter === "function" ? fontsOrGetter() : fontsOrGetter;
+  let closeTransient: (() => void) | null = null;
 
   async function loadEditor(publisher: Publisher) {
-    const [plan, exclusions] = await Promise.all([
+    const [plan, config] = await Promise.all([
       planQuartzExport(app, resolveFonts(), alignment),
-      readPublishExclusions(app),
+      readPublishConfig(app),
     ]);
     const bgImages = publisher.site.plan === "paid" ? await listThemeBackgroundImages(app) : [];
     if (isClosed()) return;
-    renderEditor(publisher, plan, bgImages, exclusions);
+    renderEditor(publisher, plan, bgImages, config);
   }
 
   function renderOnboarding(initialStatus = "") {
     if (isClosed()) return;
+    closeTransient?.();
+    closeTransient = null;
     container.empty();
     const connection = container.createEl("fieldset", { cls: "langscape-publish-card langscape-publish-onboarding" });
     connection.createDiv({ cls: "langscape-publish-onboarding-title", text: t("publish.onboardingTitle") });
@@ -194,9 +199,11 @@ export function renderPublishPanel(
   }
 
   function renderEditor(
-    publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[], initialExclusions: string[]
+    publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[], initialConfig: PublishConfig
   ) {
     if (isClosed()) return;
+    closeTransient?.();
+    closeTransient = null;
     container.empty();
     let plan = initialPlan;
     const { site, origin } = publisher;
@@ -204,7 +211,21 @@ export function renderPublishPanel(
     const canCustomSlug = site.canCustomSlug ?? isPaid;
     let storageKey = `langscape-publish:${origin}:${site.slug}`;
     const saved = app.loadLocalStorage?.(storageKey);
-    let excluded = new Set(initialExclusions);
+    let excluded = new Set(initialConfig.exclude);
+    let homepage = initialConfig.homepage ?? "";
+    let showProperties = initialConfig.showProperties !== false;
+    let writeQueue: Promise<void> = Promise.resolve();
+    const persistConfig = () => {
+      const snapshot: PublishConfig = {
+        exclude: [...excluded],
+        ...(homepage ? { homepage } : {}),
+        showProperties,
+      };
+      writeQueue = writeQueue.then(() => writePublishConfig(app, snapshot)).catch((error) => {
+        new Notice(describeError(error));
+      });
+      return writeQueue;
+    };
 
     const form = container.createEl("fieldset", { cls: "langscape-publish-editor" });
 
@@ -222,10 +243,88 @@ export function renderPublishPanel(
     const quotaFill = quotaBar.createDiv({ cls: "langscape-publish-quota-fill" });
 
     const headerActions = header.createDiv({ cls: "langscape-publish-header-actions" });
-    const copyTokenBtn = headerActions.createEl("button", { text: t("publish.copyToken") });
-    const disconnectBtn = headerActions.createEl("button", { text: t("publish.disconnect") });
+    const menuWrap = headerActions.createDiv({ cls: "langscape-publish-menu-wrap" });
+    const menuId = `langscape-publish-menu-${++publishMenuCount}`;
+    const moreButton = menuWrap.createEl("button", {
+      cls: "clickable-icon langscape-publish-more",
+      attr: {
+        type: "button",
+        "aria-label": t("publish.moreActions"),
+        title: t("publish.moreActions"),
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+        "aria-controls": menuId,
+      },
+    });
+    setIcon(moreButton, "more-horizontal");
+    const menu = menuWrap.createDiv({
+      cls: "langscape-publish-menu",
+      attr: { id: menuId, role: "menu", "aria-label": t("publish.moreActions") },
+    });
+    menu.hidden = true;
+    const copyTokenBtn = menu.createEl("button", {
+      cls: "langscape-publish-menu-item",
+      attr: { type: "button", role: "menuitem" },
+      text: t("publish.copyToken"),
+    });
+    const disconnectBtn = menu.createEl("button", {
+      cls: "langscape-publish-menu-item",
+      attr: { type: "button", role: "menuitem" },
+      text: t("publish.disconnect"),
+    });
+    const menuItems = [copyTokenBtn, disconnectBtn];
+    const ownerDocument = container.ownerDocument;
+    const onOutsidePointer = (event: MouseEvent) => {
+      if (!menuWrap.contains(event.target as Node)) closeMenu();
+    };
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    };
+    const closeMenu = (focusButton = false) => {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      moreButton.setAttr("aria-expanded", "false");
+      ownerDocument.removeEventListener("mousedown", onOutsidePointer, true);
+      ownerDocument.removeEventListener("keydown", onDocumentKeyDown);
+      if (focusButton) moreButton.focus();
+    };
+    const openMenu = (focusItem?: "first" | "last") => {
+      menu.hidden = false;
+      moreButton.setAttr("aria-expanded", "true");
+      ownerDocument.addEventListener("mousedown", onOutsidePointer, true);
+      ownerDocument.addEventListener("keydown", onDocumentKeyDown);
+      if (focusItem) menuItems[focusItem === "first" ? 0 : menuItems.length - 1].focus();
+    };
+    closeTransient = () => closeMenu();
+    moreButton.addEventListener("click", () => {
+      if (menu.hidden) openMenu();
+      else closeMenu();
+    });
+    moreButton.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openMenu(event.key === "ArrowDown" ? "first" : "last");
+      }
+    });
+    menu.addEventListener("keydown", (event) => {
+      const active = menuItems.indexOf(ownerDocument.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        menuItems[(active + delta + menuItems.length) % menuItems.length].focus();
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        menuItems[event.key === "Home" ? 0 : menuItems.length - 1].focus();
+      } else if (event.key === "Tab") {
+        closeMenu();
+      }
+    });
 
     copyTokenBtn.addEventListener("click", () => {
+      closeMenu(true);
       const token = savedInvite(app, origin);
       if (!token) {
         new Notice(t("publish.tokenCopyFailed"));
@@ -243,6 +342,7 @@ export function renderPublishPanel(
     });
 
     disconnectBtn.addEventListener("click", () => {
+      closeMenu();
       disconnectPublisher(app);
       renderOnboarding(t("publish.disconnected"));
     });
@@ -250,6 +350,7 @@ export function renderPublishPanel(
     // Site title & Site address
     const title = field(form, "title", t("publish.title"), site.title || site.slug);
     title.maxLength = 80;
+    hint(form, t("publish.titleHint"));
 
     const addressBlock = form.createDiv({ cls: "langscape-publish-address" });
     addressBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.siteAddress") });
@@ -311,6 +412,12 @@ export function renderPublishPanel(
     const preview = actions.createEl("button", { text: t("publish.preview") });
     const publish = actions.createEl("button", { cls: "mod-cta" });
     const result = form.createDiv({ cls: "langscape-publish-site langscape-publish-status", attr: { role: "status" } });
+    const setStatus = (text: string, busy = false) => {
+      result.empty();
+      result.setAttr("aria-busy", busy ? "true" : "false");
+      if (busy) result.createSpan({ cls: "langscape-publish-spinner", attr: { "aria-hidden": "true" } });
+      if (text) result.createSpan({ cls: "langscape-publish-status-text", text });
+    };
 
     const updateLive = () => {
       live.empty();
@@ -454,7 +561,73 @@ export function renderPublishPanel(
       });
     }
 
-    // Collapsible 2: Files & folders
+    // Collapsible 2: Homepage & Markdown properties
+    const contentSection = section(form, t("publish.homepageSection"));
+    hint(contentSection, t("publish.homepageHint"));
+    const homepageBlock = contentSection.createDiv({ cls: "langscape-publish-homepage" });
+    homepageBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.homepage") });
+    const homepageRow = homepageBlock.createDiv({ cls: "langscape-publish-homepage-row" });
+    const homepageValue = homepageRow.createSpan({ cls: "langscape-publish-homepage-value" });
+    const chooseHomepage = homepageRow.createEl("button", {
+      text: t("publish.chooseHomepage"), attr: { type: "button" },
+    });
+    const clearHomepage = homepageRow.createEl("button", {
+      text: t("publish.clearHomepage"), attr: { type: "button" },
+    });
+    const homepageStatus = homepageBlock.createDiv({
+      cls: "langscape-publish-homepage-status",
+      attr: { role: "status", "aria-live": "polite" },
+    });
+    let selection: QuartzExport;
+    const homepageState = (): "default" | "ok" | "excluded" | "missing" => {
+      if (!homepage) return "default";
+      if (selection.notes.some(({ path }) => path === homepage)) return "ok";
+      return plan.notes.some(({ path }) => path === homepage) ? "excluded" : "missing";
+    };
+    const archiveHomepage = () => homepageState() === "ok" ? homepage : undefined;
+    const syncHomepage = () => {
+      const state = homepageState();
+      homepageValue.textContent = homepage || t("publish.homepageDefault");
+      clearHomepage.hidden = !homepage;
+      chooseHomepage.textContent = t(state === "default" ? "publish.chooseHomepage" : "publish.changeHomepage");
+      chooseHomepage.disabled = !selection.notes.length;
+      homepageStatus.toggleClass("is-warning", state === "excluded" || state === "missing");
+      homepageStatus.textContent = state === "excluded"
+        ? t("publish.homepageExcluded", { path: homepage })
+        : state === "missing" ? t("publish.homepageMissing", { path: homepage }) : "";
+    };
+    chooseHomepage.addEventListener("click", async () => {
+      if (form.disabled) return;
+      const options = selection.notes
+        .map(({ path }) => path)
+        .sort((a, b) => a.localeCompare(b))
+        .map((path) => ({ path, kind: "file" as const, icon: "file-text" }));
+      const chosen = await pickPath({
+        title: t("publish.homepage"),
+        placeholder: t("publish.homepagePlaceholder"),
+        options,
+        initialValue: archiveHomepage() ?? "",
+      }, chooseHomepage);
+      if (!chosen || isClosed()) return;
+      homepage = chosen;
+      update();
+      await persistConfig();
+    });
+    clearHomepage.addEventListener("click", async () => {
+      if (form.disabled) return;
+      homepage = "";
+      update();
+      await persistConfig();
+    });
+    const showPropertiesToggle = checkbox(
+      contentSection, "showProperties", t("publish.showProperties"), showProperties
+    );
+    hint(contentSection, t("publish.showPropertiesHint"));
+    showPropertiesToggle.addEventListener("change", () => {
+      showProperties = showPropertiesToggle.checked;
+      void persistConfig();
+    });
+    // Collapsible 3: Files & folders
     const foldersSection = section(form, t("publish.foldersViewsFonts"));
     hint(foldersSection, t("publish.rules"));
     const exceptionHeader = foldersSection.createDiv({ cls: "langscape-publish-except-header" });
@@ -462,13 +635,6 @@ export function renderPublishPanel(
     const addException = exceptionHeader.createEl("button", { text: t("publish.folders") });
     const rescan = exceptionHeader.createEl("button", { text: t("settings.fonts.rescan") });
     const exceptions = foldersSection.createDiv({ cls: "langscape-publish-exceptions" });
-    const persistExclusions = async () => {
-      try {
-        await writePublishExclusions(app, [...excluded]);
-      } catch (error) {
-        new Notice(describeError(error));
-      }
-    };
     const renderExceptions = () => {
       exceptions.empty();
       if (!excluded.size) {
@@ -494,7 +660,7 @@ export function renderPublishPanel(
           excluded.delete(path);
           renderExceptions();
           update();
-          void persistExclusions();
+          void persistConfig();
         });
       }
     };
@@ -512,29 +678,33 @@ export function renderPublishPanel(
       excluded.add(chosen);
       renderExceptions();
       update();
-      await persistExclusions();
+      await persistConfig();
     });
     rescan.addEventListener("click", async () => {
-      if (form.disabled || rescan.disabled) return;
-      rescan.disabled = true;
+      if (form.disabled) return;
+      form.disabled = true;
       try {
-        const [nextPlan, nextExclusions] = await Promise.all([
+        await writeQueue;
+        const [nextPlan, nextConfig] = await Promise.all([
           planQuartzExport(app, resolveFonts(), alignment),
-          readPublishExclusions(app),
+          readPublishConfig(app),
         ]);
         if (isClosed()) return;
         plan = nextPlan;
-        excluded = new Set(nextExclusions);
+        excluded = new Set(nextConfig.exclude);
+        homepage = nextConfig.homepage ?? "";
+        showProperties = nextConfig.showProperties !== false;
+        showPropertiesToggle.checked = showProperties;
         renderExceptions();
         update();
       } catch (error) {
         info.textContent = describeError(error);
       } finally {
-        rescan.disabled = false;
+        form.disabled = false;
       }
     });
 
-    // Collapsible 3: Conlang Catalogue
+    // Collapsible 4: Conlang Catalogue
     const catalogueSection = section(form, t("publish.catalogueSection"));
     const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
     hint(catalogueSection, t("publish.visibility"));
@@ -549,10 +719,10 @@ export function renderPublishPanel(
     const catalogue = highlights.createDiv();
     let highlighted = () => site.listed ? site.folders : [];
 
-    let selection: QuartzExport;
     const update = () => {
       listing.hidden = !listed.checked;
       selection = selectQuartzFiles(plan, [], [...excluded]);
+      syncHomepage();
       const eligible = folderPaths([...selection.notes, ...selection.views]);
       const previous = highlighted();
       catalogue.empty();
@@ -593,21 +763,28 @@ export function renderPublishPanel(
       publish.disabled = preview.disabled = sourceCount === 0 || overSize || overFiles;
       const planCount = plan.notes.length + plan.media.length + plan.views.length +
         plan.fonts.length + plan.assets.length;
+      const homepageIssue = homepageState();
+      const homepageNote = homepageIssue === "excluded"
+        ? t("publish.homepageExcluded", { path: homepage })
+        : homepageIssue === "missing" ? t("publish.homepageMissing", { path: homepage }) : "";
+      const withHomepageIssue = (text: string) => homepageNote ? `${text} ${homepageNote}` : text;
       if (sourceCount === 0) {
-        info.textContent = planCount ? t("publish.allExcluded") : t("publish.noFilesFound");
+        info.textContent = withHomepageIssue(
+          planCount ? t("publish.allExcluded") : t("publish.noFilesFound")
+        );
       } else if (overSize) {
-        info.textContent = t("publish.tooLarge", { limit });
+        info.textContent = withHomepageIssue(t("publish.tooLarge", { limit }));
       } else if (overFiles) {
-        info.textContent = t("publish.tooManyFiles", {
+        info.textContent = withHomepageIssue(t("publish.tooManyFiles", {
           count: fileCount.toLocaleString(),
           max: maxFiles.toLocaleString(),
-        });
+        }));
       } else {
-        info.textContent = t("publish.size", {
+        info.textContent = withHomepageIssue(t("publish.size", {
           count: fileCount,
           size: size.toLocaleString(),
           limit,
-        });
+        }));
       }
     };
     appearance.addEventListener("change", update);
@@ -618,7 +795,7 @@ export function renderPublishPanel(
     const perform = async (action: "preview" | "publish" | "unpublish") => {
       if (form.disabled) return;
       form.disabled = true;
-      result.empty();
+      setStatus("");
       try {
         if (action === "unpublish") {
           if (!await confirmAction(app, {
@@ -627,13 +804,13 @@ export function renderPublishPanel(
             body: t("publish.confirmRemove", { url: site.url }),
             confirmText: t("publish.unpublish"),
           }) || isClosed()) return;
-          result.textContent = t("publish.removing");
+          setStatus(t("publish.removing"), true);
           await publisher.unpublish();
           site.published = false;
           listed.checked = false;
           listing.hidden = true;
           updateLive();
-          result.textContent = t("publish.removed");
+          setStatus(t("publish.removed"));
           return;
         }
         const metadata: SiteMetadata = {
@@ -645,7 +822,11 @@ export function renderPublishPanel(
         };
         metadataHeader(metadata);
         const themeState = isPaid ? readThemeBundle() : { bgPath: "" };
-        const zip = await quartzArchive(app, selection, isPaid ? themeState.bundle : undefined, site.limit);
+        setStatus(t("publish.packaging"), true);
+        const zip = await quartzArchive(app, selection, isPaid ? themeState.bundle : undefined, site.limit, {
+          homepage: archiveHomepage(),
+          showProperties,
+        });
         if (isClosed()) return;
         if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: site.limit.toLocaleString() }));
         const cta = action === "preview" ? preview.textContent! : publish.textContent!;
@@ -653,27 +834,35 @@ export function renderPublishPanel(
           ? t("publish.previewHint")
           : t(metadata.listed ? "publish.publicListed" : "publish.publicUnlisted", { url: site.url });
         const uploadConfirm = t("publish.confirmUpload", { size: zip.byteLength.toLocaleString(), origin });
+        setStatus("");
         if (!await confirmAction(app, {
           title: cta,
           body: `${uploadConfirm}\n\n${visibility}`,
           confirmText: cta,
         }) || isClosed()) return;
 
-        result.textContent = t("publish.building");
+        const building = t(action === "preview" ? "publish.buildingPreview" : "publish.buildingSite");
+        const uploadingAndBuilding = action === "preview"
+          ? t("publish.uploadingAndBuildingPreview")
+          : t("publish.building");
+        setStatus(uploadingAndBuilding, true);
         const onProgress = ({ uploadedBytes, totalBytes, phase }: UploadProgress) => {
           if (isClosed()) return;
           if (phase === "chunk") {
             const percent = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : 100;
-            result.textContent = t("publish.uploadingProgress", {
+            setStatus(t("publish.uploadingProgress", {
               percent,
               uploaded: formatBytes(uploadedBytes),
               total: formatBytes(totalBytes),
-            });
-          } else {
-            result.textContent = t("publish.building");
+            }), true);
+          } else if (phase === "complete") {
+            setStatus(building, true);
+          } else if (phase === "init") {
+            setStatus(t("publish.uploading"), true);
           }
         };
         const url = await publisher.upload(action, zip, metadata, onProgress);
+        site.title = metadata.title;
         app.saveLocalStorage?.(storageKey, {
           ...(isPaid ? { backgroundImagePath: themeState.bgPath } : {}),
         });
@@ -683,10 +872,10 @@ export function renderPublishPanel(
           if (isPaid && themeState.bundle) site.theme = { ...themeState.bundle.theme };
           updateLive();
         }
-        result.textContent = t(action === "preview" ? "publish.previewHint" : "publish.success");
+        setStatus(t(action === "preview" ? "publish.previewHint" : "publish.success"));
         siteLink(result, url);
       } catch (error) {
-        result.textContent = describeError(error);
+        setStatus(describeError(error));
         if (isClosed()) new Notice(describeError(error));
       } finally {
         form.disabled = false;
@@ -718,6 +907,8 @@ export function renderPublishPanel(
 
   return {
     dispose() {
+      closeTransient?.();
+      closeTransient = null;
       disposed = true;
     },
   };

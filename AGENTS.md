@@ -18,6 +18,7 @@ DSH discovers `.agents/skills/<name>/SKILL.md` from the repository root. Load th
 - [`langscape-vault-traversal`](.agents/skills/langscape-vault-traversal/SKILL.md): scanning a vault, listing files and folders, and keeping desktop filesystem access mobile-safe.
 - [`langscape-context-menus`](.agents/skills/langscape-context-menus/SKILL.md): adding or editing Obsidian note and File Explorer context menu items.
 - [`langscape-homelab-tools`](.agents/skills/langscape-homelab-tools/SKILL.md): installing tools and using approval-gated sudo or Docker from DSH.
+- [`langscape-hosted-rendering`](.agents/skills/langscape-hosted-rendering/SKILL.md): debugging and verifying hosted Quartz rendering and publish options.
 
 When you solve a time-consuming problem future agents are likely to hit, **capture the verified solution in a skill** before wrapping up. Update an existing skill if it fits; otherwise create a `SKILL.md` with a kebab-case `name` and a `description` that says when to use it, then link it here. Include the symptom, cause, fix, and how to verify it. Leave out secrets and one-off debugging notes.
 

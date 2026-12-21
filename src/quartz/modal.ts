@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import type { TreeAlignment } from "../trees/render";
 import { describeError } from "../utils/errors";
 import {
-  exportSize, MAX_EXPORT_BYTES, planQuartzExport, readPublishExclusions, saveQuartzExport,
+  exportSize, MAX_EXPORT_BYTES, planQuartzExport, readPublishConfig, saveQuartzExport,
   selectQuartzFiles, type QuartzExport,
 } from "./export";
 
@@ -18,13 +18,13 @@ export class QuartzExportModal extends Modal {
     root.createEl("h2", { text: t("quartz.command") });
     const status = root.createEl("p", { text: t("quartz.scanning") });
     try {
-      const [plan, exclusions] = await Promise.all([
+      const [plan, config] = await Promise.all([
         planQuartzExport(this.app, this.fonts, this.alignment),
-        readPublishExclusions(this.app),
+        readPublishConfig(this.app),
       ]);
       if (!status.parentElement) return;
       status.textContent = t("quartz.local");
-      this.review(selectQuartzFiles(plan, [], exclusions));
+      this.review(selectQuartzFiles(plan, [], config.exclude));
     } catch (error) {
       status.textContent = t("quartz.failed", { error: describeError(error) });
     }

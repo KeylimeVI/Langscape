@@ -2,7 +2,7 @@
 
 **Langscape: Export for Quartz** saves a local copy of the notes you choose to publish. The [Langscape plugin for Quartz](https://github.com/KeylimeVI/langscape-quartz) renders writing systems, syntax trees, merged tables, WebM audio, phoneme statistics (`.phonstats`), read-only Lash scripts (`.lash`), and Lexurgy sound changes (`.lsc`) alongside Quartz's built-in Explorer folder tree, Search, and Obsidian Bases (`.base`) dictionaries. You can preview the result without opening a hosting account.
 
-Have an invitation to Langscape hosting? Skip Git and Node.js and use [Publish with Langscape](#publish-with-langscape-invite-only) instead.
+Want Langscape to host your site? Skip Git and Node.js and use [Publish with Langscape](#publish-with-langscape) instead.
 
 ## 1. Choose your pages in Obsidian
 
@@ -77,13 +77,13 @@ Open the local address printed by Quartz. Check page links, scripts, trees and r
 
 Already maintaining a site by hand? **Export settings (JSON)** saves `langscape.json` without copying notes, media or font binaries. It includes tree alignment and the selected fonts' vault-relative paths, family names, nicknames, directions and heading preferences. Place it at the Quartz project root, rename any numbered copy to `langscape.json`, and supply the selected fonts at those paths relative to the project root or edit the paths to match your site.
 
-## Publish with Langscape (invite-only)
+## Publish with Langscape
 
-Langscape hosting is an invite-only test. With an invitation, Obsidian sends the same files as **Export for Quartz** to a Langscape server. The server builds the site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
+Langscape hosting builds your site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
 
-1. Run **Langscape: Publish with Langscape**. Enter the server address and personal token from your invitation, then click **Connect**. Obsidian keeps the token in Secret Storage for that server. Connecting doesn't upload anything.
-2. Enter a site title. All eligible files are included by default. Under **Except**, use the file/folder picker to exclude individual files or whole folders. Notes are uploaded in full, including properties, comments and links.
-3. Use **Rescan** if you add or rename files while the panel is open. Exclusions are stored in `.langscape/publish.json`.
+1. Open **Settings → Langscape → Publishing** or run **Langscape: Publish with Langscape**. Enable a Free site or connect an existing site with its token. Obsidian stores the token in Secret Storage. Connecting doesn't upload anything.
+2. Set the **Site title**, even on a Free site with an assigned address. Pick any included Markdown note as the **Homepage**. It keeps its original URL; visitors to the site root open that note. Without a selection, Langscape uses root `index.md` if included, or generates a list of pages.
+3. Under **Except**, exclude individual files or whole folders. Use **Rescan** if you add or rename files while the panel is open. Exclusions, the homepage choice and the **Show Markdown properties** preference are stored in `.langscape/publish.json`. Turning properties off hides the panel on published pages; it does not remove properties from the upload or stop other features, such as Bases, from using them.
 4. Click **Preview online**. Anyone with the preview link can view it for 30 minutes. It doesn't change your live site or catalogue listing.
 5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
 

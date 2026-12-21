@@ -9,9 +9,10 @@ Persistent backlog of future goals and planned features for Langscape.
 - [ ] Tutorial/showcase video
 - [ ] Static site service
   - [x] Verify the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz) on a real Quartz site.
-  - [x] [Export for Quartz](docs/quartz.md) — local ZIP of public notes, embedded media and opt-in fonts, plus a settings-only option.
-  - [x] Prototype publishing from Obsidian: invite-only [Publish with Langscape](docs/quartz.md#publish-with-langscape-invite-only) with Explorer folder tree, Search, Dark mode, Obsidian Bases (`.base`, including custom script fonts in cells), interactive `.phonstats`, read-only `.lash` (Visual + Code), `.lsc` sound changes, online preview, publish/update, unpublish and an opt-in public catalogue ([hosting service](hosting/README.md), tested locally).
-  - [ ] Deploy the hosting service to Cloudflare and run it with a few invited users.
+  - [x] [Export for Quartz](docs/quartz.md) — local ZIP of supported vault files with vault-wide exclusions, plus a settings-only option.
+  - [x] [Publish with Langscape](docs/quartz.md#publish-with-langscape) from Obsidian Settings, with a homepage picker, configurable property visibility, previews, publish/update, unpublish and an opt-in public catalogue. Hosted pages support Explorer, Search, Dark mode, Obsidian Bases (`.base`), interactive `.phonstats`, read-only `.lash`, and `.lsc` sound changes.
+  - [x] Deploy the [beta hosting service](hosting/README.md) to Cloudflare.
+  - [ ] Collect feedback from beta publishers.
   - [ ] Measure storage and bandwidth costs; validate a 10 MB free tier and optional ~$2/month plan before adding billing.
 - [ ] New trailer
 

@@ -4,8 +4,8 @@ import { type TFile } from "obsidian";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import type { FontRecord } from "../../src/fonts/css";
 import {
-  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, readPublishExclusions, saveQuartzExport,
-  selectQuartzFiles, writePublishExclusions,
+  MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, readPublishConfig, saveQuartzExport,
+  selectQuartzFiles, writePublishConfig,
 } from "../../src/quartz/export";
 import { QuartzExportModal } from "../../src/quartz/modal";
 import { vault } from "./memory-vault";
@@ -114,14 +114,38 @@ describe("Quartz export", () => {
     await expect(quartzArchive(app, plan)).rejects.toThrow(/More than one public note/);
   });
 
-  it("reads and writes hidden publish.json exclusions", async () => {
+  it("reads legacy exclusions and round-trips the homepage and property visibility", async () => {
     const { app } = setup();
-    expect(await readPublishExclusions(app)).toEqual([]);
-    await writePublishExclusions(app, ["Private/", "Notes/secret.md", "Fonts/"]);
-    expect(JSON.parse(await app.vault.adapter.read(".langscape/publish.json"))).toEqual({
-      exclude: ["Fonts/", "Notes/secret.md", "Private/"],
+    expect(await readPublishConfig(app)).toEqual({ exclude: [] });
+    await app.vault.adapter.write(".langscape/publish.json", JSON.stringify({ exclude: { folders: ["Private"] } }));
+    expect(await readPublishConfig(app)).toEqual({ exclude: ["Private/"] });
+    await writePublishConfig(app, {
+      exclude: ["Private/", "Notes/secret.md", "Fonts/"],
+      homepage: "Words/Long name.md",
+      showProperties: false,
     });
-    expect(await readPublishExclusions(app)).toEqual(["Fonts/", "Notes/secret.md", "Private/"]);
+    expect(await readPublishConfig(app)).toEqual({
+      exclude: ["Fonts/", "Notes/secret.md", "Private/"],
+      homepage: "Words/Long name.md",
+      showProperties: false,
+    });
+  });
+
+  it("keeps a chosen nested homepage at its original path and never exports an excluded choice", async () => {
+    const { app, records, values } = setup();
+    await app.vault.create("index.md", "# Conventional homepage");
+    const plan = await planQuartzExport(app, records, "left");
+    const homepage = "Words/Long name.md";
+    const entries = unzipSync(await quartzArchive(app, plan, undefined, undefined, { homepage, showProperties: false }));
+    expect(JSON.parse(strFromU8(entries["langscape.json"]))).toMatchObject({ homepage, showProperties: false });
+    expect(strFromU8(entries[`content/${homepage}`])).toBe(values.get(homepage));
+    expect(strFromU8(entries["content/index.md"])).toBe("# Conventional homepage");
+
+    const filtered = selectQuartzFiles(plan, [], ["Words/"]);
+    const fallback = unzipSync(await quartzArchive(app, filtered, undefined, undefined, { homepage }));
+    expect(JSON.parse(strFromU8(fallback["langscape.json"]))).not.toHaveProperty("homepage");
+    expect(fallback[`content/${homepage}`]).toBeUndefined();
+    expect(strFromU8(fallback["content/index.md"])).toBe("# Conventional homepage");
   });
 
   it("rejects changed selections and oversized archives before reading the files", async () => {
@@ -136,7 +160,7 @@ describe("Quartz export", () => {
 
   it("includes all fonts and respects hidden publish.json exclusions in the modal", async () => {
     const { app, records, createBinary } = setup();
-    await writePublishExclusions(app, ["Audio/", "Private.md"]);
+    await writePublishConfig(app, { exclude: ["Audio/", "Private.md"] });
     const modal = new QuartzExportModal(app, records, "center");
     document.body.appendChild(modal.contentEl);
     await modal.onOpen();
@@ -177,7 +201,7 @@ describe("Quartz export", () => {
     const excluded = selectQuartzFiles(plan, [], ["Scripts", "Changes"]);
     expect(excluded.views.map((v) => v.path).sort()).toEqual(["Dictionary.base", "Stats/Velari.phonstats"]);
 
-    await writePublishExclusions(app, ["Scripts/", "Changes/"]);
+    await writePublishConfig(app, { exclude: ["Scripts/", "Changes/"] });
     const modal = new QuartzExportModal(app, records, "center");
     document.body.appendChild(modal.contentEl);
     await modal.onOpen();

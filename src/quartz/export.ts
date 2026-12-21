@@ -55,6 +55,14 @@ export interface QuartzExport {
 
 export const PUBLISH_CONFIG_PATH = ".langscape/publish.json";
 
+export interface PublishConfig {
+  exclude: string[];
+  homepage?: string;
+  showProperties?: boolean;
+}
+
+type ArchiveOptions = Pick<PublishConfig, "homepage" | "showProperties">;
+
 function normalizeExcludeRule(value: string): string {
   let path = value.trim().replace(/\\/g, "/");
   if (path.startsWith("./")) path = path.slice(2);
@@ -62,23 +70,8 @@ function normalizeExcludeRule(value: string): string {
   return path;
 }
 
-/**
- * Read hidden vault publishing exclusions. A trailing slash marks a folder;
- * any other entry is an exact file path. Supporting `{ folders, files }` as
- * well keeps hand-written configs readable.
- */
-export async function readPublishExclusions(app: App): Promise<string[]> {
-  const adapter = app.vault.adapter;
-  if (!(await adapter.exists(PUBLISH_CONFIG_PATH))) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await adapter.read(PUBLISH_CONFIG_PATH));
-  } catch {
-    throw new Error(t("publish.configInvalid"));
-  }
-  const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>).exclude
-    : parsed;
+/** A trailing slash marks a folder; otherwise the rule names a file. */
+function parseExclusions(raw: unknown): string[] {
   if (raw === undefined) return [];
   if (Array.isArray(raw)) {
     if (!raw.every((item) => typeof item === "string")) throw new Error(t("publish.configInvalid"));
@@ -103,12 +96,32 @@ export async function readPublishExclusions(app: App): Promise<string[]> {
   throw new Error(t("publish.configInvalid"));
 }
 
-export async function writePublishExclusions(app: App, exclude: string[]): Promise<void> {
+export async function readPublishConfig(app: App): Promise<PublishConfig> {
+  const adapter = app.vault.adapter;
+  if (!(await adapter.exists(PUBLISH_CONFIG_PATH))) return { exclude: [] };
+  try {
+    const parsed: unknown = JSON.parse(await adapter.read(PUBLISH_CONFIG_PATH));
+    if (Array.isArray(parsed)) return { exclude: parseExclusions(parsed) };
+    if (!parsed || typeof parsed !== "object") throw new Error();
+    const { exclude, homepage, showProperties } = parsed as Record<string, unknown>;
+    if ((homepage !== undefined && typeof homepage !== "string") ||
+        (showProperties !== undefined && typeof showProperties !== "boolean")) throw new Error();
+    return {
+      exclude: parseExclusions(exclude),
+      ...(homepage ? { homepage } : {}),
+      ...(showProperties !== undefined ? { showProperties } : {}),
+    };
+  } catch {
+    throw new Error(t("publish.configInvalid"));
+  }
+}
+
+export async function writePublishConfig(app: App, config: PublishConfig): Promise<void> {
   const adapter = app.vault.adapter;
   const folder = PUBLISH_CONFIG_PATH.slice(0, PUBLISH_CONFIG_PATH.lastIndexOf("/"));
   if (folder && !(await adapter.exists(folder))) await adapter.mkdir(folder);
-  const rules = [...new Set(exclude.map(normalizeExcludeRule).filter(Boolean))].sort();
-  await adapter.write(PUBLISH_CONFIG_PATH, JSON.stringify({ exclude: rules }, null, 2) + "\n");
+  const exclude = [...new Set(config.exclude.map(normalizeExcludeRule).filter(Boolean))].sort();
+  await adapter.write(PUBLISH_CONFIG_PATH, JSON.stringify({ ...config, exclude }, null, 2) + "\n");
 }
 
 const MAX_PATH_BYTES = 768 - "langscape-fonts/".length;
@@ -247,7 +260,7 @@ function safeFontText(value: string | undefined): string | undefined {
   return value.replace(/[\x00-\x1f\\";{}<>]/g, "").slice(0, 256);
 }
 
-export function quartzSettings(plan: QuartzExport, bundled = false): string {
+export function quartzSettings(plan: QuartzExport, bundled = false, options?: ArchiveOptions): string {
   const fonts = plan.fonts.map((source) => ({
     path: bundled ? bundleFontPath(source) : source.path,
     alias: safeFontText(source.font.family),
@@ -255,7 +268,12 @@ export function quartzSettings(plan: QuartzExport, bundled = false): string {
     direction: source.font.direction,
     disableHeaderBold: source.font.disableHeaderBold,
   }));
-  return JSON.stringify({ treeAlignment: plan.treeAlignment, fonts }, null, 2) + "\n";
+  return JSON.stringify({
+    treeAlignment: plan.treeAlignment,
+    fonts,
+    ...(options?.homepage ? { homepage: options.homepage } : {}),
+    ...(options?.showProperties === false ? { showProperties: false } : {}),
+  }, null, 2) + "\n";
 }
 
 export function exportSize(plan: QuartzExport): number {
@@ -273,12 +291,13 @@ function homePage(notes: Source[], views: Source[] = []): string {
 }
 
 export async function quartzArchive(
-  app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions, maxBytes = MAX_EXPORT_BYTES
+  app: App, plan: QuartzExport, themeBundle?: ThemeArchiveOptions, maxBytes = MAX_EXPORT_BYTES,
+  options?: ArchiveOptions
 ): Promise<Uint8Array> {
   if (exportSize(plan) > maxBytes) {
     throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
   }
-  const archive: Record<string, Uint8Array> = { "langscape.json": strToU8(quartzSettings(plan, true)) };
+  const archive: Record<string, Uint8Array> = Object.create(null);
   const seenKeys = new Set<string>(["langscape.json"]);
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0;
@@ -313,6 +332,7 @@ export async function quartzArchive(
   };
   const includedNotes: Source[] = [];
   const includedViews: Source[] = [];
+  let homepage: string | undefined;
   for (const note of plan.notes) {
     const data = await read(note);
     if (!isValidUtf8(data)) continue;
@@ -325,6 +345,7 @@ export async function quartzArchive(
     seenKeys.add(key);
     archive[entryPath] = data;
     includedNotes.push(note);
+    if (note.path === options?.homepage) homepage = path;
   }
   for (const item of plan.views) {
     const entryPath = `content/${item.path}`;
@@ -389,6 +410,7 @@ export async function quartzArchive(
       archive["langscape-theme.json"] = strToU8(JSON.stringify(payload, null, 2) + "\n");
     }
   }
+  archive["langscape.json"] = strToU8(quartzSettings(plan, true, { homepage, showProperties: options?.showProperties }));
   return zipSync(archive, { level: 0 });
 }
 

@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 // Start with the pinned theme and layout, but opt in to plugins individually.
 // This excludes remote fonts, analytics, social cards, arbitrary redirects,
 // bibliography fetching, executable diagrams, themes and dynamic integrations.
-export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape') {
+export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', { showProperties = true } = {}) {
   const defaults = parse(readFileSync(new URL('./.engine/quartz.config.default.yaml', import.meta.url), 'utf8'));
   const config = defaults.configuration;
   Object.assign(config, {
@@ -39,6 +39,7 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape') {
     'tag-list',
     'spacer',
   ];
+  if (showProperties) enabled.push('note-properties');
   const plugins = enabled.map((name) => {
     const found = defaults.plugins.find((p) => p.source === `@quartz-community/${name}`);
     const plugin = { ...found, enabled: true };
@@ -52,9 +53,16 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape') {
     } else if (name === 'explorer') {
       plugin.options = {
         ...(plugin.options ?? {}),
-        folderDefaultState: 'open',
-        folderClickBehavior: 'link',
-        useSavedState: true,
+        folderDefaultState: 'collapsed',
+        folderClickBehavior: 'collapse',
+        useSavedState: false,
+      };
+    } else if (name === 'note-properties') {
+      plugin.options = {
+        ...(plugin.options ?? {}),
+        includeAll: true,
+        excludedProperties: [],
+        hidePropertiesView: false,
       };
     } else if (name === 'search') {
       plugin.options = {

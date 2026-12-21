@@ -119,9 +119,18 @@ function exactKeys(obj, allowed) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).every(k => allowed.includes(k));
 }
 
+function validHomepagePath(value) {
+  return typeof value === 'string' && value.length > 0 &&
+    value.toLowerCase().endsWith('.md') &&
+    validPath(`content/${value}`);
+}
+
 function validateConfig(rawBytes, fontPaths) {
   const config = JSON.parse(utf8.decode(rawBytes));
-  requireValid(exactKeys(config, ['fonts', 'treeAlignment']) && ['center', 'left'].includes(config.treeAlignment) &&
+  requireValid(exactKeys(config, ['fonts', 'treeAlignment', 'showProperties', 'homepage']) &&
+    ['center', 'left'].includes(config.treeAlignment) &&
+    (config.showProperties === undefined || typeof config.showProperties === 'boolean') &&
+    (config.homepage === undefined || validHomepagePath(config.homepage)) &&
     Array.isArray(config.fonts));
   const unclaimed = new Set(fontPaths);
   for (const font of config.fonts) {
@@ -145,6 +154,8 @@ const BLOCKED_FRONTMATTER = new Set([
   'publish', 'draft', 'private', 'password', 'permalink', 'aliases', 'alias',
   'redirect', 'redirects', 'cssclasses', 'cssclass', 'comments', 'layout',
   'frame', 'slug', 'url', 'canonical', 'encrypted', 'unlisted',
+  'quartz-properties', 'quartzproperties',
+  'quartz-properties-collapse', 'quartzpropertiescollapse',
   '__proto__', 'constructor', 'prototype',
 ]);
 

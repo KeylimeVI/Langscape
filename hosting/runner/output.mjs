@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 import { parse, parseFragment, serializeOuter } from 'parse5';
 import { zipSync } from 'fflate';
+import { slugifyFilePath } from './.engine/node_modules/@quartz-community/utils/dist/path.js';
+import { createHomepageRedirect } from './homepage.mjs';
 import { limitsForPlan, validPath } from './input.mjs';
 import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
@@ -21,6 +23,9 @@ const HOSTED_CSS = Buffer.from([
   '.page > #quartz-body .sidebar.right{padding-top:3.75rem!important}',
   '.page > #quartz-body .page-header{margin-top:1.5rem}',
   '.page > #quartz-body .page-header .article-title{margin-top:0.4rem}',
+  '.page table{border-collapse:collapse;border:1px solid var(--gray)}',
+  '.page table th,.page table td{border:1px solid var(--gray);padding:0.4rem 0.65rem}',
+  '.page table thead th{border-bottom:2px solid var(--darkgray)}',
   '.langscape-brand{display:flex;flex-direction:column;gap:0.2rem}',
   '.langscape-brand .page-title{margin:0}',
   '.langscape-watermark{display:inline-flex;align-items:center;width:fit-content;font-size:0.74rem;line-height:1.25;letter-spacing:0.01em;color:var(--gray);opacity:0.82;text-decoration:none;background:none!important;padding:0;transition:color 0.16s ease,opacity 0.16s ease}',
@@ -203,7 +208,25 @@ async function loadTrustedEngineScripts() {
   return { files: map, prescripts, postscripts, beforeResources, afterResources };
 }
 
-async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile = null } = {}) {
+const VIEW_FILE = /\.(?:base|phonstats|lash|lsc)$/i;
+
+async function homepageSlug(homepage) {
+  const entries = await readdir('content', { recursive: true, withFileTypes: true });
+  const counts = new Map();
+  let targetSlug = null;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const markdown = entry.name.toLowerCase().endsWith('.md');
+    if (!markdown && !VIEW_FILE.test(entry.name)) continue;
+    const path = relative('content', join(entry.parentPath, entry.name)).replace(/\\/g, '/');
+    const slug = markdown ? slugifyFilePath(path, true) : slugifyFilePath(path);
+    if (path === homepage) targetSlug = slug;
+    if (slug) counts.set(slug, (counts.get(slug) ?? 0) + 1);
+  }
+  return targetSlug && counts.get(targetSlug) === 1 ? targetSlug : null;
+}
+
+async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile = null, homepage = null } = {}) {
   const limits = limitsForPlan(plan);
   const prefix = new URL(`https://${baseUrl}`).pathname.replace(/\/$/, '');
   const isPaid = plan === 'paid';
@@ -281,16 +304,23 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
     }
   }
   if (!hasIndexHtml || !styles.length) throw new Error('Incomplete output');
+  // The landing redirect replaces only the root index entry and only when the
+  // requested note is an emitted page backed by a sanitized Markdown source.
+  let homepageRedirect = null;
+  if (homepage) {
+    const slug = await homepageSlug(homepage);
+    if (slug) homepageRedirect = createHomepageRedirect(homepage, prefix, [`${slug}.html`]);
+  }
   // Preserve the Quartz cascade: base, components, then plugin styles, then hosted & paid theme overrides.
   styles.sort((a, b) => Number(b.startsWith('index-')) - Number(a.startsWith('index-')) || a.localeCompare(b));
   styles.push('static/hosted.css');
   if (hasThemeStylesheet) styles.push('static/theme.css');
 
-  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size };
+  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect };
 }
 
 export async function siteZip(baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect } =
     await prepareSiteAssets(baseUrl, opts);
   const files = Object.assign(Object.create(null), memoryFiles);
   let size = initialSize;
@@ -299,7 +329,9 @@ export async function siteZip(baseUrl, opts = {}) {
   }
   for (const page of pages) {
     const raw = await readFile(`public/${page}`, 'utf8');
-    const cleaned = Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+    const cleaned = page === 'index.html' && homepageRedirect
+      ? homepageRedirect
+      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
     size += cleaned.length;
     if (size > limits.outputLimit) throw new SiteTooLarge();
     files[page] = cleaned;
@@ -347,7 +379,7 @@ function buildCentralRecord(nameBuf, flags, crc, size, localOffset) {
 }
 
 export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect } =
     await prepareSiteAssets(baseUrl, opts);
   const fh = await open(outPath, 'wx');
   try {
@@ -425,7 +457,9 @@ export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
     }
     for (const page of pages) {
       const raw = await readFile(`public/${page}`, 'utf8');
-      const cleaned = Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
+      const cleaned = page === 'index.html' && homepageRedirect
+        ? homepageRedirect
+        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark }));
       await addBufferEntry(page, cleaned);
     }
     for (const item of diskFiles) {

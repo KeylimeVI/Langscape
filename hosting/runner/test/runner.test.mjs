@@ -23,7 +23,8 @@ import { sanitizeCustomCss } from '../themes/css-sanitize.mjs';
 import { THEME_PRESETS } from '../themes/registry.mjs';
 
 const note = body => strToU8(`---\npublish: true\ntitle: Demo\n---\n${body}`);
-const config = (fonts = [], treeAlignment = 'left') => strToU8(JSON.stringify({ fonts, treeAlignment }));
+const config = (fonts = [], treeAlignment = 'left', extra = {}) =>
+  strToU8(JSON.stringify({ fonts, treeAlignment, ...extra }));
 const archive = (files = {}, level = 0) => Buffer.from(zipSync({
   'langscape.json': config(), 'content/index.md': note('Home'), ...files,
 }, { level }));
@@ -153,6 +154,33 @@ test('only referenced local fonts and controlled metadata are accepted', () => {
   assert.throws(() => parseExport(archive({ 'content/Bad.base': strToU8('just a string') })), InvalidExport);
 });
 
+test('optional homepage and showProperties config are validated, while Quartz property controls are stripped', () => {
+  assert.equal(parseExport(archive({
+    'langscape.json': config([], 'left', { showProperties: false }),
+  })).config.showProperties, false);
+  assert.equal(parseExport(archive({
+    'langscape.json': config([], 'left', { homepage: 'Folder/Start.md' }),
+  })).config.homepage, 'Folder/Start.md');
+  assert.equal(parseExport(archive({
+    'langscape.json': config([], 'left', { homepage: 'content/Start.md' }),
+  })).config.homepage, 'content/Start.md');
+  for (const extra of [
+    { showProperties: 'false' }, { showProperties: 1 },
+    { homepage: '' }, { homepage: 5 }, { homepage: '/Start.md' },
+    { homepage: '../Start.md' }, { homepage: 'Start.txt' },
+    { homepage: 'Start' }, { homepage: 'Folder/' }, { homepage: 'Folder\\Start.md' },
+  ]) {
+    assert.throws(() => parseExport(archive({
+      'langscape.json': config([], 'left', extra),
+    })), InvalidExport, JSON.stringify(extra));
+  }
+  const cleaned = parseExport(archive({
+    'content/index.md': strToU8('---\nquartz-properties: false\nquartz-properties-collapse: true\nword: elen\n---\nBody'),
+  })).files.get('content/index.md');
+  assert.match(cleaned, /"word":"elen"/);
+  assert.doesNotMatch(cleaned, /quartz-properties/i);
+});
+
 async function start(t) {
   const server = createRunner().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -275,6 +303,118 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(html.includes('<button class="darkmode"'));
     assert(!files['static/theme.css']);
   }
+});
+
+test('hosted pages show safe properties by default, hide them on opt-out, collapse Explorer, border tables, and isolate tree failures', async t => {
+  const { post } = await start(t);
+  const body = [
+    'ds',
+    '{tree: S(NP, VP), VP}',
+    '{tree: S(NP(Det(the), N(cat)), VP(V(die)))}',
+    '',
+    '| Form | Gloss |',
+    '| --- | --- |',
+    '| apa | father |',
+    '',
+    '```',
+    '{tree: Code(Nope)}',
+    '```',
+    '',
+    '`inline',
+    '{tree: Inline(Nope)}',
+    '`',
+    '',
+  ].join('\n');
+  const shown = await post(archive({
+    'content/index.md': strToU8('---\nquartz-properties: false\nword: elen\ngloss: star\n---\n' + body),
+  }));
+  assert.equal(shown.status, 200, shown.ok ? '' : await shown.text());
+  const shownFiles = unzipSync(new Uint8Array(await shown.arrayBuffer()));
+  const shownHtml = strFromU8(shownFiles['index.html']);
+  assert(shownHtml.includes('data-behavior="collapse"'));
+  assert(shownHtml.includes('data-collapsed="collapsed"'));
+  assert(shownHtml.includes('data-savestate="false"'));
+  assert(shownHtml.includes('class="note-properties'));
+  assert(shownHtml.includes('data-property-key="word"'));
+  assert(shownHtml.includes('>elen<'));
+  assert(shownHtml.includes('data-property-key="gloss"'));
+  assert(shownHtml.includes('>star<'));
+  assert(shownHtml.includes('{tree: S(NP, VP), VP}'));
+  assert(shownHtml.includes('{tree: Code(Nope)}'));
+  assert(shownHtml.includes('{tree: Inline(Nope)}'));
+  assert.deepEqual(
+    [...shownHtml.matchAll(/aria-label="Syntax tree: ([^"]*)"/g)].map(match => match[1]),
+    ['S(NP(Det(the), N(cat)), VP(V(die)))'],
+  );
+  assert(shownHtml.includes('<table'));
+  const hostedCss = strFromU8(shownFiles['static/hosted.css']);
+  assert(hostedCss.includes('.page table th,.page table td{border:1px solid var(--gray)'));
+  assert(hostedCss.includes('.page table thead th{border-bottom:2px solid var(--darkgray)'));
+
+  const hidden = await post(archive({
+    'langscape.json': config([], 'left', { showProperties: false }),
+    'content/index.md': strToU8('---\nword: elen\ngloss: star\n---\nHidden properties body'),
+    'content/Dict.base': strToU8('views:\n  - type: table\n    name: Words\n    order:\n      - file.name\n      - word\n      - gloss\n'),
+  }));
+  assert.equal(hidden.status, 200, hidden.ok ? '' : await hidden.text());
+  const hiddenFiles = unzipSync(new Uint8Array(await hidden.arrayBuffer()));
+  const hiddenHtml = strFromU8(hiddenFiles['index.html']);
+  assert(!hiddenHtml.includes('note-properties'));
+  assert(!hiddenHtml.includes('data-property-key'));
+  assert(hiddenHtml.includes('Hidden properties body'));
+  const hiddenBase = strFromU8(hiddenFiles['dict.base.html']);
+  assert(hiddenBase.includes('elen'));
+  assert(hiddenBase.includes('star'));
+});
+
+test('an optional homepage redirects the root while preserving the target note and falling back when unavailable', async t => {
+  const { post, postWithTitle } = await start(t);
+  const withHomepage = config([], 'left', { homepage: 'content/Start.md' });
+  const response = await postWithTitle(archive({
+    'langscape.json': withHomepage,
+    'content/content/Start.md': strToU8('---\ntitle: Start\n---\nStart page'),
+    'content/Other/Note.md': strToU8('---\ntitle: Note\n---\nOther page'),
+  }), '127.0.0.1:8787/sites/demo', 'Homepage Test');
+  assert.equal(response.status, 200, response.ok ? '' : await response.text());
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  const index = strFromU8(files['index.html']);
+  assert(index.includes('http-equiv="refresh"'));
+  assert(index.includes('content="0; url=/sites/demo/content/start"'));
+  assert(index.includes('href="/sites/demo/content/start"'));
+  assert(strFromU8(files['content/start.html']).includes('Start page'));
+  assert(strFromU8(files['other/note.html']).includes('Other page'));
+
+  const fallback = await post(archive({
+    'langscape.json': config([], 'left', { homepage: 'Missing.md' }),
+    'content/index.md': note('Fallback home'),
+  }));
+  assert.equal(fallback.status, 200, fallback.ok ? '' : await fallback.text());
+  const fallbackIndex = strFromU8(unzipSync(new Uint8Array(await fallback.arrayBuffer()))['index.html']);
+  assert(fallbackIndex.includes('Fallback home'));
+  assert(!fallbackIndex.includes('http-equiv="refresh"'));
+
+  // A missing selection whose slug matches another note must not redirect to that note.
+  const slugMatch = await post(archive({
+    'langscape.json': config([], 'left', { homepage: 'Folder/A B.md' }),
+    'content/index.md': note('Slug match fallback'),
+    'content/Folder/A-B.md': note('Existing note'),
+  }));
+  assert.equal(slugMatch.status, 200, slugMatch.ok ? '' : await slugMatch.text());
+  const slugMatchIndex = strFromU8(unzipSync(new Uint8Array(await slugMatch.arrayBuffer()))['index.html']);
+  assert(slugMatchIndex.includes('Slug match fallback'));
+  assert(!slugMatchIndex.includes('http-equiv="refresh"'));
+
+  // Two existing sources with the same slug are ambiguous, so keep the normal root.
+  const collision = await post(archive({
+    'langscape.json': config([], 'left', { homepage: 'Folder/A B.md' }),
+    'content/index.md': note('Collision fallback'),
+    'content/Folder/A B.md': note('Spaced note'),
+    'content/Folder/A-B.md': note('Hyphenated note'),
+  }));
+  assert.equal(collision.status, 200, collision.ok ? '' : await collision.text());
+  const collisionIndex = strFromU8(unzipSync(new Uint8Array(await collision.arrayBuffer()))['index.html']);
+  assert(collisionIndex.includes('Collision fallback'));
+  assert(!collisionIndex.includes('http-equiv="refresh"'));
 });
 
 test('arbitrary content assets and unregistered fonts are served without publish metadata', async t => {
