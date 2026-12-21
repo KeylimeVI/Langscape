@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { Socket } from 'node:net';
 import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { configuration } from './configuration.mjs';
 import { extractExportFromFile, InvalidExport } from './input.mjs';
 import { SiteTooLarge, writeSiteZipToFile } from './output.mjs';
@@ -16,9 +17,22 @@ Socket.prototype.connect = offline;
 // scripts. We discard those scripts, so omit that step rather than granting
 // the renderer permission to spawn arbitrary processes.
 const renderer = new URL('./.engine/quartz/.quartz-cache/transpiled-build.mjs', import.meta.url);
+const rendererPath = fileURLToPath(renderer);
+const isRendererModule = (parentURL) => {
+  if (!parentURL) return false;
+  if (parentURL === renderer.href) return true;
+  try {
+    const parentPath = fileURLToPath(parentURL);
+    return process.platform === 'win32'
+      ? parentPath.toLowerCase() === rendererPath.toLowerCase()
+      : parentPath === rendererPath;
+  } catch {
+    return false;
+  }
+};
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === 'esbuild' && context.parentURL === renderer.href) {
+    if (specifier === 'esbuild' && isRendererModule(context.parentURL)) {
       return { shortCircuit: true, url: 'data:text/javascript,export const transform=()=>({code:""});export default {stop(){}}' };
     }
     return next(specifier, context);

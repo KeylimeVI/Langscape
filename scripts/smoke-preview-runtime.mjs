@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 
 const MARKER = 'LANGSCAPE_PREVIEW_SMOKE_OK';
@@ -160,12 +161,14 @@ function sleep(ms) {
   return new Promise(resolveSleep => setTimeout(resolveSleep, ms));
 }
 
-async function waitForReady(child, stdout, timeoutMs) {
+async function waitForReady(child, stdout, timeoutMs, spawnError = () => null) {
   const ready = /^http:\/\/127\.0\.0\.1:(\d+)\/preview\/([0-9a-f-]{36})\/\n/m;
   const started = Date.now();
   for (;;) {
     const match = ready.exec(stdout());
     if (match) return { url: match[0].slice(0, -1), port: Number(match[1]), secret: match[2] };
+    const failed = spawnError();
+    if (failed) throw new Error(`Preview could not be started: ${failed.message}`);
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`Preview exited before ready (${child.exitCode ?? child.signalCode}).`);
     }
@@ -173,6 +176,56 @@ async function waitForReady(child, stdout, timeoutMs) {
       throw new Error('Timed out waiting for the preview ready URL.');
     }
     await sleep(20);
+  }
+}
+
+// If local-preview.mjs exits before printing a ready URL, it deliberately
+// discards build-child output to protect real vault text. The smoke fixture is
+// synthetic, so rerun the same build child directly with its output captured.
+// This makes a Windows permission, path or module failure visible in CI.
+async function diagnoseBuild(root) {
+  let project;
+  try {
+    const job = await import(pathToFileURL(join(root, 'hosting', 'runner', 'job.mjs')).href);
+    project = await job.createBuildProject();
+    await writeFile(join(project.dir, 'source.zip'), fixtureExport());
+    const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
+    const child = spawn(join(root, nodeName),
+      job.buildArguments(project, '127.0.0.1:9/preview/diagnostic', 'Runtime Smoke', 'free'), {
+        cwd: project.cwd,
+        env: nodeEnvironment(project.dir),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const exit = await new Promise((resolveExit, rejectExit) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        rejectExit(new Error('Direct build diagnostic timed out.'));
+      }, 60_000);
+      child.once('error', error => {
+        clearTimeout(timer);
+        rejectExit(error);
+      });
+      child.once('close', (code, signal) => {
+        clearTimeout(timer);
+        resolveExit({ code, signal });
+      });
+    });
+    return {
+      exit,
+      stdout: stdout.slice(-2000),
+      stderr: stderr.slice(-4000),
+    };
+  } catch (error) {
+    return { error: error instanceof Error ? error.stack ?? error.message : String(error) };
+  } finally {
+    await project?.cleanup().catch(() => {});
   }
 }
 
@@ -196,6 +249,8 @@ async function smoke(root, args) {
   });
   let stdout = '';
   let stderr = '';
+  let spawnError = null;
+  child.once('error', error => { spawnError = error; });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', chunk => { stdout += chunk; });
@@ -213,9 +268,18 @@ async function smoke(root, args) {
     child.stdin.write(exportZip);
     let ready;
     try {
-      ready = await waitForReady(child, () => stdout, args.timeout);
+      ready = await waitForReady(child, () => stdout, args.timeout, () => spawnError);
     } catch (error) {
-      throw new Error(`${error.message}\nstdout: ${JSON.stringify(stdout)}\nstderr: ${stderr}`);
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed.catch(() => {});
+      const diagnosis = await diagnoseBuild(root);
+      throw new Error([
+        error.message,
+        `preview exit: ${child.exitCode ?? child.signalCode ?? 'unknown'}`,
+        `preview stdout: ${JSON.stringify(stdout)}`,
+        `preview stderr: ${JSON.stringify(stderr)}`,
+        `direct build: ${JSON.stringify(diagnosis)}`,
+      ].join('\n'));
     }
     assert.equal(ready.url, `http://127.0.0.1:${ready.port}/preview/${ready.secret}/`);
 
