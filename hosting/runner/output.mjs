@@ -1,5 +1,5 @@
 import { open, readFile, readdir, rm, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 import { parse, parseFragment, serializeOuter } from 'parse5';
@@ -11,6 +11,8 @@ import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
 
 export class SiteTooLarge extends Error {}
+// ZIP entries and URLs use `/` even if Node reports native Windows paths.
+const sitePath = (root, entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/');
 const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.css$/;
 const ENGINE_SCRIPT = /^(?:(?:prescript|postscript)-[a-f0-9]+\.js|static\/scripts\/script-\d+-[a-f0-9]+\.js|static\/resource-(?:before|after)-[a-f0-9]+\.js)$/;
 const RESERVED_OUTPUT = new Set(['static/fetch-data.js', 'static/hosted.css', 'static/theme.css']);
@@ -190,7 +192,7 @@ async function loadTrustedEngineScripts() {
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const abs = join(entry.parentPath, entry.name);
-    const rel = relative(enginePublic, abs).replace(/\\/g, '/');
+    const rel = sitePath(enginePublic, entry);
     if (!ENGINE_SCRIPT.test(rel)) continue;
     map[rel] = await readFile(abs);
     if (rel.startsWith('prescript-')) prescripts.push(rel);
@@ -218,7 +220,7 @@ async function homepageSlug(homepage) {
     if (!entry.isFile()) continue;
     const markdown = entry.name.toLowerCase().endsWith('.md');
     if (!markdown && !VIEW_FILE.test(entry.name)) continue;
-    const path = relative('content', join(entry.parentPath, entry.name)).replace(/\\/g, '/');
+    const path = sitePath('content', entry);
     const slug = markdown ? slugifyFilePath(path, true) : slugifyFilePath(path);
     if (path === homepage) targetSlug = slug;
     if (slug) counts.set(slug, (counts.get(slug) ?? 0) + 1);
@@ -278,7 +280,7 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   const emitted = await readdir('public', { recursive: true, withFileTypes: true });
   for (const entry of emitted) {
     if (entry.isDirectory()) continue;
-    const file = `${entry.parentPath}/${entry.name}`.slice('public/'.length);
+    const file = sitePath('public', entry);
     if (!entry.isFile() || !validPath(file)) throw new Error('Unexpected output path');
     if (stylesheet.test(file)) {
       styles.push(file);
