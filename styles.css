@@ -5829,9 +5829,7 @@ button.langscape-ps-phoneme-pill.is-clickable:hover {
 .langscape-ps-group-phonemes,
 .langscape-ps-phoneme-token,
 .langscape-ps-phoneme-pill,
-.langscape-ps-bar-label,
-.langscape-gloss-row-badge,
-.langscape-gloss-add-cmd {
+.langscape-ps-bar-label {
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -5997,14 +5995,51 @@ button.langscape-ps-phoneme-pill.is-clickable:hover {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
-.langscape-gloss-editor-preview {
-  padding: 2px 4px 10px;
+.langscape-gloss-editor-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 10px 4px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
+.langscape-gloss-editor-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .langscape-gloss-editor-preview .ling-gloss {
   margin-block: 0;
+}
+
+button.langscape-gloss-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+button.langscape-gloss-delete-btn:hover,
+button.langscape-gloss-delete-btn:focus-visible {
+  color: var(--text-error);
+  background: var(--background-modifier-hover);
+}
+
+button.langscape-gloss-delete-btn svg {
+  width: 15px;
+  height: 15px;
 }
 
 .langscape-gloss-editor-rows {
@@ -6083,15 +6118,16 @@ button.langscape-gloss-drag-handle svg {
 
 .langscape-gloss-row-badge {
   flex: 0 0 auto;
-  min-width: 3.1em;
-  padding: 2px 6px;
+  min-width: 7.4em;
+  padding: 3px 8px;
   border-radius: var(--radius-s);
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   color: var(--text-muted);
-  font-family: var(--font-monospace);
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   text-align: center;
+  white-space: nowrap;
   user-select: none;
 }
 
@@ -6201,12 +6237,12 @@ button.langscape-gloss-add-btn svg {
 }
 
 .langscape-gloss-add-menu {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 30;
-  min-width: 215px;
-  padding: 6px 4px 4px;
+  position: fixed;
+  z-index: var(--layer-menu, 65);
+  min-width: 150px;
+  max-height: min(320px, calc(100vh - 24px));
+  overflow-y: auto;
+  padding: 4px;
   display: none;
   flex-direction: column;
   gap: 2px;
@@ -6216,19 +6252,7 @@ button.langscape-gloss-add-btn svg {
   box-shadow: var(--shadow-s, 0 4px 14px rgba(0, 0, 0, 0.16));
 }
 
-/* Invisible hover bridge so moving pointer from '+' into menu never closes it */
-.langscape-gloss-add-menu::before {
-  content: "";
-  position: absolute;
-  top: -8px;
-  left: 0;
-  right: 0;
-  height: 8px;
-}
-
-.langscape-gloss-add-wrap:hover .langscape-gloss-add-menu,
-.langscape-gloss-add-wrap:focus-within .langscape-gloss-add-menu,
-.langscape-gloss-add-wrap.is-open .langscape-gloss-add-menu {
+.langscape-gloss-add-menu.is-open {
   display: flex;
 }
 
@@ -6237,7 +6261,7 @@ button.langscape-gloss-add-option {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 5px 8px;
+  padding: 5px 10px;
   border: 0;
   border-radius: var(--radius-s);
   background: transparent;
@@ -6253,46 +6277,7 @@ button.langscape-gloss-add-option:focus-visible {
   background: var(--background-modifier-hover);
 }
 
-.langscape-gloss-add-cmd {
-  flex: 0 0 auto;
-  min-width: 3.1em;
-  font-family: var(--font-monospace);
-  font-size: var(--font-ui-smaller);
-  color: var(--text-accent);
-}
-
 .langscape-gloss-add-label {
   flex: 1 1 auto;
   white-space: nowrap;
-}
-
-button.langscape-gloss-font-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background: var(--background-primary);
-  box-shadow: none;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  cursor: pointer;
-}
-
-button.langscape-gloss-font-btn:hover,
-button.langscape-gloss-font-btn:focus-visible {
-  color: var(--text-normal);
-  border-color: var(--interactive-accent);
-}
-
-.langscape-gloss-font-btn-icon {
-  display: inline-flex;
-  align-items: center;
-}
-
-.langscape-gloss-font-btn-icon svg {
-  width: 13px;
-  height: 13px;
 }

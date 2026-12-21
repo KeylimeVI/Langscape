@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { App } from "obsidian";
@@ -87,11 +87,37 @@ describe("gloss Live Preview interactive editor", () => {
     ).toHaveLength(3);
   });
 
-  it("supports adding line types via the bottom plus menu", () => {
+  it("renders short English labels with code names on hover and omits the bottom insert-font button", () => {
     const doc = "```gloss\n\\gla elen\n\\glb star\n```";
     const view = mountView(doc, "```gloss\n\\gla ".length);
 
-    const options = [...view.dom.querySelectorAll<HTMLButtonElement>(".langscape-gloss-add-option")];
+    expect(view.dom.querySelector(".langscape-gloss-font-btn")).toBeNull();
+
+    const badges = [...view.dom.querySelectorAll<HTMLElement>(".langscape-gloss-row-badge")];
+    expect(badges).toHaveLength(2);
+    expect(badges[0].textContent).toBe("Gloss line 1");
+    expect(badges[0].getAttribute("aria-label")).toBe("\\gla");
+    expect(badges[1].textContent).toBe("Gloss line 2");
+    expect(badges[1].getAttribute("aria-label")).toBe("\\glb");
+  });
+
+  it("supports adding line types via the floating body-portaled plus menu", () => {
+    const doc = "```gloss\n\\gla elen\n\\glb star\n```";
+    const view = mountView(doc, "```gloss\n\\gla ".length);
+
+    // Closed by default (not attached to document.body)
+    expect(document.body.querySelector(".langscape-gloss-add-menu")).toBeNull();
+
+    // Hovering '+' opens the floating menu on document.body so CodeMirror cannot clip it
+    const addBtn = view.dom.querySelector<HTMLButtonElement>(".langscape-gloss-add-btn")!;
+    addBtn.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+
+    const menu = document.body.querySelector<HTMLElement>(".langscape-gloss-add-menu");
+    expect(menu).not.toBeNull();
+    expect(menu?.parentElement).toBe(document.body);
+    expect(menu?.classList.contains("is-open")).toBe(true);
+
+    const options = [...menu!.querySelectorAll<HTMLButtonElement>(".langscape-gloss-add-option")];
     const commands = options.map((btn) => btn.dataset.command);
     expect(commands).toContain("glc");
     expect(commands).toContain("ft");
@@ -99,12 +125,58 @@ describe("gloss Live Preview interactive editor", () => {
     expect(commands).not.toContain("gla");
     expect(commands).not.toContain("glb");
 
+    const glcBtn = options.find((btn) => btn.dataset.command === "glc")!;
+    expect(glcBtn.textContent).toBe("Gloss line 3");
+    expect(glcBtn.getAttribute("aria-label")).toBe("\\glc");
+
     const ftBtn = options.find((btn) => btn.dataset.command === "ft")!;
+    expect(ftBtn.textContent).toBe("Translation");
+    expect(ftBtn.getAttribute("aria-label")).toBe("\\ft");
     ftBtn.click();
 
     expect(view.state.doc.toString()).toBe("```gloss\n\\gla elen\n\\glb star\n\\ft \n```");
+    expect(document.body.querySelector(".langscape-gloss-add-menu")).toBeNull();
     const inputs = view.dom.querySelectorAll<HTMLInputElement>(".langscape-gloss-row-input");
     expect(inputs).toHaveLength(3);
+  });
+
+  it("deletes empty glosses immediately and asks for confirmation when the gloss has text", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm");
+    try {
+      // Empty gloss (\gla and \glb have no text) deletes immediately without confirmation
+      const emptyDoc = "Before\n\n```gloss\n\\gla \n\\glb \n```\n\nAfter";
+      const emptyView = mountView(emptyDoc, emptyDoc.indexOf("\\gla "));
+      const emptyDeleteBtn = emptyView.dom.querySelector<HTMLButtonElement>(
+        ".langscape-gloss-delete-btn"
+      )!;
+      expect(emptyDeleteBtn).not.toBeNull();
+      emptyDeleteBtn.click();
+      await Promise.resolve();
+
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(emptyView.state.doc.toString()).toBe("Before\n\nAfter");
+
+      // Non-empty gloss asks for confirmation; cancelling keeps it, confirming deletes it
+      const filledDoc = "Before\n\n```gloss\n\\gla elen\n\\glb star\n```\n\nAfter";
+      const filledView = mountView(filledDoc, filledDoc.indexOf("\\gla "));
+      const filledDeleteBtn = filledView.dom.querySelector<HTMLButtonElement>(
+        ".langscape-gloss-delete-btn"
+      )!;
+
+      confirmSpy.mockReturnValueOnce(false);
+      filledDeleteBtn.click();
+      await Promise.resolve();
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(filledView.state.doc.toString()).toBe(filledDoc);
+
+      confirmSpy.mockReturnValueOnce(true);
+      filledDeleteBtn.click();
+      await Promise.resolve();
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      expect(filledView.state.doc.toString()).toBe("Before\n\nAfter");
+    } finally {
+      confirmSpy.mockRestore();
+    }
   });
 
   it("supports reordering lines via the left drag handle and keyboard fallback", () => {

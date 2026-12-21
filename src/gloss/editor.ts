@@ -25,10 +25,10 @@ import {
 } from "../../hosting/runner/gloss/index.mjs";
 import type { FontRecord } from "../fonts/css";
 import type { FontManager } from "../fonts/manager";
-import { FontPickerModal } from "../fonts/modal";
 import { findFontSpans, formatFontSpan } from "../fonts/spans";
 import { t, type TranslationKey } from "../i18n";
 import { formatFontMenuTitle } from "../ui/menus";
+import { confirmAction } from "../ui/modals";
 import { isLingGlossActive } from "./coexistence";
 import { findGlossFences, type GlossFence } from "./fences";
 import { renderGlossIntoElement } from "./render";
@@ -122,6 +122,37 @@ function visibleRowsFor(source: string): VisibleGlossRow[] {
     }
   }
   return visible;
+}
+
+function hasGlossText(source: string): boolean {
+  return glossRows(source).some(
+    (row) => row.kind !== "blank" && row.value.trim().length > 0
+  );
+}
+
+function deleteGlossFence(view: EditorView, fence: GlossFence): void {
+  const doc = view.state.doc;
+  let from = Math.max(0, Math.min(fence.from, doc.length));
+  let to = Math.max(from, Math.min(fence.to, doc.length));
+  if (to < doc.length && doc.sliceString(to, to + 1) === "\n") {
+    to += 1;
+    if (
+      from >= 2 &&
+      doc.sliceString(from - 2, from) === "\n\n" &&
+      to < doc.length &&
+      doc.sliceString(to, to + 1) === "\n"
+    ) {
+      to += 1;
+    }
+  } else if (from > 0 && doc.sliceString(from - 1, from) === "\n") {
+    from -= 1;
+  }
+  view.dispatch({
+    changes: { from, to, insert: "" },
+    selection: { anchor: from },
+    scrollIntoView: true,
+  });
+  view.focus();
 }
 
 function availableAddCommands(kind: GlossKind, rows: readonly VisibleGlossRow[]): string[] {
@@ -289,15 +320,18 @@ class GlossEditController {
   fence: GlossFence;
   private fontVersion: number;
   private readonly previewEl: HTMLElement;
+  private readonly deleteBtnEl: HTMLButtonElement;
   private readonly rowsEl: HTMLElement;
   private readonly addWrapEl: HTMLElement;
   private readonly addBtnEl: HTMLButtonElement;
   private readonly addMenuEl: HTMLElement;
-  private readonly fontBtnEl: HTMLButtonElement;
   private mountedRows: MountedRow[] = [];
-  private lastFocusedRowIndex = 0;
   private dragCleanup: (() => void) | null = null;
+  private addMenuOpen = false;
+  private addMenuPinned = false;
+  private addMenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onDocPointerDown: (event: PointerEvent) => void;
+  private readonly onWinScrollOrResize: (event: Event) => void;
 
   constructor(
     readonly dom: HTMLElement,
@@ -310,10 +344,32 @@ class GlossEditController {
     this.fence = fence;
     this.fontVersion = fontVersion;
     const doc = dom.ownerDocument;
+    const win = doc.defaultView;
+
+    const headerEl = doc.createElement("div");
+    headerEl.className = "langscape-gloss-editor-header";
+    dom.appendChild(headerEl);
 
     this.previewEl = doc.createElement("div");
     this.previewEl.className = "langscape-gloss-editor-preview";
-    dom.appendChild(this.previewEl);
+    headerEl.appendChild(this.previewEl);
+
+    this.deleteBtnEl = doc.createElement("button");
+    this.deleteBtnEl.type = "button";
+    this.deleteBtnEl.className = "langscape-gloss-delete-btn";
+    this.deleteBtnEl.setAttribute("aria-label", t("gloss.deleteGloss"));
+    this.deleteBtnEl.setAttribute("data-tooltip-position", "top");
+    safeSetIcon(this.deleteBtnEl, "trash-2", "×");
+    this.deleteBtnEl.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    this.deleteBtnEl.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.deleteGloss();
+    });
+    headerEl.appendChild(this.deleteBtnEl);
 
     this.rowsEl = doc.createElement("div");
     this.rowsEl.className = "langscape-gloss-editor-rows";
@@ -331,67 +387,103 @@ class GlossEditController {
     this.addBtnEl.type = "button";
     this.addBtnEl.className = "langscape-gloss-add-btn";
     this.addBtnEl.setAttribute("aria-label", t("gloss.addLine"));
+    this.addBtnEl.setAttribute("data-tooltip-position", "top");
     this.addBtnEl.setAttribute("aria-haspopup", "menu");
     this.addBtnEl.setAttribute("aria-expanded", "false");
-    this.addBtnEl.title = t("gloss.addLine");
     safeSetIcon(this.addBtnEl, "plus", "+");
     this.addBtnEl.addEventListener("mousedown", (event) => {
       event.preventDefault();
       event.stopPropagation();
     });
+    this.addBtnEl.addEventListener("mouseenter", () => {
+      this.cancelAddMenuClose();
+      this.setAddMenuOpen(true);
+    });
+    this.addBtnEl.addEventListener("mouseleave", () => {
+      if (!this.addMenuPinned) {
+        this.scheduleAddMenuClose();
+      }
+    });
     this.addBtnEl.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const open = !this.addWrapEl.classList.contains("is-open");
-      this.setAddMenuOpen(open);
+      if (this.addMenuOpen && this.addMenuPinned) {
+        this.setAddMenuOpen(false);
+      } else {
+        this.addMenuPinned = true;
+        this.setAddMenuOpen(true);
+      }
+    });
+    this.addBtnEl.addEventListener("keydown", (event) => {
+      const kb = event as KeyboardEvent;
+      if (kb.key === "ArrowDown" || kb.key === "Enter" || kb.key === " ") {
+        kb.preventDefault();
+        kb.stopPropagation();
+        this.addMenuPinned = true;
+        this.setAddMenuOpen(true);
+        const first = this.addMenuEl.querySelector<HTMLButtonElement>(".langscape-gloss-add-option");
+        first?.focus();
+      } else if (kb.key === "Escape") {
+        kb.preventDefault();
+        kb.stopPropagation();
+        this.setAddMenuOpen(false);
+      }
     });
     this.addWrapEl.appendChild(this.addBtnEl);
 
     this.addMenuEl = doc.createElement("div");
     this.addMenuEl.className = "langscape-gloss-add-menu";
     this.addMenuEl.setAttribute("role", "menu");
-    this.addWrapEl.appendChild(this.addMenuEl);
-
-    this.fontBtnEl = doc.createElement("button");
-    this.fontBtnEl.type = "button";
-    this.fontBtnEl.className = "langscape-gloss-font-btn";
-    this.fontBtnEl.title = t("gloss.insertFont");
-    this.fontBtnEl.setAttribute("aria-label", t("gloss.insertFont"));
-    const fontIcon = doc.createElement("span");
-    fontIcon.className = "langscape-gloss-font-btn-icon";
-    safeSetIcon(fontIcon, "type", "Aa");
-    const fontText = doc.createElement("span");
-    fontText.textContent = t("gloss.insertFont");
-    this.fontBtnEl.append(fontIcon, fontText);
-    this.fontBtnEl.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
+    this.addMenuEl.addEventListener("mouseenter", () => {
+      this.cancelAddMenuClose();
     });
-    this.fontBtnEl.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.openFontPicker();
+    this.addMenuEl.addEventListener("mouseleave", () => {
+      if (!this.addMenuPinned) {
+        this.scheduleAddMenuClose();
+      }
     });
-    footerEl.appendChild(this.fontBtnEl);
+    this.addMenuEl.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setAddMenuOpen(false);
+        this.addBtnEl.focus();
+      }
+    });
 
     this.onDocPointerDown = (event: PointerEvent) => {
-      if (!this.addWrapEl.contains(event.target as Node | null)) {
+      const target = event.target as Node | null;
+      if (!this.addWrapEl.contains(target) && !this.addMenuEl.contains(target)) {
         this.setAddMenuOpen(false);
       }
     };
+    this.onWinScrollOrResize = (event: Event) => {
+      if (!this.addMenuOpen) return;
+      if (event.type === "scroll" && this.addMenuEl.contains(event.target as Node | null)) {
+        return;
+      }
+      this.setAddMenuOpen(false);
+    };
     doc.addEventListener("pointerdown", this.onDocPointerDown, true);
+    win?.addEventListener("scroll", this.onWinScrollOrResize, true);
+    win?.addEventListener("resize", this.onWinScrollOrResize);
 
     this.renderPreview();
     this.rebuildRows();
     this.rebuildAddMenu();
-    this.syncFontButton();
     this.applyInitialFocus();
   }
 
   destroy(): void {
     this.dragCleanup?.();
     this.dragCleanup = null;
-    this.dom.ownerDocument.removeEventListener("pointerdown", this.onDocPointerDown, true);
+    this.cancelAddMenuClose();
+    this.addMenuEl.remove();
+    const doc = this.dom.ownerDocument;
+    const win = doc.defaultView;
+    doc.removeEventListener("pointerdown", this.onDocPointerDown, true);
+    win?.removeEventListener("scroll", this.onWinScrollOrResize, true);
+    win?.removeEventListener("resize", this.onWinScrollOrResize);
   }
 
   sync(fence: GlossFence, fontVersion: number, view: EditorView): void {
@@ -404,9 +496,6 @@ class GlossEditController {
     if (sourceChanged || fontChanged) {
       this.renderPreview();
     }
-    if (fontChanged) {
-      this.syncFontButton();
-    }
     if (sourceChanged) {
       this.syncRows();
       this.rebuildAddMenu();
@@ -414,13 +503,87 @@ class GlossEditController {
     this.applyPendingFocus();
   }
 
-  private setAddMenuOpen(open: boolean): void {
-    this.addWrapEl.classList.toggle("is-open", open);
-    this.addBtnEl.setAttribute("aria-expanded", open ? "true" : "false");
+  private cancelAddMenuClose(): void {
+    if (this.addMenuCloseTimer !== null) {
+      clearTimeout(this.addMenuCloseTimer);
+      this.addMenuCloseTimer = null;
+    }
   }
 
-  private syncFontButton(): void {
-    this.fontBtnEl.hidden = this.manager.list().length === 0;
+  private scheduleAddMenuClose(): void {
+    this.cancelAddMenuClose();
+    this.addMenuCloseTimer = setTimeout(() => {
+      this.addMenuCloseTimer = null;
+      this.setAddMenuOpen(false);
+    }, 180);
+  }
+
+  private setAddMenuOpen(open: boolean): void {
+    this.cancelAddMenuClose();
+    this.addMenuOpen = open;
+    if (!open) {
+      this.addMenuPinned = false;
+      this.addWrapEl.classList.remove("is-open");
+      this.addMenuEl.classList.remove("is-open");
+      this.addBtnEl.setAttribute("aria-expanded", "false");
+      if (this.addMenuEl.isConnected) {
+        this.addMenuEl.remove();
+      }
+      return;
+    }
+
+    const doc = this.dom.ownerDocument;
+    if (!this.addMenuEl.isConnected) {
+      doc.body.appendChild(this.addMenuEl);
+    }
+    this.addWrapEl.classList.add("is-open");
+    this.addMenuEl.classList.add("is-open");
+    this.addBtnEl.setAttribute("aria-expanded", "true");
+    this.positionAddMenu();
+  }
+
+  private positionAddMenu(): void {
+    const win = this.dom.ownerDocument.defaultView;
+    const btnRect = this.addBtnEl.getBoundingClientRect();
+    const menuRect = this.addMenuEl.getBoundingClientRect();
+    const vw = win?.innerWidth || 1024;
+    const vh = win?.innerHeight || 768;
+    const gap = 6;
+    const menuWidth = menuRect.width || 180;
+    const menuHeight = menuRect.height || 200;
+
+    const spaceBelow = vh - btnRect.bottom - gap;
+    const spaceAbove = btnRect.top - gap;
+    let top: number;
+    if (spaceBelow >= menuHeight || spaceBelow >= spaceAbove) {
+      top = btnRect.bottom + gap;
+    } else {
+      top = Math.max(8, btnRect.top - gap - menuHeight);
+    }
+    const left = Math.max(8, Math.min(btnRect.left, vw - menuWidth - 8));
+
+    this.addMenuEl.style.top = `${Math.round(top)}px`;
+    this.addMenuEl.style.left = `${Math.round(left)}px`;
+  }
+
+  private async deleteGloss(): Promise<void> {
+    this.setAddMenuOpen(false);
+    if (hasGlossText(this.fence.source)) {
+      let confirmed = false;
+      if (this.app) {
+        confirmed = await confirmAction(this.app, {
+          title: t("gloss.deleteConfirmTitle"),
+          body: t("gloss.deleteConfirmBody"),
+          confirmText: t("gloss.deleteConfirmAction"),
+          warning: true,
+        });
+      } else {
+        confirmed =
+          this.dom.ownerDocument.defaultView?.confirm?.(t("gloss.deleteConfirmBody")) ?? true;
+      }
+      if (!confirmed || !this.dom.isConnected) return;
+    }
+    deleteGlossFence(this.view, this.fence);
   }
 
   private renderPreview(): void {
@@ -512,12 +675,17 @@ class GlossEditController {
       const badge = doc.createElement("span");
       badge.className = "langscape-gloss-row-badge";
       if (row.kind === "command") {
-        badge.textContent = `\\${row.command}${row.star ? "*" : ""}`;
-        badge.title = commandLabel(row.command);
+        const codeName = `\\${row.command}${row.star ? "*" : ""}`;
+        badge.textContent = row.star ? `${commandLabel(row.command)}*` : commandLabel(row.command);
+        badge.setAttribute("aria-label", codeName);
+        badge.setAttribute("data-tooltip-position", "top");
+        badge.dataset.command = row.command;
       } else if (row.kind === "comment") {
-        badge.textContent = "#";
+        badge.textContent = t("gloss.rowComment");
+        badge.setAttribute("aria-label", "#");
+        badge.setAttribute("data-tooltip-position", "top");
       } else {
-        badge.textContent = "raw";
+        badge.textContent = t("gloss.rowRaw");
       }
       rowEl.appendChild(badge);
 
@@ -584,7 +752,6 @@ class GlossEditController {
       };
 
       input.addEventListener("focus", () => {
-        this.lastFocusedRowIndex = this.mountedRows.indexOf(mounted);
         activeGlossInputs.set(doc, target);
       });
 
@@ -648,17 +815,15 @@ class GlossEditController {
       option.type = "button";
       option.className = "langscape-gloss-add-option";
       option.setAttribute("role", "menuitem");
+      option.setAttribute("aria-label", `\\${command}`);
+      option.setAttribute("data-tooltip-position", "right");
       option.dataset.command = command;
-
-      const cmdSpan = doc.createElement("span");
-      cmdSpan.className = "langscape-gloss-add-cmd";
-      cmdSpan.textContent = `\\${command}`;
 
       const labelSpan = doc.createElement("span");
       labelSpan.className = "langscape-gloss-add-label";
       labelSpan.textContent = commandLabel(command);
 
-      option.append(cmdSpan, labelSpan);
+      option.append(labelSpan);
       option.addEventListener("mousedown", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -986,43 +1151,9 @@ class GlossEditController {
     menu.showAtMouseEvent(event);
   }
 
-  private openFontPicker(): void {
-    if (!this.app || this.manager.list().length === 0 || this.mountedRows.length === 0) return;
-    const rowIdx = Math.max(0, Math.min(this.lastFocusedRowIndex, this.mountedRows.length - 1));
-    const mounted = this.mountedRows[rowIdx];
-    const input = mounted.input;
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
-    const initialText = input.value.slice(start, end);
-
-    const target: ActiveGlossInputTarget = {
-      input,
-      view: this.view,
-      commitValue: (nextValue) => {
-        const updated = updateGlossRowValue(this.fence.source, mounted.actualIndex, nextValue);
-        if (!updated) return;
-        const from = this.fence.bodyFrom + updated.from;
-        const to = this.fence.bodyFrom + updated.to;
-        this.view.dispatch({
-          changes: { from, to, insert: updated.insert },
-          selection: { anchor: Math.max(this.fence.from + 1, from + updated.insert.length) },
-        });
-      },
-    };
-
-    new FontPickerModal(this.app, {
-      manager: this.manager,
-      initialText,
-      onChoose: (markup) => {
-        insertFontIntoGlossInput(target, markup);
-      },
-    }).open();
-  }
-
   private focusRow(visibleIndex: number, caret?: number): void {
     const target = this.mountedRows[visibleIndex];
     if (!target) return;
-    this.lastFocusedRowIndex = visibleIndex;
     target.input.focus();
     const pos =
       caret !== undefined
