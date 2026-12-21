@@ -1,14 +1,10 @@
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
-import { access, mkdir, mkdtemp, open, rm, stat, symlink } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { limitsForPlan, validBaseUrl, validPlan, validTitle } from './input.mjs';
-
-const root = import.meta.dirname;
-const engine = join(root, '.engine');
+import { limitsForPlan, validBaseUrl, validPlan, validTitle } from './options.mjs';
+import { assertEnginePrepared, createBuildProject, runBuildChild } from './job.mjs';
 
 function fail(res, status, error) {
   if (res.headersSent || res.destroyed) return;
@@ -71,81 +67,50 @@ async function streamFileToResponse(filePath, fileSize, res, onSent) {
 
 async function runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy) {
   const limits = limitsForPlan(plan);
-  const job = await mkdtemp(join(tmpdir(), 'langscape-'));
-  const cwd = join(job, 'project');
-  let cleaned = false;
-  const cleanup = async () => {
-    if (cleaned) return;
-    cleaned = true;
-    await rm(job, { recursive: true, force: true });
-  };
+  const project = await createBuildProject();
   try {
-    const ok = await streamRequestToFile(req, join(job, 'source.zip'), limits.inputLimit);
+    const ok = await streamRequestToFile(req, join(project.dir, 'source.zip'), limits.inputLimit);
     if (!ok) {
-      await cleanup();
+      await project.cleanup();
       releaseBusy();
       return fail(res, 413, plan === 'paid' ? 'Export exceeds 1 GiB.' : 'Export exceeds 10 MB.');
     }
     if (res.destroyed) return;
 
-    await mkdir(cwd);
-    // Quartz clears shadowed npm packages in this scratch namespace on load.
-    const writable = ['content', 'langscape-fonts', 'public', '.quartz/plugins/@quartz-community'];
-    for (const name of writable) await mkdir(join(cwd, name), { recursive: true });
-    // Read-only dependencies, never linked from inside content or public.
-    for (const name of ['quartz', '.quartz/plugins/langscape-quartz', 'package.json', 'node_modules']) {
-      await symlink(join(engine, name), join(cwd, name));
-    }
-    if (res.destroyed) return;
-
-    const maxOldSpace = plan === 'paid' ? 1024 : 256;
-    const deadline = plan === 'paid' ? 180_000 : 30_000;
-    const child = spawn(process.execPath, [
-      `--max-old-space-size=${maxOldSpace}`, '--permission', '--allow-addons', // Quartz uses native lightningcss.
-      `--allow-fs-read=${root}`, `--allow-fs-read=${job}`,
-      ...[...writable, 'langscape.json', 'quartz.config.yaml'].map(name =>
-        `--allow-fs-write=${join(cwd, name)}`),
-      `--allow-fs-write=${join(job, 'result.zip')}`, join(root, 'build.mjs'), baseUrl,
-      pageTitle, plan,
-    ], { cwd, stdio: 'ignore', env: { CI: 'true', HOME: job, TMPDIR: job, TZ: 'UTC' } });
-    // No inherited credentials, shell, child process or worker permission.
-    const abort = () => child.kill('SIGKILL');
-    res.on('close', abort);
-    const timer = setTimeout(abort, deadline);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (res.destroyed) controller.abort();
+    else res.on('close', abort);
     let code;
     try {
-      code = await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', resolve);
-      });
+      code = await runBuildChild({ project, baseUrl, pageTitle, plan, signal: controller.signal });
     } finally {
-      clearTimeout(timer);
       res.off('close', abort);
     }
     if (res.destroyed) return;
 
     if (code === 2) {
-      await cleanup();
+      await project.cleanup();
       releaseBusy();
       return fail(res, 400, 'Invalid Langscape export. Check published notes, fonts and file paths.');
     }
     if (code === 3) {
-      await cleanup();
+      await project.cleanup();
       releaseBusy();
       return fail(res, 413, plan === 'paid'
         ? 'Built site exceeds 1 GiB or 10,000 files.'
         : 'Built site exceeds 20 MiB or 750 files.');
     }
     if (code !== 0) {
-      await cleanup();
+      await project.cleanup();
       releaseBusy();
       return fail(res, 422, 'Quartz could not build this site within the allowed resources.');
     }
 
-    const resultPath = join(job, 'result.zip');
+    const resultPath = join(project.dir, 'result.zip');
     const { size: resultSize } = await stat(resultPath);
     if (resultSize > limits.outputLimit) {
-      await cleanup();
+      await project.cleanup();
       releaseBusy();
       return fail(res, 413, plan === 'paid'
         ? 'Built site exceeds 1 GiB or 10,000 files.'
@@ -159,7 +124,7 @@ async function runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy) {
     });
     await streamFileToResponse(resultPath, resultSize, res, releaseBusy);
   } finally {
-    await cleanup();
+    await project.cleanup();
   }
 }
 
@@ -211,7 +176,7 @@ export function createRunner() {
 }
 
 if (import.meta.main) {
-  await access(join(engine, 'quartz/.quartz-cache/transpiled-build.mjs'));
+  await assertEnginePrepared();
   const port = Number(process.env.PORT ?? 8080);
   createRunner().listen(port, process.env.HOST ?? '127.0.0.1', () => console.log(`Quartz runner listening on port ${port}`));
 }

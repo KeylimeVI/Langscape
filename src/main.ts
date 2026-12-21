@@ -44,6 +44,7 @@ import { addLangscapeFileMenu, addLangscapeNoteMenu, isEditorInTableCell } from 
 import { AddPropertyModal } from "./ui/property-modal";
 import { QuartzExportModal } from "./quartz/modal";
 import { PublishModal } from "./quartz/publish-modal";
+import { LocalPreview } from "./quartz/local-preview";
 import { insertAudioEmbed } from "./audio/media";
 import { AudioRecorderModal } from "./audio/recorder-modal";
 import { AudioFilePickerModal } from "./audio/select-modal";
@@ -62,6 +63,7 @@ export default class LangscapePlugin extends Plugin {
   private fontDomDecorator: FontDomDecorator | null = null;
   private readonly clipboardCleanups = new Map<Document, () => void>();
   lexurgy?: LexurgyService;
+  readonly localPreview = Platform.isDesktopApp ? new LocalPreview() : undefined;
   private testWordsSaveTimer: number | null = null;
   private fontRefreshTimer: number | null = null;
 
@@ -153,6 +155,7 @@ export default class LangscapePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.localPreview?.stop();
     if (this.testWordsSaveTimer) window.clearTimeout(this.testWordsSaveTimer);
     if (this.fontRefreshTimer) window.clearTimeout(this.fontRefreshTimer);
     for (const cleanup of this.clipboardCleanups.values()) cleanup();
@@ -529,7 +532,7 @@ export default class LangscapePlugin extends Plugin {
     this.addCommand({
       id: "publish-with-langscape",
       name: t("publish.command"),
-      callback: () => new PublishModal(this.app, this.fontManager.list(), this.settings.treeAlignment).open(),
+      callback: () => new PublishModal(this.app, this.fontManager.list(), this.settings.treeAlignment, this.localPreview).open(),
     });
 
     this.addCommand({

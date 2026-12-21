@@ -1,6 +1,6 @@
 ---
 name: langscape-hosted-rendering
-description: Debug, change, or verify the Quartz renderer used by Langscape publishing, including missing syntax trees, Explorer behavior, homepage selection, and Markdown properties.
+description: Debug, change, or verify the Quartz renderer used by Langscape publishing and desktop localhost preview, including missing syntax trees, Explorer behavior, homepage selection, and Markdown properties.
 ---
 
 # Langscape hosted rendering
@@ -11,5 +11,7 @@ description: Debug, change, or verify the Quartz renderer used by Langscape publ
 - **Verify:** Run `npm --prefix hosting/runner test` against the prepared pinned engine. The mixed-paragraph integration test builds real Quartz and checks for both rendered SVG-tree markup and the untouched invalid/code lines. The Docker build runs the same tests offline. After deploying, use an unlisted preview with synthetic notes to check the live image, not just the catalogue status.
 
 Publish options live in `.langscape/publish.json` in the vault. The upload carries only the active `homepage` and a non-default `showProperties` flag in `langscape.json`, not the local exclusions. A custom homepage opens the existing rendered note by its normal slug, so relative links still resolve. The property toggle changes rendering, not the data available to Bases or the contents of the upload.
+
+Desktop preview runs `hosting/local-preview.mjs` with system Node 24 and the same prepared engine as hosting. A plain HTML file, a custom Quartz checkout, or the runner's private `/build` endpoint alone won't reproduce the site's navigation and scripts. Use the [desktop setup guide](../../../docs/quartz.md#desktop-preview-setup); the plugin streams one ZIP to stdin and holds the pipe open for the preview lifetime. The companion prints a scoped `127.0.0.1` URL only after the build succeeds. A local failure must never fall back to the hosted upload. After setup, run `node --test hosting/tests/local-preview.test.mjs` (with hosting test dependencies installed) to verify real Quartz paths, scripts, media, and cleanup on EOF; check it did not skip the engine-dependent cases.
 
 Use `langscape-homelab-tools` for Docker/Wrangler access. Already published snapshots are static; use a fresh preview or republish to verify a renderer change.

@@ -15,10 +15,12 @@ import {
   savedEndpoint, savedInvite, type Publisher, type SiteMetadata, type UploadProgress,
 } from "./publish-client";
 import { formatBytes } from "./format-bytes";
+import { LOCAL_PREVIEW_SETUP_URL, readLocalPreviewSetup, saveLocalPreviewSetup, type LocalPreview } from "./local-preview";
 import { CUSTOM_CSS_LIMIT, DEFAULT_THEME_PRESETS, EMPTY_THEME, isValidHexColor, type SiteTheme } from "./themes";
 
 export interface PublishPanelOptions {
   isDisposed?: () => boolean;
+  localPreview?: LocalPreview;
 }
 
 export interface PublishPanelController {
@@ -110,24 +112,39 @@ export function renderPublishPanel(
   let disposed = false;
   const isClosed = () => disposed || (options?.isDisposed?.() ?? false);
   const resolveFonts = () => typeof fontsOrGetter === "function" ? fontsOrGetter() : fontsOrGetter;
+  const localPreview = options?.localPreview;
   let closeTransient: (() => void) | null = null;
 
-  async function loadEditor(publisher: Publisher) {
+  async function loadEditor(publisher: Publisher | null, connectionStatus = "") {
     const [plan, config] = await Promise.all([
       planQuartzExport(app, resolveFonts(), alignment),
       readPublishConfig(app),
     ]);
-    const bgImages = publisher.site.plan === "paid" ? await listThemeBackgroundImages(app) : [];
+    const bgImages = publisher?.site.plan === "paid" ? await listThemeBackgroundImages(app) : [];
     if (isClosed()) return;
     renderEditor(publisher, plan, bgImages, config);
+    if (!publisher) {
+      const online = section(container, t("publish.onlinePublishing"));
+      renderOnboarding(online, connectionStatus);
+    }
   }
 
-  function renderOnboarding(initialStatus = "") {
+  async function showDisconnected(initialStatus = "") {
     if (isClosed()) return;
     closeTransient?.();
     closeTransient = null;
     container.empty();
-    const connection = container.createEl("fieldset", { cls: "langscape-publish-card langscape-publish-onboarding" });
+    if (localPreview) {
+      const status = container.createDiv({ cls: "langscape-publish-status", text: t("quartz.scanning") });
+      try { await loadEditor(null, initialStatus); }
+      catch (error) { status.textContent = describeError(error); }
+    } else {
+      renderOnboarding(container, initialStatus);
+    }
+  }
+
+  function renderOnboarding(parent: HTMLElement, initialStatus: string) {
+    const connection = parent.createEl("fieldset", { cls: "langscape-publish-card langscape-publish-onboarding" });
     connection.createDiv({ cls: "langscape-publish-onboarding-title", text: t("publish.onboardingTitle") });
     hint(connection, t("publish.onboardingDesc"));
 
@@ -155,7 +172,9 @@ export function renderPublishPanel(
 
     const refreshInvite = () => {
       invite.value = "";
-      invite.placeholder = hasSavedInvite(app, endpoint.value) ? t("publish.savedInvite") : "";
+      const saved = hasSavedInvite(app, endpoint.value);
+      invite.placeholder = saved ? t("publish.savedInvite") : "";
+      enableFree.textContent = t(saved ? "publish.reconnect" : "publish.enableFree");
     };
     refreshInvite();
     endpoint.addEventListener("input", refreshInvite);
@@ -179,19 +198,24 @@ export function renderPublishPanel(
       }
     };
 
-    enableFree.addEventListener("click", () => void authenticate("claim"));
+    enableFree.addEventListener("click", () => void authenticate(hasSavedInvite(app, endpoint.value) ? "connect" : "claim"));
     connect.addEventListener("click", () => void authenticate("connect"));
   }
 
   function renderEditor(
-    publisher: Publisher, initialPlan: QuartzExport, bgImages: TFile[], initialConfig: PublishConfig
+    publisher: Publisher | null, initialPlan: QuartzExport, bgImages: TFile[], initialConfig: PublishConfig
   ) {
     if (isClosed()) return;
     closeTransient?.();
     closeTransient = null;
     container.empty();
     let plan = initialPlan;
-    const { site, origin } = publisher;
+    const site: Publisher["site"] = publisher?.site ?? {
+      title: (app.vault.getName?.() || "Langscape").slice(0, 80),
+      slug: "", url: "", published: false, description: "", tags: [], folders: [], listed: false,
+      limit: 10_000_000, maxFiles: 750, plan: "free",
+    };
+    const origin = publisher?.origin ?? "";
     const isPaid = site.plan === "paid";
     const canCustomSlug = site.canCustomSlug ?? isPaid;
     let storageKey = `langscape-publish:${origin}:${site.slug}`;
@@ -219,7 +243,7 @@ export function renderPublishPanel(
     const headerMain = header.createDiv({ cls: "langscape-publish-header-main" });
     const live = headerMain.createDiv({ cls: "langscape-publish-site" });
     const badges = headerMain.createDiv({ cls: "langscape-publish-badges" });
-    badges.createSpan({
+    if (publisher) badges.createSpan({
       cls: `langscape-publish-plan${isPaid ? " is-paid" : ""}`,
       text: t(isPaid ? "publish.planPaid" : "publish.planFree"),
     });
@@ -257,17 +281,18 @@ export function renderPublishPanel(
     });
     setIcon(showPropertiesCheck, "check");
     showPropertiesItem.createSpan({ text: t("publish.showProperties") });
-    const copyTokenBtn = menu.createEl("button", {
+    const menuAction = (text: string) => menu.createEl("button", {
       cls: "langscape-publish-menu-item",
       attr: { type: "button", role: "menuitem" },
-      text: t("publish.copyToken"),
+      text,
     });
-    const disconnectBtn = menu.createEl("button", {
-      cls: "langscape-publish-menu-item",
-      attr: { type: "button", role: "menuitem" },
-      text: t("publish.disconnect"),
-    });
-    const menuItems = [showPropertiesItem, copyTokenBtn, disconnectBtn];
+    const webPreviewItem = localPreview && publisher ? menuAction(t("publish.preview")) : null;
+    const localSetupItem = localPreview ? menuAction(t("publish.localPreviewSetup")) : null;
+    const copyTokenBtn = publisher ? menuAction(t("publish.copyToken")) : null;
+    const disconnectBtn = publisher ? menuAction(t("publish.disconnect")) : null;
+    const menuItems = [showPropertiesItem, webPreviewItem, localSetupItem, copyTokenBtn, disconnectBtn]
+      .filter((item): item is HTMLButtonElement => !!item);
+    const enabledMenuItems = () => menuItems.filter((item) => !item.disabled);
     const ownerDocument = container.ownerDocument;
     const onOutsidePointer = (event: MouseEvent) => {
       if (!menuWrap.contains(event.target as Node)) closeMenu();
@@ -291,7 +316,8 @@ export function renderPublishPanel(
       moreButton.setAttr("aria-expanded", "true");
       ownerDocument.addEventListener("mousedown", onOutsidePointer, true);
       ownerDocument.addEventListener("keydown", onDocumentKeyDown);
-      if (focusItem) menuItems[focusItem === "first" ? 0 : menuItems.length - 1].focus();
+      const enabled = enabledMenuItems();
+      if (focusItem) enabled[focusItem === "first" ? 0 : enabled.length - 1]?.focus();
     };
     closeTransient = () => closeMenu();
     moreButton.addEventListener("click", () => {
@@ -305,14 +331,15 @@ export function renderPublishPanel(
       }
     });
     menu.addEventListener("keydown", (event) => {
-      const active = menuItems.indexOf(ownerDocument.activeElement as HTMLButtonElement);
+      const enabled = enabledMenuItems();
+      const active = enabled.indexOf(ownerDocument.activeElement as HTMLButtonElement);
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const delta = event.key === "ArrowDown" ? 1 : -1;
-        menuItems[(active + delta + menuItems.length) % menuItems.length].focus();
+        enabled[(active + delta + enabled.length) % enabled.length]?.focus();
       } else if (event.key === "Home" || event.key === "End") {
         event.preventDefault();
-        menuItems[event.key === "Home" ? 0 : menuItems.length - 1].focus();
+        enabled[event.key === "Home" ? 0 : enabled.length - 1]?.focus();
       } else if (event.key === "Tab") {
         closeMenu();
       }
@@ -329,7 +356,7 @@ export function renderPublishPanel(
       closeMenu(true);
     });
 
-    copyTokenBtn.addEventListener("click", () => {
+    copyTokenBtn?.addEventListener("click", () => {
       closeMenu(true);
       const token = savedInvite(app, origin);
       if (!token) {
@@ -347,10 +374,10 @@ export function renderPublishPanel(
       }
     });
 
-    disconnectBtn.addEventListener("click", () => {
+    disconnectBtn?.addEventListener("click", () => {
       closeMenu();
       disconnectPublisher(app);
-      renderOnboarding(t("publish.disconnected"));
+      void showDisconnected(t("publish.disconnected"));
     });
 
     // Site title & Site address
@@ -358,20 +385,14 @@ export function renderPublishPanel(
     title.maxLength = 80;
 
     const addressBlock = form.createDiv({ cls: "langscape-publish-address" });
+    addressBlock.hidden = !publisher;
     addressBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.siteAddress") });
-    let addressLink: HTMLAnchorElement;
-    if (!canCustomSlug) {
-      addressLink = addressBlock.createEl("a", {
-        cls: "langscape-publish-slug-readonly",
-        text: site.url,
-        attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
-      });
-    } else {
-      addressLink = addressBlock.createEl("a", {
-        cls: "langscape-publish-slug-readonly",
-        text: site.url,
-        attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
-      });
+    const addressLink = publisher ? addressBlock.createEl("a", {
+      cls: "langscape-publish-slug-readonly",
+      text: site.url,
+      attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
+    }) : null;
+    if (publisher && canCustomSlug) {
       const slugRow = addressBlock.createDiv({ cls: "langscape-publish-slug-row" });
       const slugInput = slugRow.createEl("input", {
         type: "text",
@@ -474,8 +495,12 @@ export function renderPublishPanel(
     };
     const actions = form.createDiv({ cls: "modal-button-container langscape-publish-actions" });
     const remove = actions.createEl("button", { cls: "mod-warning", text: t("publish.unpublish") });
-    const preview = actions.createEl("button", { text: t("publish.preview") });
+    const preview = actions.createEl("button", {
+      cls: publisher ? "" : "mod-cta",
+      text: t(localPreview ? "publish.previewLocal" : "publish.preview"),
+    });
     const publish = actions.createEl("button", { cls: "mod-cta" });
+    publish.hidden = !publisher;
     const result = form.createDiv({ cls: "langscape-publish-site langscape-publish-status", attr: { role: "status" } });
     const setStatus = (text: string, busy = false) => {
       result.empty();
@@ -486,6 +511,11 @@ export function renderPublishPanel(
 
     const updateLive = () => {
       live.empty();
+      if (!addressLink) {
+        live.setText(t("publish.localOnly"));
+        remove.hidden = true;
+        return;
+      }
       if (site.published) siteLink(live, site.url);
       else live.setText(t("publish.notLive", { slug: site.slug }));
       addressLink.href = site.url;
@@ -495,8 +525,38 @@ export function renderPublishPanel(
     };
     updateLive();
 
+    const setupFields = localPreview ? form.createDiv({ cls: "langscape-publish-card" }) : null;
+    const setup = localPreview ? readLocalPreviewSetup(app) : null;
+    if (setupFields && setup) {
+      setupFields.hidden = true;
+      setupFields.createEl("strong", { text: t("publish.localPreviewSetup") });
+      hint(setupFields, t("publish.localPreviewSetupHint"));
+      setupFields.createEl("a", {
+        text: t("publish.localPreviewGuide"),
+        attr: { href: LOCAL_PREVIEW_SETUP_URL, target: "_blank", rel: "noopener noreferrer" },
+      });
+      const entry = field(setupFields, "localPreviewEntry", t("publish.localPreviewEntry"), setup.entry);
+      entry.placeholder = "…/hosting/local-preview.mjs";
+      const node = field(setupFields, "localPreviewNode", t("publish.localPreviewNode"), setup.node);
+      node.placeholder = "node";
+      const save = () => {
+        setup.entry = entry.value.trim();
+        setup.node = node.value.trim();
+        saveLocalPreviewSetup(app, setup);
+      };
+      entry.addEventListener("change", save);
+      node.addEventListener("change", save);
+      localSetupItem?.addEventListener("click", () => {
+        closeMenu();
+        setupFields.hidden = !setupFields.hidden;
+        if (!setupFields.hidden) entry.focus();
+        else moreButton.focus();
+      });
+    }
+
     // Collapsible 1: Appearance & Theme
     const appearance = section(form, t("publish.appearance"));
+    appearance.hidden = !publisher;
     const presets = site.presets?.length ? site.presets : DEFAULT_THEME_PRESETS;
     const initialTheme: SiteTheme = isPaid && site.theme ? { ...EMPTY_THEME, ...site.theme } : { ...EMPTY_THEME };
     const savedBgPath = typeof saved?.backgroundImagePath === "string" ? saved.backgroundImagePath : "";
@@ -705,6 +765,7 @@ export function renderPublishPanel(
 
     // Collapsible 3: Conlang Catalogue
     const catalogueSection = section(form, t("publish.catalogueSection"));
+    catalogueSection.hidden = !publisher;
     const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
     hint(catalogueSection, t("publish.visibility"));
     const listing = catalogueSection.createDiv();
@@ -760,6 +821,7 @@ export function renderPublishPanel(
 
       const limit = formatBytes(site.limit);
       publish.disabled = preview.disabled = sourceCount === 0 || overSize || overFiles;
+      if (webPreviewItem) webPreviewItem.disabled = publish.disabled;
       const planCount = plan.notes.length + plan.media.length + plan.views.length +
         plan.fonts.length + plan.assets.length;
       if (sourceCount === 0) {
@@ -780,12 +842,13 @@ export function renderPublishPanel(
     renderExceptions();
     update();
 
-    const perform = async (action: "preview" | "publish" | "unpublish") => {
+    const perform = async (action: "local" | "preview" | "publish" | "unpublish") => {
       if (form.disabled) return;
       form.disabled = true;
       setStatus("");
       try {
         if (action === "unpublish") {
+          if (!publisher) return;
           if (!await confirmAction(app, {
             title: t("publish.unpublish"),
             warning: true,
@@ -801,12 +864,18 @@ export function renderPublishPanel(
           setStatus(t("publish.removed"));
           return;
         }
+        if (action === "local" && !setup?.entry) {
+          if (setupFields) setupFields.hidden = false;
+          setStatus(t("publish.localPreviewSetupHint"));
+          return;
+        }
+        const willList = action !== "local" && listed.checked;
         const metadata: SiteMetadata = {
           title: title.value.trim(),
-          listed: listed.checked,
-          description: listed.checked ? description.value.trim() : "",
-          tags: listed.checked ? [...new Set(tags.value.split(",").map((tag) => tag.trim()).filter(Boolean))] : [],
-          folders: listed.checked ? highlighted() : [],
+          listed: willList,
+          description: willList ? description.value.trim() : "",
+          tags: willList ? [...new Set(tags.value.split(",").map((tag) => tag.trim()).filter(Boolean))] : [],
+          folders: willList ? highlighted() : [],
         };
         metadataHeader(metadata);
         const themeState = isPaid ? readThemeBundle() : { bgPath: "" };
@@ -817,7 +886,17 @@ export function renderPublishPanel(
         });
         if (isClosed()) return;
         if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: formatBytes(site.limit) }));
-        const cta = action === "preview" ? preview.textContent! : publish.textContent!;
+        if (action === "local") {
+          if (!localPreview || !setup) return;
+          setStatus(t("publish.buildingLocalPreview"), true);
+          const url = await localPreview.launch(setup, zip, metadata.title, isPaid ? "paid" : "free");
+          if (isClosed()) return;
+          setStatus(t("publish.localPreviewReady"));
+          siteLink(result, url);
+          return;
+        }
+        if (!publisher) return;
+        const cta = action === "preview" ? t("publish.preview") : publish.textContent!;
         const visibility = action === "preview"
           ? t("publish.previewHint")
           : t(metadata.listed ? "publish.publicListed" : "publish.publicUnlisted", { url: site.url });
@@ -870,7 +949,11 @@ export function renderPublishPanel(
       }
     };
 
-    preview.addEventListener("click", () => void perform("preview"));
+    preview.addEventListener("click", () => void perform(localPreview ? "local" : "preview"));
+    webPreviewItem?.addEventListener("click", () => {
+      closeMenu(true);
+      void perform("preview");
+    });
     publish.addEventListener("click", () => void perform("publish"));
     remove.addEventListener("click", () => void perform("unpublish"));
   }
@@ -878,19 +961,29 @@ export function renderPublishPanel(
   const initialEndpoint = savedEndpoint(app);
   if (hasSavedInvite(app, initialEndpoint)) {
     const loading = container.createDiv({ cls: "langscape-publish-card langscape-publish-status", attr: { role: "status" } });
-    loading.textContent = t("publish.connecting");
+    const status = loading.createSpan({ text: t("publish.connecting") });
+    let skipConnection = false;
+    if (localPreview) {
+      const skip = loading.createEl("button", { text: t("publish.continueOffline"), attr: { type: "button" } });
+      skip.addEventListener("click", () => {
+        skipConnection = true;
+        void showDisconnected();
+      });
+    }
     void (async () => {
       try {
         const publisher = await connectPublisher(app, initialEndpoint, "");
-        if (isClosed()) return;
-        loading.textContent = t("quartz.scanning");
+        if (isClosed() || skipConnection) return;
+        status.textContent = t("quartz.scanning");
+        // Don't let a delayed connection replace a local editor the user chose.
+        loading.querySelector("button")?.remove();
         await loadEditor(publisher);
       } catch (error) {
-        renderOnboarding(describeError(error));
+        if (!skipConnection) await showDisconnected(describeError(error));
       }
     })();
   } else {
-    renderOnboarding();
+    void showDisconnected();
   }
 
   return {

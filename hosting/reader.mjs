@@ -14,6 +14,50 @@ const types = {
 };
 const missing = () => new Response('Page not found', {status:404, headers:{'Cache-Control':'no-store'}});
 
+export function contentTypeFor(file) {
+  const extension = file.split('.').pop().toLowerCase();
+  return Object.hasOwn(types, extension) ? types[extension] : 'application/octet-stream';
+}
+
+// Resolve a site-relative request path (pretty links and trailing-slash folders)
+// to an entry in a snapshot's ZIP index.
+export function selectSiteEntry(files, path) {
+  const file = [path, `${path}.html`, `${path}${path && !path.endsWith('/') ? '/' : ''}index.html`]
+    .find(name => Object.hasOwn(files, name));
+  if (!file) return null;
+  const [offset, size] = files[file];
+  return { file, offset, size };
+}
+
+// Shared response metadata for hosted and local previews. Range semantics never
+// let a browser read outside the selected ZIP entry.
+export function prepareSiteFileHeaders(file, { preview = false, size, rangeHeader = null } = {}) {
+  const headers = new Headers({
+    'Content-Type': contentTypeFor(file),
+    'Accept-Ranges':'bytes', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
+    'Referrer-Policy':'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'",
+  });
+  if (preview) headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  let start = 0, end = size - 1;
+  let status = 200;
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+    if (match?.[1]) start = Number(match[1]);
+    else if (match?.[2]) start = Math.max(0, size - Number(match[2]));
+    if (match?.[1] && match[2]) end = Math.min(end, Number(match[2]));
+    if ((!match?.[1] && !match?.[2]) || start > end) {
+      headers.set('Content-Range', `bytes */${size}`);
+      return { headers, status: 416, start: 0, end: -1, length: 0 };
+    }
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+    status = 206;
+  }
+  const length = end - start + 1;
+  headers.set('Content-Length', String(length));
+  return { headers, status, start, end, length };
+}
+
 export async function readSite(request, env) {
   if (!['GET','HEAD'].includes(request.method)) return missing();
   const url = new URL(request.url);
@@ -42,37 +86,15 @@ export async function readSite(request, env) {
   const row = await env.DB.prepare(sql).bind(...(preview ? [key, Date.now()] : [key])).first();
   if (!row) return missing();
   const files = JSON.parse(row.files);
-  const file = [path, `${path}.html`, `${path}${path && !path.endsWith('/') ? '/' : ''}index.html`]
-    .find(name => Object.hasOwn(files, name));
-  if (!file) return missing();
-  const [offset, size] = files[file];
-  const extension = file.split('.').pop().toLowerCase();
-  const headers = new Headers({
-    'Content-Type': Object.hasOwn(types, extension) ? types[extension] : 'application/octet-stream',
-    'Accept-Ranges':'bytes', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
-    'Referrer-Policy':'no-referrer',
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'",
-  });
-  if (preview) headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  const entry = selectSiteEntry(files, path);
+  if (!entry) return missing();
   // A browser can seek in a recording, but never read an adjacent ZIP record.
-  const range = request.headers.get('Range');
-  let start = 0, end = size - 1;
-  if (range) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-    if (match?.[1]) start = Number(match[1]);
-    else if (match?.[2]) start = Math.max(0, size - Number(match[2]));
-    if (match?.[1] && match[2]) end = Math.min(end, Number(match[2]));
-    if ((!match?.[1] && !match?.[2]) || start > end) {
-      headers.set('Content-Range', `bytes */${size}`);
-      return new Response(null, {status:416, headers});
-    }
-    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
-  }
-  const length = end - start + 1;
-  headers.set('Content-Length', String(length));
-  const init = {status:range ? 206 : 200, headers};
-  if (request.method === 'HEAD' || !length) return new Response(null, init);
-  const object = await env.FILES.get(row.id, {range:{offset:offset + start, length}});
+  const { headers, status, start, length } = prepareSiteFileHeaders(entry.file, {
+    preview, size: entry.size, rangeHeader: request.headers.get('Range'),
+  });
+  const init = {status, headers};
+  if (request.method === 'HEAD' || !length || status === 416) return new Response(null, init);
+  const object = await env.FILES.get(row.id, {range:{offset:entry.offset + start, length}});
   return object ? new Response(object.body, init) : missing();
 }
 

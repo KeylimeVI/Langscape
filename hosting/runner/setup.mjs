@@ -24,7 +24,10 @@ function checkout(dir, repo, revision) {
 checkout(engine, 'jackyzha0/quartz', 'ec55051880c91264d6fa1627448aee2d827b83e8'); // v5.5.0
 checkout(plugin, 'KeylimeVI/langscape-quartz', '16ee5fdc898b44cf5cee6ab45206b157dbf2ffd8'); // v0.2.0
 const run = (command, ...args) => execFileSync(command, args, { cwd: engine, stdio: 'inherit' });
-run('npm', 'ci', '--no-fund', '--no-audit');
+// npm is a .cmd shim on Windows, so execFile needs a shell there. The arguments
+// are fixed literals and never contain user input.
+if (process.platform === 'win32') run(process.env.ComSpec || 'cmd.exe', '/d', '/s', '/c', 'npm ci --no-fund --no-audit');
+else run('npm', 'ci', '--no-fund', '--no-audit');
 writeFileSync(join(engine, 'quartz.config.yaml'), configuration('example.invalid', 'left'));
 // Separate fixture directory keeps the checkout clean even on repeat setup.
 mkdirSync(join(engine, 'fixture'), { recursive: true });

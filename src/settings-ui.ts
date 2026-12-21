@@ -127,7 +127,8 @@ export class LangscapeSettingTab extends PluginSettingTab {
                 host,
                 this.plugin.app,
                 () => this.plugin.fontManager.list(),
-                this.plugin.settings.treeAlignment
+                this.plugin.settings.treeAlignment,
+                { localPreview: this.plugin.localPreview },
               );
               this.publishPanel = controller;
               return () => {
