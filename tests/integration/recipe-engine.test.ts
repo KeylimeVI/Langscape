@@ -84,6 +84,19 @@ describe.skipIf(!hasArchive || !java)("recipe engine with official Lexurgy", () 
     expect(values.get("Input/b.md")).toContain("word: ba");
   });
 
+  it("skips named Lexurgy rules in a Lash stage without altering the rules file", async () => {
+    const engine = await openServer();
+    const changes = "raise:\na => e\ndevoice:\nb => p\n";
+    const { app, values } = vault({ "Input/a.md": note("aba"), "shift.lsc": changes });
+    const plan = await previewLash(app, 'Input/*.md:word ><< shift.lsc("raise")', [], (source, words) =>
+      engine.run(source, words)
+    );
+    expect(values.get("Input/a.md")).toContain("word: aba");
+    await plan.commit();
+    expect(values.get("Input/a.md")).toContain("word: apa");
+    expect(values.get("shift.lsc")).toBe(changes);
+  });
+
   it("disables a complete nested Then/Else rule and feeds the batch to the next file", async () => {
     const first = [
       "first LTR:", "a => b", "compound: # optional", "(", "b /", "_ => c", "Else: Unchanged", ")",

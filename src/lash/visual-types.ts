@@ -9,7 +9,7 @@ export type VisualMiniSource =
   | { kind: "raw"; code: string };
 
 export type VisualMiniStage =
-  | { id: string; kind: "lsc"; file: string }
+  | { id: string; kind: "lsc"; file: string; disabledRules?: string[] }
   | {
       id: string;
       kind: "lexer";
@@ -72,7 +72,7 @@ export type VisualStep =
       target: string;
       binding: string;
     }
-  | { id: string; kind: "lsc"; file: string }
+  | { id: string; kind: "lsc"; file: string; disabledRules?: string[] }
   | {
       id: string;
       kind: "lexer";

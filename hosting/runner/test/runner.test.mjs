@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -326,7 +326,9 @@ test('hosted pages show safe properties by default, hide them on opt-out, collap
     '',
   ].join('\n');
   const shown = await post(archive({
-    'content/index.md': strToU8('---\nquartz-properties: false\nword: elen\ngloss: star\n---\n' + body),
+    'content/index.md': strToU8('---\ntitle: With properties\nmodified: 2026-12-20\nquartz-properties: false\nword: elen\ngloss: star\n---\n' + body),
+    'content/Plain.md': strToU8('# No frontmatter'),
+    'content/Header.md': strToU8('---\ntitle: A title only\nmodified: 2026-12-19\n---\nSome text'),
   }));
   assert.equal(shown.status, 200, shown.ok ? '' : await shown.text());
   const shownFiles = unzipSync(new Uint8Array(await shown.arrayBuffer()));
@@ -339,6 +341,12 @@ test('hosted pages show safe properties by default, hide them on opt-out, collap
   assert(shownHtml.includes('>elen<'));
   assert(shownHtml.includes('data-property-key="gloss"'));
   assert(shownHtml.includes('>star<'));
+  assert(shownHtml.includes('<title>With properties</title>'));
+  assert(!/data-property-key="(?:title|modified)"/.test(shownHtml));
+  const headerHtml = strFromU8(shownFiles['header.html']);
+  assert(headerHtml.includes('<title>A title only</title>'));
+  assert(!headerHtml.includes('class="note-properties'));
+  assert(!strFromU8(shownFiles['plain.html']).includes('class="note-properties'));
   assert(shownHtml.includes('{tree: S(NP, VP), VP}'));
   assert(shownHtml.includes('{tree: Code(Nope)}'));
   assert(shownHtml.includes('{tree: Inline(Nope)}'));
@@ -431,6 +439,23 @@ test('arbitrary content assets and unregistered fonts are served without publish
   assert.equal(strFromU8(files['notes.txt']), 'hello');
   assert.deepEqual(files['myfont.ttf'], new Uint8Array([0, 1, 2, 3]));
   assert(strFromU8(files['no-frontmatter.html']).includes('No frontmatter'));
+});
+
+test('hosted headings honor the vault font header-bold setting', async t => {
+  const { post } = await start(t);
+  const font = await readFile(new URL('../themes/assets/a-marcellus.woff2', import.meta.url));
+  const path = 'langscape-fonts/Type.woff2';
+  const body = archive({
+    'langscape.json': config([{ path, alias: 'Type', nickname: 'T', disableHeaderBold: true }]),
+    [path]: font,
+    'content/index.md': strToU8('# {T: Sample}'),
+  });
+  const response = await post(body);
+  assert.equal(response.status, 200, response.ok ? '' : await response.text());
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  const heading = /<h1 id="sample"[^>]*>(.*?)<\/h1>/s.exec(strFromU8(files['index.html']));
+  assert(heading, 'the custom-font heading was rendered');
+  assert.match(heading[1], /<span[^>]*data-langscape-no-header-bold="true"[^>]*>Sample<\/span>/);
 });
 
 test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy script vectors while preserving safe rules', () => {

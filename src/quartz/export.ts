@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import type { TreeAlignment } from "../trees/render";
 import { listVaultFiles } from "../utils/vault";
 import { CUSTOM_CSS_LIMIT, THEME_BG_LIMIT, hasCustomTheme, type SiteTheme } from "./themes";
+import { formatBytes } from "./format-bytes";
 
 export interface ThemeArchiveOptions {
   theme: SiteTheme;
@@ -295,7 +296,7 @@ export async function quartzArchive(
   options?: ArchiveOptions
 ): Promise<Uint8Array> {
   if (exportSize(plan) > maxBytes) {
-    throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+    throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: formatBytes(maxBytes) }));
   }
   const archive: Record<string, Uint8Array> = Object.create(null);
   const seenKeys = new Set<string>(["langscape.json"]);
@@ -310,7 +311,7 @@ export async function quartzArchive(
     const data = new Uint8Array(await app.vault.readBinary(file));
     bytes += data.byteLength;
     if (bytes > maxBytes) {
-      throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+      throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: formatBytes(maxBytes) }));
     }
     return data;
   };
@@ -393,7 +394,7 @@ export async function quartzArchive(
       if (!data.byteLength || data.byteLength > THEME_BG_LIMIT) throw new Error(t("publish.themeBgTooLarge"));
       bytes += data.byteLength;
       if (bytes > maxBytes) {
-        throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: maxBytes.toLocaleString() }));
+        throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: formatBytes(maxBytes) }));
       }
       backgroundImage = `langscape-theme/bg.${bg.extension.toLowerCase()}`;
       archive[backgroundImage] = data;

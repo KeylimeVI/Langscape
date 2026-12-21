@@ -14,6 +14,7 @@ import {
   ORIGIN_KEY, claimPublisher, connectPublisher, disconnectPublisher, metadataHeader,
   savedEndpoint, savedInvite, type Publisher, type SiteMetadata, type UploadProgress,
 } from "./publish-client";
+import { formatBytes } from "./format-bytes";
 import { CUSTOM_CSS_LIMIT, DEFAULT_THEME_PRESETS, EMPTY_THEME, isValidHexColor, type SiteTheme } from "./themes";
 
 export interface PublishPanelOptions {
@@ -25,22 +26,6 @@ export interface PublishPanelController {
 }
 
 let publishMenuCount = 0;
-
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1_073_741_824) {
-    const gb = bytes / 1_073_741_824;
-    return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
-  }
-  if (bytes >= 1_000_000) {
-    const mb = bytes / 1_000_000;
-    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
-  }
-  if (bytes >= 1_000) {
-    const kb = bytes / 1_000;
-    return `${Number.isInteger(kb) ? kb : kb.toFixed(1)} KB`;
-  }
-  return `${bytes} B`;
-}
 
 function field(parent: HTMLElement, name: string, label: string, value = "") {
   const row = parent.createEl("label", { cls: "langscape-publish-field", text: label });
@@ -262,6 +247,16 @@ export function renderPublishPanel(
       attr: { id: menuId, role: "menu", "aria-label": t("publish.moreActions") },
     });
     menu.hidden = true;
+    const showPropertiesItem = menu.createEl("button", {
+      cls: "langscape-publish-menu-item",
+      attr: { type: "button", role: "menuitemcheckbox", "aria-checked": String(showProperties) },
+    });
+    const showPropertiesCheck = showPropertiesItem.createSpan({
+      cls: "langscape-publish-menu-check",
+      attr: { "aria-hidden": "true" },
+    });
+    setIcon(showPropertiesCheck, "check");
+    showPropertiesItem.createSpan({ text: t("publish.showProperties") });
     const copyTokenBtn = menu.createEl("button", {
       cls: "langscape-publish-menu-item",
       attr: { type: "button", role: "menuitem" },
@@ -272,7 +267,7 @@ export function renderPublishPanel(
       attr: { type: "button", role: "menuitem" },
       text: t("publish.disconnect"),
     });
-    const menuItems = [copyTokenBtn, disconnectBtn];
+    const menuItems = [showPropertiesItem, copyTokenBtn, disconnectBtn];
     const ownerDocument = container.ownerDocument;
     const onOutsidePointer = (event: MouseEvent) => {
       if (!menuWrap.contains(event.target as Node)) closeMenu();
@@ -322,6 +317,17 @@ export function renderPublishPanel(
         closeMenu();
       }
     });
+    const syncShowPropertiesItem = () => {
+      showPropertiesItem.setAttr("aria-checked", String(showProperties));
+      showPropertiesItem.toggleClass("is-checked", showProperties);
+    };
+    syncShowPropertiesItem();
+    showPropertiesItem.addEventListener("click", () => {
+      showProperties = !showProperties;
+      syncShowPropertiesItem();
+      void persistConfig();
+      closeMenu(true);
+    });
 
     copyTokenBtn.addEventListener("click", () => {
       closeMenu(true);
@@ -350,7 +356,6 @@ export function renderPublishPanel(
     // Site title & Site address
     const title = field(form, "title", t("publish.title"), site.title || site.slug);
     title.maxLength = 80;
-    hint(form, t("publish.titleHint"));
 
     const addressBlock = form.createDiv({ cls: "langscape-publish-address" });
     addressBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.siteAddress") });
@@ -361,7 +366,6 @@ export function renderPublishPanel(
         text: site.url,
         attr: { href: site.url, target: "_blank", rel: "noopener noreferrer" },
       });
-      hint(addressBlock, t("publish.freeSlugHint"));
     } else {
       addressLink = addressBlock.createEl("a", {
         cls: "langscape-publish-slug-readonly",
@@ -405,8 +409,69 @@ export function renderPublishPanel(
       });
     }
 
+    // Homepage stays in the main area so the published entry point is visible at a glance.
+    const homepageBlock = form.createDiv({ cls: "langscape-publish-homepage" });
+    homepageBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.homepage") });
+    const homepageRow = homepageBlock.createDiv({ cls: "langscape-publish-homepage-row" });
+    const homepageValue = homepageRow.createSpan({ cls: "langscape-publish-homepage-value" });
+    const chooseHomepage = homepageRow.createEl("button", {
+      text: t("publish.chooseHomepage"), attr: { type: "button" },
+    });
+    const clearHomepage = homepageRow.createEl("button", {
+      text: t("publish.clearHomepage"), attr: { type: "button" },
+    });
+    const homepageStatus = homepageBlock.createDiv({
+      cls: "langscape-publish-homepage-status",
+      attr: { role: "status", "aria-live": "polite" },
+    });
+    let selection: QuartzExport;
+    const homepageState = (): "default" | "ok" | "excluded" | "missing" => {
+      if (!homepage) return "default";
+      if (selection.notes.some(({ path }) => path === homepage)) return "ok";
+      return plan.notes.some(({ path }) => path === homepage) ? "excluded" : "missing";
+    };
+    const archiveHomepage = () => homepageState() === "ok" ? homepage : undefined;
+    const syncHomepage = () => {
+      const state = homepageState();
+      homepageValue.textContent = homepage || t("publish.homepageDefault");
+      clearHomepage.hidden = !homepage;
+      chooseHomepage.textContent = t(state === "default" ? "publish.chooseHomepage" : "publish.changeHomepage");
+      chooseHomepage.disabled = !selection.notes.length;
+      homepageStatus.toggleClass("is-warning", state === "excluded" || state === "missing");
+      homepageStatus.textContent = state === "excluded"
+        ? t("publish.homepageExcluded", { path: homepage })
+        : state === "missing" ? t("publish.homepageMissing", { path: homepage }) : "";
+    };
+    chooseHomepage.addEventListener("click", async () => {
+      if (form.disabled) return;
+      const options = selection.notes
+        .map(({ path }) => path)
+        .sort((a, b) => a.localeCompare(b))
+        .map((path) => ({ path, kind: "file" as const, icon: "file-text" }));
+      const chosen = await pickPath({
+        title: t("publish.homepage"),
+        placeholder: t("publish.homepagePlaceholder"),
+        options,
+        initialValue: archiveHomepage() ?? "",
+      }, chooseHomepage);
+      if (!chosen || isClosed()) return;
+      homepage = chosen;
+      update();
+      await persistConfig();
+    });
+    clearHomepage.addEventListener("click", async () => {
+      if (form.disabled) return;
+      homepage = "";
+      update();
+      await persistConfig();
+    });
+
     // Primary action bar
     const info = form.createDiv({ cls: "langscape-publish-info", attr: { "aria-live": "polite" } });
+    const setInfo = (text = "") => {
+      info.textContent = text;
+      info.hidden = !text;
+    };
     const actions = form.createDiv({ cls: "modal-button-container langscape-publish-actions" });
     const remove = actions.createEl("button", { cls: "mod-warning", text: t("publish.unpublish") });
     const preview = actions.createEl("button", { text: t("publish.preview") });
@@ -561,73 +626,7 @@ export function renderPublishPanel(
       });
     }
 
-    // Collapsible 2: Homepage & Markdown properties
-    const contentSection = section(form, t("publish.homepageSection"));
-    hint(contentSection, t("publish.homepageHint"));
-    const homepageBlock = contentSection.createDiv({ cls: "langscape-publish-homepage" });
-    homepageBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.homepage") });
-    const homepageRow = homepageBlock.createDiv({ cls: "langscape-publish-homepage-row" });
-    const homepageValue = homepageRow.createSpan({ cls: "langscape-publish-homepage-value" });
-    const chooseHomepage = homepageRow.createEl("button", {
-      text: t("publish.chooseHomepage"), attr: { type: "button" },
-    });
-    const clearHomepage = homepageRow.createEl("button", {
-      text: t("publish.clearHomepage"), attr: { type: "button" },
-    });
-    const homepageStatus = homepageBlock.createDiv({
-      cls: "langscape-publish-homepage-status",
-      attr: { role: "status", "aria-live": "polite" },
-    });
-    let selection: QuartzExport;
-    const homepageState = (): "default" | "ok" | "excluded" | "missing" => {
-      if (!homepage) return "default";
-      if (selection.notes.some(({ path }) => path === homepage)) return "ok";
-      return plan.notes.some(({ path }) => path === homepage) ? "excluded" : "missing";
-    };
-    const archiveHomepage = () => homepageState() === "ok" ? homepage : undefined;
-    const syncHomepage = () => {
-      const state = homepageState();
-      homepageValue.textContent = homepage || t("publish.homepageDefault");
-      clearHomepage.hidden = !homepage;
-      chooseHomepage.textContent = t(state === "default" ? "publish.chooseHomepage" : "publish.changeHomepage");
-      chooseHomepage.disabled = !selection.notes.length;
-      homepageStatus.toggleClass("is-warning", state === "excluded" || state === "missing");
-      homepageStatus.textContent = state === "excluded"
-        ? t("publish.homepageExcluded", { path: homepage })
-        : state === "missing" ? t("publish.homepageMissing", { path: homepage }) : "";
-    };
-    chooseHomepage.addEventListener("click", async () => {
-      if (form.disabled) return;
-      const options = selection.notes
-        .map(({ path }) => path)
-        .sort((a, b) => a.localeCompare(b))
-        .map((path) => ({ path, kind: "file" as const, icon: "file-text" }));
-      const chosen = await pickPath({
-        title: t("publish.homepage"),
-        placeholder: t("publish.homepagePlaceholder"),
-        options,
-        initialValue: archiveHomepage() ?? "",
-      }, chooseHomepage);
-      if (!chosen || isClosed()) return;
-      homepage = chosen;
-      update();
-      await persistConfig();
-    });
-    clearHomepage.addEventListener("click", async () => {
-      if (form.disabled) return;
-      homepage = "";
-      update();
-      await persistConfig();
-    });
-    const showPropertiesToggle = checkbox(
-      contentSection, "showProperties", t("publish.showProperties"), showProperties
-    );
-    hint(contentSection, t("publish.showPropertiesHint"));
-    showPropertiesToggle.addEventListener("change", () => {
-      showProperties = showPropertiesToggle.checked;
-      void persistConfig();
-    });
-    // Collapsible 3: Files & folders
+    // Collapsible 2: Files & folders
     const foldersSection = section(form, t("publish.foldersViewsFonts"));
     hint(foldersSection, t("publish.rules"));
     const exceptionHeader = foldersSection.createDiv({ cls: "langscape-publish-except-header" });
@@ -694,17 +693,17 @@ export function renderPublishPanel(
         excluded = new Set(nextConfig.exclude);
         homepage = nextConfig.homepage ?? "";
         showProperties = nextConfig.showProperties !== false;
-        showPropertiesToggle.checked = showProperties;
+        syncShowPropertiesItem();
         renderExceptions();
         update();
       } catch (error) {
-        info.textContent = describeError(error);
+        setInfo(describeError(error));
       } finally {
         form.disabled = false;
       }
     });
 
-    // Collapsible 4: Conlang Catalogue
+    // Collapsible 3: Conlang Catalogue
     const catalogueSection = section(form, t("publish.catalogueSection"));
     const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
     hint(catalogueSection, t("publish.visibility"));
@@ -759,32 +758,21 @@ export function renderPublishPanel(
       quotaFill.style.width = `${pct}%`;
       quotaBar.toggleClass("is-over", overSize || overFiles);
 
-      const limit = site.limit.toLocaleString();
+      const limit = formatBytes(site.limit);
       publish.disabled = preview.disabled = sourceCount === 0 || overSize || overFiles;
       const planCount = plan.notes.length + plan.media.length + plan.views.length +
         plan.fonts.length + plan.assets.length;
-      const homepageIssue = homepageState();
-      const homepageNote = homepageIssue === "excluded"
-        ? t("publish.homepageExcluded", { path: homepage })
-        : homepageIssue === "missing" ? t("publish.homepageMissing", { path: homepage }) : "";
-      const withHomepageIssue = (text: string) => homepageNote ? `${text} ${homepageNote}` : text;
       if (sourceCount === 0) {
-        info.textContent = withHomepageIssue(
-          planCount ? t("publish.allExcluded") : t("publish.noFilesFound")
-        );
+        setInfo(planCount ? t("publish.allExcluded") : t("publish.noFilesFound"));
       } else if (overSize) {
-        info.textContent = withHomepageIssue(t("publish.tooLarge", { limit }));
+        setInfo(t("publish.tooLarge", { limit }));
       } else if (overFiles) {
-        info.textContent = withHomepageIssue(t("publish.tooManyFiles", {
+        setInfo(t("publish.tooManyFiles", {
           count: fileCount.toLocaleString(),
           max: maxFiles.toLocaleString(),
         }));
       } else {
-        info.textContent = withHomepageIssue(t("publish.size", {
-          count: fileCount,
-          size: size.toLocaleString(),
-          limit,
-        }));
+        setInfo();
       }
     };
     appearance.addEventListener("change", update);
@@ -828,12 +816,12 @@ export function renderPublishPanel(
           showProperties,
         });
         if (isClosed()) return;
-        if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: site.limit.toLocaleString() }));
+        if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: formatBytes(site.limit) }));
         const cta = action === "preview" ? preview.textContent! : publish.textContent!;
         const visibility = action === "preview"
           ? t("publish.previewHint")
           : t(metadata.listed ? "publish.publicListed" : "publish.publicUnlisted", { url: site.url });
-        const uploadConfirm = t("publish.confirmUpload", { size: zip.byteLength.toLocaleString(), origin });
+        const uploadConfirm = t("publish.confirmUpload", { size: formatBytes(zip.byteLength), origin });
         setStatus("");
         if (!await confirmAction(app, {
           title: cta,

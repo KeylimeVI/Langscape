@@ -8,6 +8,7 @@ import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import type { LashCompletionData } from "./autocomplete";
 import { checkLashSyntax, LashEditor, type LashSyntaxCheck } from "./editor";
 import { previewLash, type LashPreview, type LashWrite } from "./vault";
+import { readLscRuleNames } from "./rules";
 import { clearSharedVisualClipboard, LashVisualBuilder } from "./visual-builder";
 import { copyTextToClipboard } from "./visual-controls";
 import { lashToVisual, type VisualCompileResult, type VisualScript } from "./visual-model";
@@ -342,6 +343,7 @@ export class LashView extends TextFileView {
     this.visual = new LashVisualBuilder({
       parent: visualHost,
       getCompletionData: () => this.getCompletionData(),
+      readLscRules: (path) => readLscRuleNames(this.app, path),
       onChange: (compiled, script) => this.handleVisualChange(compiled, script),
       onSwitchToCode: () => this.setMode("code"),
       onPreview: () => {

@@ -1,5 +1,6 @@
 import { normalizePath } from "obsidian";
 import { formatLashToken } from "../lash/autocomplete";
+import { formatLscStage } from "../lash/rules";
 import { buildFolderNotePattern } from "../lash/visual-types";
 import { t } from "../i18n";
 import type { Recipe } from "./model";
@@ -41,15 +42,7 @@ export function convertRecipeToLash(recipe: Recipe): RecipeConversionResult {
   for (const change of recipe.changes) {
     const cleaned = cleanFilePath(change.path);
     if (!cleaned) continue;
-    lscPaths.push(formatLashToken(cleaned));
-    if (change.disabledRules.length > 0) {
-      warnings.push(
-        t("recipe.convert.warnDisabledRules", {
-          path: cleaned,
-          rules: change.disabledRules.join(", "),
-        })
-      );
-    }
+    lscPaths.push(formatLscStage(cleaned, change.disabledRules));
   }
 
   if (evolveTitle) {

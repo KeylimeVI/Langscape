@@ -19,6 +19,7 @@ import {
   type UploadProgress,
 } from "../../src/quartz/publish-client";
 import { PublishModal } from "../../src/quartz/publish-modal";
+import { formatBytes } from "../../src/quartz/format-bytes";
 import { vault } from "./memory-vault";
 
 const { request, confirm } = vi.hoisted(() => ({
@@ -116,7 +117,9 @@ function setup() {
     const menuAction = (text: string) => {
       const more = root.querySelector<HTMLButtonElement>(".langscape-publish-more")!;
       if (more.getAttribute("aria-expanded") !== "true") more.click();
-      const item = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      const item = [...root.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]'
+      )]
         .find((el) => el.textContent === text);
       expect(item).toBeDefined();
       item!.click();
@@ -179,7 +182,7 @@ describe("Publishing client", () => {
     const { app } = setup();
     request.mockResolvedValueOnce({ status: 200, json: { ...site, limit: 3 } });
     const client = await connectPublisher(app, origin, token);
-    await expect(client.upload("preview", new Uint8Array(4), site)).rejects.toThrow(/3-byte/);
+    await expect(client.upload("preview", new Uint8Array(4), site)).rejects.toThrow(/3 B/);
     for (const invalid of [{ title: " " }, { title: "x".repeat(81) }, { description: "x".repeat(401) },
       { tags: Array(9).fill("a") }, { tags: ["a".repeat(31)] }, { folders: ["/"] },
       { folders: Array(13).fill("Words") }, { folders: ["a".repeat(161)] },
@@ -187,6 +190,14 @@ describe("Publishing client", () => {
       expect(() => metadataHeader({ ...site, listed: true, ...invalid })).toThrow();
     }
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats publish sizes with compact units", () => {
+    expect(formatBytes(999)).toBe("999 B");
+    expect(formatBytes(10_000_000)).toBe("10 MB");
+    expect(formatBytes(1_500_000)).toBe("1.5 MB");
+    expect(formatBytes(1_000_000_000)).toBe("1 GB");
+    expect(formatBytes(1_073_741_824)).toBe("1.07 GB");
   });
 
   it("claims an auto-assigned Free site via POST /api/claim and saves SecretStorage", async () => {
@@ -343,7 +354,8 @@ describe("Publishing from Obsidian", () => {
     expect(input("font")).toBeNull();
     expect(input("view")).toBeNull();
     expect(root.querySelector("ul")).toBeNull();
-    expect(root.querySelector(".langscape-publish-info")?.textContent).toContain("Files: 8");
+    expect(root.querySelector<HTMLElement>(".langscape-publish-info")?.hidden).toBe(true);
+    expect(root.querySelector(".langscape-publish-quota")?.textContent).toContain("10 MB");
     expect(input("listed").checked).toBe(false);
     await addExclusion("Language/Hidden");
     await vi.waitFor(async () => {
@@ -366,7 +378,9 @@ describe("Publishing from Obsidian", () => {
     expect(Object.keys(archive).sort()).toEqual(["content/Audio/clip.webm", "content/Home.md",
       "content/Language/Words/Test.md", "content/Private.md", "content/index.md",
       "langscape-fonts/Fonts/Atlas.ttf", "langscape.json"]);
-    expect(confirm.mock.calls[0][1].body).toContain((preview.body as ArrayBuffer).byteLength.toLocaleString());
+    const confirmBody = confirm.mock.calls[0][1].body as string;
+    expect(confirmBody).toMatch(/Upload the \d+(?:\.\d+)? (?:B|KB|MB|GB) ZIP to/);
+    expect(confirmBody).not.toContain("bytes");
     const metadata = (i: number) => JSON.parse(decodeURIComponent(request.mock.calls[i][0].headers!["X-Langscape-Metadata"]));
     expect(metadata(1)).toEqual({ title: "ᚠ · Atlas", description: "A language directory", tags: ["IPA", "test"], listed: true,
       folders: ["Language/Words"] });
@@ -453,12 +467,13 @@ describe("Publishing from Obsidian", () => {
   it("rescans the vault to pick up new files after the panel opens", async () => {
     const { app, open } = setup();
     const { root, button, connect } = open();
+    request.mockResolvedValueOnce({ status: 200, json: { ...site, maxFiles: 750 } });
     await connect();
-    const before = root.querySelector(".langscape-publish-info")?.textContent ?? "";
+    const before = root.querySelector(".langscape-publish-quota")?.textContent ?? "";
     await app.vault.create("New.md", "New note");
     button("Rescan").click();
     await vi.waitFor(() => {
-      expect(root.querySelector(".langscape-publish-info")?.textContent).not.toBe(before);
+      expect(root.querySelector(".langscape-publish-quota")?.textContent).not.toBe(before);
     });
   });
 
@@ -474,7 +489,7 @@ describe("Publishing from Obsidian", () => {
     button("Connect").click();
     await vi.waitFor(() => expect(button("Publish")).toBeDefined());
     button("Publish").click();
-    await vi.waitFor(() => expect(root.textContent).toContain("100-byte"));
+    await vi.waitFor(() => expect(root.textContent).toContain("100 B"));
     expect(confirm).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
   });
@@ -542,7 +557,7 @@ describe("Publishing from Obsidian", () => {
     await paidModal.connect();
     expect(paidModal.root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
     expect(paidModal.input("title").disabled).toBe(false);
-    expect(paidModal.root.querySelector(".langscape-publish-quota")?.textContent).toContain("1 GB");
+    expect(paidModal.root.querySelector(".langscape-publish-quota")?.textContent).toContain("1.07 GB");
     expect(paidModal.input("slug").value).toBe("atlas");
     expect(paidModal.input("themePreset", "vellum-codex").checked).toBe(true);
     expect(paidModal.input("accentEnabled").checked).toBe(true);
@@ -635,7 +650,16 @@ describe("Publishing from Obsidian", () => {
     await connect();
     expect(input("title").disabled).toBe(false);
     expect(input("slug")).toBeNull();
-    expect(root.textContent).toContain("separate from your site address");
+    expect(root.querySelector<HTMLInputElement>(
+      '.langscape-publish-editor > .langscape-publish-field [name="title"]'
+    )).not.toBeNull();
+    expect(root.querySelector(".langscape-publish-address a.langscape-publish-slug-readonly")).not.toBeNull();
+    const homepage = root.querySelector(".langscape-publish-editor > .langscape-publish-homepage");
+    expect(homepage).not.toBeNull();
+    expect(homepage?.closest("details")).toBeNull();
+    expect(root.querySelector(".langscape-publish-editor > .langscape-publish-actions")?.closest("details"))
+      .toBeNull();
+    expect(root.querySelector('[name="showProperties"]')).toBeNull();
 
     const more = root.querySelector<HTMLButtonElement>(".langscape-publish-more")!;
     const menu = root.querySelector<HTMLElement>(".langscape-publish-menu")!;
@@ -645,8 +669,13 @@ describe("Publishing from Obsidian", () => {
     expect(menu.hidden).toBe(true);
     expect(menu.getAttribute("role")).toBe("menu");
     expect(more.getAttribute("aria-controls")).toBe(menu.id);
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent))
-      .toEqual(["Copy recovery token", "Disconnect"]);
+    const menuItems = [...menu.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"], [role="menuitemcheckbox"]'
+    )];
+    expect(menuItems.map((el) => el.textContent))
+      .toEqual(["Show Markdown properties", "Copy recovery token", "Disconnect"]);
+    expect(menuItems[0].getAttribute("role")).toBe("menuitemcheckbox");
+    expect(menuItems[0].getAttribute("aria-checked")).toBe("true");
 
     more.click();
     expect(menu.hidden).toBe(false);
@@ -658,7 +687,7 @@ describe("Publishing from Obsidian", () => {
 
     more.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     expect(menu.hidden).toBe(false);
-    expect(document.activeElement?.textContent).toBe("Copy recovery token");
+    expect(document.activeElement?.textContent).toBe("Show Markdown properties");
     document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(menu.hidden).toBe(true);
 
@@ -683,9 +712,10 @@ describe("Publishing from Obsidian", () => {
   it("persists homepage, Markdown properties, and exclusions together and falls back for excluded homepages", async () => {
     const { app, open } = setup();
     const about = await app.vault.create("Deep/Notes/About.md", "About this language");
-    const { root, input, button, connect, addExclusion, removeExclusion, modal } = open();
+    const { root, button, connect, addExclusion, removeExclusion, menuAction, modal } = open();
     await connect();
-    expect(input("showProperties").checked).toBe(true);
+    const propertiesItem = () => root.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
+    expect(propertiesItem().getAttribute("aria-checked")).toBe("true");
     await addExclusion("Private.md");
 
     const openHomepagePicker = async () => {
@@ -714,13 +744,12 @@ describe("Publishing from Obsidian", () => {
       expect(saved.showProperties ?? true).toBe(true);
     });
 
-    input("showProperties").click();
+    menuAction("Show Markdown properties");
     await vi.waitFor(async () => expect((await config()).showProperties).toBe(false));
+    expect(propertiesItem().getAttribute("aria-checked")).toBe("false");
 
     await addExclusion("Deep/Notes/About.md");
     expect(root.querySelector(".langscape-publish-homepage-status")?.textContent)
-      .toContain("“Deep/Notes/About.md” is excluded from publishing");
-    expect(root.querySelector(".langscape-publish-info")?.textContent)
       .toContain("“Deep/Notes/About.md” is excluded from publishing");
     expect((await config()).homepage).toBe("Deep/Notes/About.md");
 
@@ -762,6 +791,7 @@ describe("Publishing from Obsidian", () => {
       expect(root.querySelector(".langscape-publish-homepage-status")?.textContent)
         .toContain("“Deep/Notes/About.md” is not available in this vault");
     });
+    expect(propertiesItem().getAttribute("aria-checked")).toBe("false");
     modal.close();
   });
 

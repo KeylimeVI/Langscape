@@ -70,6 +70,12 @@ describe("Lash visual model: bidirectional AST conversion", () => {
     ['Scripts/copy.lash("Proto", "Words")\n\nScripts/evolve.lash'],
     ["`My Notes/*.md`:`my prop` ><< `Changes/late shift.lsc`"],
     ["*.md:proto ><< modern.lsc"],
+    ['Words/*.md:proto > modern.lsc("Syncope", "Lenition") > print'],
+    [
+      `Protowords/$file.md + {
+  $file:modern << ($file:proto > modern.lsc("Syncope"))
+} >> Words/$file.md`,
+    ],
     // Multi-variable exotic destination preserved via raw fallback
     ["Proto/$word.md + B/$num.md >> Out/$word/$num.md"],
     // Multi-save and Print combinations
@@ -86,6 +92,17 @@ describe("Lash visual model: bidirectional AST conversion", () => {
     // Re-parsing the compiled Lash must also succeed and yield an equivalent visual structure
     const reparsed = lashToVisual(compiled.source);
     expect(visualToLash(reparsed).source).toBe(compiled.source);
+  });
+
+  it("stores ignored rules on .lsc stages and leaves dynamic rule arguments as raw code", () => {
+    const visual = lashToVisual('Words/*.md:proto > modern.lsc("Syncope", "Lenition") > print');
+    expect(visual.pipelines[0].steps[0]).toMatchObject({
+      kind: "lsc",
+      file: "modern.lsc",
+      disabledRules: ["Syncope", "Lenition"],
+    });
+    const dynamic = lashToVisual("Words/*.md:proto > modern.lsc($1)");
+    expect(dynamic.pipelines[0].steps[0]).toMatchObject({ kind: "raw-stage" });
   });
 
   it("parses the two-pipeline screenshot script into two sequential visual pipelines with in-place updates", () => {

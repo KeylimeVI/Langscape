@@ -1,4 +1,5 @@
 import { formatLashToken } from "./autocomplete";
+import { formatLscStage } from "./rules";
 import {
   buildFolderNotePattern,
   normalizeBindingName,
@@ -49,6 +50,15 @@ function compileLashCall(
   return { code: `${formatLashToken(cleanScript)}(${compiledArgs.join(", ")})`, incomplete: null };
 }
 
+function compileLscStage(
+  file: string,
+  disabledRules: readonly string[] | undefined
+): { code: string; incomplete: string | null } {
+  const cleanFile = file.trim();
+  if (!cleanFile) return { code: "", incomplete: "Choose a Lexurgy (.lsc) file." };
+  return { code: formatLscStage(cleanFile, disabledRules), incomplete: null };
+}
+
 function compileTargetOwner(
   targetKind: "folder" | "file" | "binding",
   target: string,
@@ -76,9 +86,9 @@ function compileMiniStages(
   for (const stage of stages) {
     switch (stage.kind) {
       case "lsc": {
-        const file = stage.file.trim();
-        if (!file) return { codes: [], incomplete: "Choose a Lexurgy (.lsc) file." };
-        codes.push(formatLashToken(file));
+        const compiled = compileLscStage(stage.file, stage.disabledRules);
+        if (compiled.incomplete) return { codes: [], incomplete: compiled.incomplete };
+        codes.push(compiled.code);
         break;
       }
       case "lexer": {
@@ -407,9 +417,9 @@ function compilePipeline(pipeline: VisualPipeline): { code: string; incomplete: 
         break;
       }
       case "lsc": {
-        const file = step.file.trim();
-        if (!file) return { code: "", incomplete: "Choose a Lexurgy (.lsc) file." };
-        compiledSteps.push({ op: ">", code: formatLashToken(file) });
+        const compiled = compileLscStage(step.file, step.disabledRules);
+        if (compiled.incomplete) return { code: "", incomplete: compiled.incomplete };
+        compiledSteps.push({ op: ">", code: compiled.code });
         break;
       }
       case "lexer": {

@@ -114,7 +114,7 @@ describe("convertRecipeToLash", () => {
     expect(lashToVisual(converted.source).pipelines).toHaveLength(1);
   });
 
-  it("reports warnings and adds comments for disabled rules and title-target recipes", () => {
+  it("preserves ignored rules and still warns about title-target recipes", () => {
     const converted = convertRecipeToLash({
       inputFolder: "Proto",
       property: "",
@@ -123,12 +123,11 @@ describe("convertRecipeToLash", () => {
       outputFolder: "Modern",
     });
 
-    expect(converted.warnings).toHaveLength(2);
-    expect(converted.warnings[0]).toContain("Changes/a.lsc");
-    expect(converted.warnings[0]).toContain("lenition, syncope");
-    expect(converted.warnings[1]).toContain("note titles");
+    expect(converted.warnings).toHaveLength(1);
+    expect(converted.warnings[0]).toContain("note titles");
     expect(converted.source).toContain("# Note:");
     expect(converted.source).toContain("Proto/*.md > {");
+    expect(converted.source).toContain('Changes/a.lsc("lenition", "syncope")');
     expect(() => parseLash(converted.source)).not.toThrow();
   });
 

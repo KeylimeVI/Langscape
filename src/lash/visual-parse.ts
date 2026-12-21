@@ -57,6 +57,15 @@ export function astExprToLash(expr: Expression): string {
   }
 }
 
+function lscRuleArgs(args: readonly Expression[]): string[] | null {
+  const rules: string[] = [];
+  for (const arg of args) {
+    if (arg.kind !== "text") return null;
+    rules.push(arg.value);
+  }
+  return rules;
+}
+
 function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
   const stages: VisualMiniStage[] = [];
   let cur: Expression = expr;
@@ -66,6 +75,18 @@ function parseMiniExpr(expr: Expression, baseOwner?: string): VisualMiniExpr {
       stages.unshift({ id: nextVisualId("ms"), kind: "print" });
     } else if (st.kind === "ref" && /\.lsc$/i.test(st.name)) {
       stages.unshift({ id: nextVisualId("ms"), kind: "lsc", file: st.name });
+    } else if (st.kind === "call" && /\.lsc$/i.test(st.callee)) {
+      const rules = lscRuleArgs(st.args);
+      if (rules) {
+        stages.unshift({
+          id: nextVisualId("ms"),
+          kind: "lsc",
+          file: st.callee,
+          ...(rules.length ? { disabledRules: rules } : {}),
+        });
+      } else {
+        stages.unshift({ id: nextVisualId("ms"), kind: "raw", code: astExprToLash(st) });
+      }
     } else if (st.kind === "ref" && /\.lash$/i.test(st.name)) {
       stages.unshift({ id: nextVisualId("ms"), kind: "lash", script: st.name });
     } else if (st.kind === "lexer") {
@@ -363,6 +384,23 @@ function parseStepChain(
       steps.push({ id: nextVisualId("s"), kind: "print" });
     } else if (stage.kind === "ref" && /\.lsc$/i.test(stage.name)) {
       steps.push({ id: nextVisualId("s"), kind: "lsc", file: stage.name });
+    } else if (stage.kind === "call" && /\.lsc$/i.test(stage.callee)) {
+      const rules = lscRuleArgs(stage.args);
+      if (rules) {
+        steps.push({
+          id: nextVisualId("s"),
+          kind: "lsc",
+          file: stage.callee,
+          ...(rules.length ? { disabledRules: rules } : {}),
+        });
+      } else {
+        steps.push({
+          id: nextVisualId("s"),
+          kind: "raw-stage",
+          op: ">",
+          code: astExprToLash(stage),
+        });
+      }
     } else if (stage.kind === "ref" && /\.lash$/i.test(stage.name)) {
       steps.push({ id: nextVisualId("s"), kind: "lash", script: stage.name, args: [] });
     } else if (stage.kind === "call" && /\.lash$/i.test(stage.callee)) {

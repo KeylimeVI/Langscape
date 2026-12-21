@@ -657,3 +657,64 @@ Proto/*.md:gloss > \`Scripts/Save Entry.lash\`
     ).rejects.toThrow(/No matching dictionary entries/);
   });
 });
+
+describe("Lash .lsc rule selection", () => {
+  const changes = "# keep header\nFirst:\na => e\n# keep me\nSecond:\ne => i\n";
+  const transform = async (source: string, words: string[]) => ({
+    words: words.map((word) =>
+      source.includes("Second:")
+        ? word.replaceAll("a", "e").replaceAll("e", "i")
+        : word.replaceAll("a", "e")
+    ),
+  });
+
+  it("skips named rules in memory without changing the .lsc file", async () => {
+    const v = vault({ "modern.lsc": changes });
+    const apply = vi.fn(transform);
+    const plan = await previewLash(v.app, `"a" > modern.lsc("Second") > print`, [], apply);
+    expect(plan.output).toEqual(["e"]);
+    expect(apply).toHaveBeenCalledTimes(1);
+    const [filtered] = apply.mock.calls[0];
+    expect(filtered).toContain("# keep header");
+    expect(filtered).toContain("First:\na => e");
+    expect(filtered).toContain("# keep me");
+    expect(filtered).not.toContain("Second:");
+    expect(filtered).not.toContain("e => i");
+    expect(v.values.get("modern.lsc")).toBe(changes);
+  });
+
+  it("skips several named rules and keeps the others", async () => {
+    const v = vault({ "modern.lsc": changes });
+    const apply = vi.fn(transform);
+    const plan = await previewLash(v.app, `"a" > modern.lsc("First", "Second") > print`, [], apply);
+    expect(plan.output).toEqual(["a"]);
+    expect(apply).not.toHaveBeenCalled();
+    expect(v.values.get("modern.lsc")).toBe(changes);
+  });
+
+  it("rejects an unknown rule before calling Lexurgy", async () => {
+    const v = vault({ "modern.lsc": changes });
+    const apply = vi.fn(transform);
+    await expect(
+      previewLash(v.app, `"a" > modern.lsc("Nope") > print`, [], apply)
+    ).rejects.toThrow(/modern\.lsc.*Nope/);
+    expect(apply).not.toHaveBeenCalled();
+    expect(v.api.create).not.toHaveBeenCalled();
+  });
+
+  it("batches rows with the same ignored rules and reports missing files", async () => {
+    const v = vault({
+      "modern.lsc": changes,
+      "Proto/a.md": "---\nproto: a\n---\n",
+      "Proto/b.md": "---\nproto: b\n---\n",
+    });
+    const apply = vi.fn(transform);
+    const plan = await previewLash(v.app, `Proto/*.md:proto > modern.lsc("Second")`, [], apply);
+    expect(plan.output).toEqual(["e", "b"]);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply.mock.calls[0][1]).toEqual(["a", "b"]);
+    await expect(
+      previewLash(v.app, `"a" > missing.lsc("First")`, [], apply)
+    ).rejects.toThrow(/missing\.lsc/);
+  });
+});

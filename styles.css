@@ -2489,6 +2489,69 @@ body .langscape-merged-table th.langscape-table-anchor,
   margin: 0;
 }
 
+.langscape-v-rule-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+.langscape-v-rule-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.langscape-v-rule-btn-icon {
+  display: inline-flex;
+}
+
+.langscape-v-rule-count {
+  color: var(--text-faint);
+}
+
+.langscape-path-popover.langscape-lash-rules-popover {
+  width: 300px;
+}
+
+.langscape-lash-rules-title {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  overflow-wrap: anywhere;
+}
+
+.langscape-lash-rules-body {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+
+.langscape-lash-rules-hint,
+.langscape-lash-rules-saved,
+.langscape-lash-rules-missing {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.langscape-lash-rules-error {
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+}
+
+.langscape-lash-rules-clear {
+  justify-self: start;
+}
+
 .langscape-recipe-clear-missing-rules {
   justify-self: start;
 }
@@ -4577,6 +4640,9 @@ body.langscape-v-dragging * {
 }
 
 .langscape-publish-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
   width: 100%;
   padding: var(--size-4-1) var(--size-4-2);
   text-align: left;
@@ -4587,6 +4653,19 @@ body.langscape-v-dragging * {
   box-shadow: none;
   border-radius: var(--radius-s);
   cursor: pointer;
+}
+
+.langscape-publish-menu-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size, 18px);
+  opacity: 0;
+}
+
+.langscape-publish-menu-item.is-checked .langscape-publish-menu-check {
+  opacity: 1;
 }
 
 .langscape-publish-menu-item:hover,

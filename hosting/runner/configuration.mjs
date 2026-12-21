@@ -61,7 +61,8 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
       plugin.options = {
         ...(plugin.options ?? {}),
         includeAll: true,
-        excludedProperties: [],
+        // Keep these available to Quartz, but not in the reader's properties panel.
+        excludedProperties: ['title', 'modified'],
         hidePropertiesView: false,
       };
     } else if (name === 'search') {

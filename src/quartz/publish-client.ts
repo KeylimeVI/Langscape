@@ -4,6 +4,7 @@ import {
   DEFAULT_THEME_PRESETS, normalizeTheme,
   type SitePlan, type SiteTheme, type ThemePresetSummary,
 } from "./themes";
+import { formatBytes } from "./format-bytes";
 
 export const DEFAULT_PUBLISH_ORIGIN = "https://langscape.langscape-beta.workers.dev";
 export const ORIGIN_KEY = "langscape-publish-origin";
@@ -185,7 +186,7 @@ function buildPublisher(origin: string, token: string, site: Site) {
       metadata: SiteMetadata,
       onProgress?: (progress: UploadProgress) => void
     ): Promise<string> {
-      if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: site.limit.toLocaleString() }));
+      if (zip.byteLength > site.limit) throw new Error(t("publish.tooLarge", { limit: formatBytes(site.limit) }));
       const encodedMetadata = metadataHeader(metadata);
       const chunkSize = site.chunkSize ?? DEFAULT_CHUNK_SIZE;
       if (zip.byteLength <= chunkSize) {

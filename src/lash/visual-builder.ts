@@ -71,6 +71,8 @@ import {
 export interface LashVisualBuilderOptions {
   parent: HTMLElement;
   getCompletionData: () => Promise<LashCompletionData> | LashCompletionData;
+  /** Read the named rules to offer for a .lsc stage; throws when the file cannot be read. */
+  readLscRules?: (path: string) => Promise<readonly string[]>;
   onChange: (result: VisualCompileResult, script: VisualScript) => void;
   onSwitchToCode: () => void;
   onPreview?: () => void;
@@ -96,6 +98,7 @@ const INTERACTIVE_CONTROL_SELECTOR = [
   ".langscape-v-code-dropdown",
   ".langscape-v-chip-remove",
   ".langscape-v-icon-btn",
+  ".langscape-v-rule-btn",
   ".langscape-f-add-more-btn",
   ".langscape-f-option-btn",
   ".langscape-v-inline-add-btn",
@@ -143,6 +146,7 @@ export class LashVisualBuilder {
   private vaultData: LashCompletionData | null = null;
   private footerElements = new Map<string, HTMLElement>();
   private openCodeIds = new Set<string>();
+  private rulePopover: { el: HTMLElement; anchor: HTMLElement; close: () => void } | null = null;
 
   // Block focus & sub-pickers
   private selectedPipelineId: string | null = null;
@@ -515,6 +519,7 @@ export class LashVisualBuilder {
     this.clearMarquee();
     this.clearDragOnly();
     this.clearGhostOnly();
+    this.closeRulePopover();
     this.removeSelectionActions();
     this.root.removeEventListener("mousemove", this.onCanvasMouseMove);
     this.root.removeEventListener("mousedown", this.onCanvasMouseDown);
@@ -1374,6 +1379,7 @@ export class LashVisualBuilder {
   }
 
   private render(): void {
+    this.closeRulePopover();
     const doc = this.root.ownerDocument;
     const active = doc.activeElement;
     const hadFocusInside = !!active && this.root.contains(active);
@@ -2327,6 +2333,7 @@ export class LashVisualBuilder {
           stage.file = chosen;
           this.commitStructuralChange();
         });
+        this.renderLscRuleControl(chip, stage.file, stage, editable);
         break;
       case "lexer":
         this.renderLexerChipBody(chip, stage, pipelineIndex, editable);
@@ -2667,6 +2674,7 @@ export class LashVisualBuilder {
           step.file = chosen;
           this.commitStructuralChange();
         });
+        this.renderLscRuleControl(chip, step.file, step, editable);
         break;
       case "lexer":
         this.renderLexerChipBody(chip, step, pipelineIndex, editable);
@@ -3169,6 +3177,233 @@ export class LashVisualBuilder {
         data.lscFiles.map((file): PathOption => ({ path: file, kind: "file", icon: "file-code" })),
       onPick: (chosen) => onPick(chosen.trim()),
     });
+  }
+
+  /**
+   * Per-stage rule selection. Unchecked rules are stored as extra arguments on
+   * the .lsc stage in the script; the .lsc file itself is never changed.
+   */
+  private renderLscRuleControl(
+    parent: HTMLElement,
+    file: string,
+    stage: { disabledRules?: string[] },
+    editable: boolean
+  ): void {
+    const count = stage.disabledRules?.length ?? 0;
+    if (!editable) {
+      if (count > 0) {
+        parent.createSpan({
+          cls: "langscape-v-rule-count",
+          text: t("lash.visual.ignoreRulesCount", { count }),
+        });
+      }
+      return;
+    }
+    const ruleBtn = parent.createEl("button", {
+      cls: "langscape-v-rule-btn",
+      attr: {
+        type: "button",
+        title: t("lash.visual.ignoreRules"),
+        "aria-label": t("lash.visual.ignoreRules"),
+        "aria-haspopup": "dialog",
+        "aria-expanded": "false",
+      },
+    });
+    setIcon(
+      ruleBtn.createSpan({ cls: "langscape-v-rule-btn-icon", attr: { "aria-hidden": "true" } }),
+      "list-checks"
+    );
+    const countSpan = ruleBtn.createSpan({ cls: "langscape-v-rule-count" });
+    const updateCount = () => {
+      const total = stage.disabledRules?.length ?? 0;
+      countSpan.textContent = total ? ` (${total})` : "";
+    };
+    updateCount();
+    ruleBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (this.rulePopover?.anchor === ruleBtn) {
+        this.closeRulePopover();
+        return;
+      }
+      this.openLscRulePicker(ruleBtn, file, stage, updateCount);
+    });
+  }
+
+  private closeRulePopover(): void {
+    const popover = this.rulePopover;
+    if (!popover) return;
+    this.rulePopover = null;
+    popover.close();
+  }
+
+  private openLscRulePicker(
+    anchor: HTMLElement,
+    file: string,
+    stage: { disabledRules?: string[] },
+    updateChipCount: () => void
+  ): void {
+    this.closeRulePopover();
+    const doc = anchor.ownerDocument;
+    const win = doc.defaultView ?? window;
+    const title = t("lash.visual.ignoreRulesTitle", { file });
+    const el = doc.body.createDiv({
+      cls: "langscape-path-popover langscape-lash-rules-popover",
+      attr: { role: "dialog", "aria-label": title, tabindex: "-1" },
+    });
+    el.createDiv({
+      cls: "langscape-lash-rules-title",
+      text: title,
+    });
+    const body = el.createDiv({ cls: "langscape-path-results langscape-lash-rules-body" });
+    body.createDiv({ cls: "langscape-path-empty", text: t("lash.visual.rulesLoading") });
+
+    let closed = false;
+    const position = () => {
+      if (closed) return;
+      const width = 300;
+      const margin = 10;
+      const rawRect = anchor.getBoundingClientRect();
+      const rect = rawRect && rawRect.width > 0 && rawRect.height > 0 ? rawRect : undefined;
+      const viewportWidth = win.innerWidth;
+      const viewportHeight = win.innerHeight;
+      let left = rect ? rect.left : (viewportWidth - width) / 2;
+      left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+      const height = Math.min(el.offsetHeight || 300, 380);
+      let top = rect ? rect.bottom + 6 : (viewportHeight - height) / 2;
+      if (rect && top + height > viewportHeight - margin) {
+        top = Math.max(margin, rect.top - height - 6);
+      }
+      el.style.left = `${Math.round(left)}px`;
+      el.style.top = `${Math.round(top)}px`;
+    };
+    const onOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (el.contains(target) || anchor.contains(target)) return;
+      close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      anchor.focus();
+    };
+    const onResize = () => position();
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      doc.removeEventListener("mousedown", onOutside, true);
+      doc.removeEventListener("keydown", onKeyDown, true);
+      win.removeEventListener("resize", onResize);
+      el.remove();
+      anchor.setAttribute("aria-expanded", "false");
+      if (this.rulePopover?.el === el) this.rulePopover = null;
+    };
+    this.rulePopover = { el, anchor, close };
+    anchor.setAttribute("aria-expanded", "true");
+    position();
+    el.focus();
+    doc.addEventListener("mousedown", onOutside, true);
+    doc.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("resize", onResize);
+
+    const setRules = (rules: string[]) => {
+      const sorted = [...new Set(rules)].sort((a, b) => a.localeCompare(b));
+      stage.disabledRules = sorted.length ? sorted : undefined;
+      updateChipCount();
+      // Inline commit avoids re-rendering the builder (and closing this popover).
+      this.commitInlineChange();
+    };
+
+    const renderError = (error: unknown) => {
+      body.empty();
+      body.createDiv({
+        cls: "langscape-lash-rules-error",
+        text: error instanceof Error ? error.message : String(error),
+      });
+      const saved = stage.disabledRules ?? [];
+      if (saved.length) {
+        body.createDiv({
+          cls: "langscape-lash-rules-saved",
+          text: t("lash.visual.savedIgnoredRules", { rules: saved.join(", ") }),
+        });
+        const clear = body.createEl("button", {
+          cls: "langscape-lash-rules-clear",
+          text: t("lash.visual.clearIgnoredRules"),
+          attr: { type: "button" },
+        });
+        clear.addEventListener("click", () => {
+          setRules([]);
+          renderError(error);
+        });
+      }
+      position();
+    };
+
+    const renderRules = (rules: readonly string[]) => {
+      body.empty();
+      if (rules.length) {
+        body.createDiv({
+          cls: "langscape-lash-rules-hint",
+          text: t("lash.visual.ignoreRulesHint"),
+        });
+        const list = body.createDiv({
+          cls: "langscape-recipe-rule-list langscape-lash-rules-list",
+        });
+        for (const name of rules) {
+          const label = list.createEl("label", { cls: "langscape-recipe-rule" });
+          const checkbox = label.createEl("input", {
+            type: "checkbox",
+            attr: { "data-rule": name },
+          });
+          label.createSpan({ text: name });
+          checkbox.checked = !(stage.disabledRules ?? []).includes(name);
+          checkbox.addEventListener("change", () => {
+            const disabled = new Set(stage.disabledRules ?? []);
+            if (checkbox.checked) disabled.delete(name);
+            else disabled.add(name);
+            setRules([...disabled]);
+          });
+        }
+      } else {
+        body.createDiv({
+          cls: "langscape-lash-rules-hint",
+          text: t("lash.visual.noNamedRules"),
+        });
+      }
+      const unmatched = (stage.disabledRules ?? []).filter((name) => !rules.includes(name));
+      if (unmatched.length) {
+        body.createDiv({
+          cls: "langscape-lash-rules-missing",
+          text: t("lash.visual.savedRulesMissing", { rules: unmatched.join(", ") }),
+        });
+        const clear = body.createEl("button", {
+          cls: "langscape-lash-rules-clear",
+          text: t("lash.visual.clearMissingRules"),
+          attr: { type: "button" },
+        });
+        clear.addEventListener("click", () => {
+          const known = new Set(rules);
+          setRules((stage.disabledRules ?? []).filter((name) => known.has(name)));
+          renderRules(rules);
+        });
+      }
+      position();
+    };
+
+    const readRules = this.options.readLscRules;
+    if (!readRules) {
+      renderError(new Error(t("lash.visual.lscNotFound")));
+      return;
+    }
+    void readRules(file).then(
+      (rules) => {
+        if (!closed) renderRules(rules);
+      },
+      (error) => {
+        if (!closed) renderError(error);
+      }
+    );
   }
 
   private makeLashPill(

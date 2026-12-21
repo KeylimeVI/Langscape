@@ -7,6 +7,7 @@ import {
 } from "./bindings";
 import { Note } from "./markdown";
 import { parseLash, type Destination, type Expression, type Field, type Pipeline } from "./parser";
+import { filterRecipeRules } from "../recipes/rules";
 
 export interface LashHost {
   files: string[];
@@ -396,19 +397,32 @@ export async function evaluateLash(
     }
 
     const { getArgString } = makeArgLookup(ctx.argColumns);
-    const groups = new Map<string, number[]>();
+    type CallGroup = { path: string; ignoredRules?: string[]; indices: number[] };
+    const groups = new Map<string, CallGroup>();
     ctx.rows.forEach((row, index) => {
       const path = pathFor(calleeTemplate, row.bindings, row.callId, getArgString);
-      let bucket = groups.get(path);
-      if (!bucket) {
-        bucket = [];
-        groups.set(path, bucket);
+      let ignoredRules: string[] | undefined;
+      let key = path;
+      if (/\.lsc$/i.test(path) && argCols.length > 1) {
+        try {
+          ignoredRules = argCols.slice(1).map((column) => text(column[index]));
+        } catch (error) {
+          throw new Error(
+            `${path}: ${error instanceof Error ? error.message : error}`
+          );
+        }
+        key = `${path}\0${JSON.stringify(ignoredRules)}`;
       }
-      bucket.push(index);
+      let bucket = groups.get(key);
+      if (!bucket) {
+        bucket = { path, ignoredRules, indices: [] };
+        groups.set(key, bucket);
+      }
+      bucket.indices.push(index);
     });
 
     const results: Value[] | null = callMode === "value" ? new Array(ctx.rows.length) : null;
-    for (const [path, indices] of groups) {
+    for (const { path, ignoredRules, indices } of groups.values()) {
       if (/\.lash$/i.test(path)) {
         const slicedArgs = argCols.map((col) => indices.map((i) => col[i]));
         const out = await runLashFile(path, slicedArgs, indices.length, ctx.callStack, callMode);
@@ -418,14 +432,23 @@ export async function evaluateLash(
           });
         }
       } else if (/\.lsc$/i.test(path)) {
-        if (argCols.length !== 1) {
-          throw new Error(`${path}: a Lexurgy .lsc file takes exactly one text input.`);
+        if (argCols.length < 1) {
+          throw new Error(`${path}: a Lexurgy .lsc file takes a text input.`);
         }
         try {
-          const { words } = await host.apply(
-            await host.read(path),
-            indices.map((i) => text(argCols[0][i]))
-          );
+          const input = indices.map((i) => text(argCols[0][i]));
+          let words: string[];
+          if (ignoredRules?.length) {
+            // Skip selected rules in memory, exactly like a recipe; never rewrite the .lsc file.
+            const filtered = filterRecipeRules(await host.read(path), ignoredRules);
+            if (filtered.hasCode) {
+              ({ words } = await host.apply(filtered.source, input));
+            } else {
+              words = input;
+            }
+          } else {
+            ({ words } = await host.apply(await host.read(path), input));
+          }
           if (words.length !== indices.length || words.some((word) => typeof word !== "string")) {
             throw new Error(`Expected ${indices.length} text results from Lexurgy.`);
           }

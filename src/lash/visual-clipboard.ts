@@ -159,7 +159,12 @@ function cloneMiniStage(stage: VisualMiniStage): VisualMiniStage {
 export function stepToMiniStage(step: VisualStep): VisualMiniStage | null {
   switch (step.kind) {
     case "lsc":
-      return { id: nextVisualId("ms"), kind: "lsc", file: step.file };
+      return {
+        id: nextVisualId("ms"),
+        kind: "lsc",
+        file: step.file,
+        ...(step.disabledRules?.length ? { disabledRules: [...step.disabledRules] } : {}),
+      };
     case "lexer":
       return {
         id: nextVisualId("ms"),
@@ -184,7 +189,12 @@ export function stepToMiniStage(step: VisualStep): VisualMiniStage | null {
 export function miniStageToStep(stage: VisualMiniStage): VisualStep {
   switch (stage.kind) {
     case "lsc":
-      return { id: nextVisualId("s"), kind: "lsc", file: stage.file };
+      return {
+        id: nextVisualId("s"),
+        kind: "lsc",
+        file: stage.file,
+        ...(stage.disabledRules?.length ? { disabledRules: [...stage.disabledRules] } : {}),
+      };
     case "lexer":
       return {
         id: nextVisualId("s"),

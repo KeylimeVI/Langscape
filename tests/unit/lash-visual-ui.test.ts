@@ -46,12 +46,23 @@ async function openVisual(initialSource = "", initialMode: "code" | "visual" = "
   const self = new TFile("Example.lash");
   self.parent = root;
   root.children = [protoDir, wordsDir, lsc, helper, self];
+  const contents = new Map<string, string>([
+    ["modern.lsc", "First:\na => e\nSecond:\ne => i\n"],
+  ]);
+  const files = new Map<string, TFile>([
+    ["Protowords/love.md", love],
+    ["modern.lsc", lsc],
+    ["helper.lash", helper],
+    ["Example.lash", self],
+  ]);
 
   const vault = {
     getRoot: () => root,
+    getAbstractFileByPath: (path: string) => files.get(path) ?? null,
     on: vi.fn(() => "ref"),
     offref: vi.fn(),
     read: vi.fn().mockResolvedValue(initialSource),
+    cachedRead: vi.fn(async (file: TFile) => contents.get(file.path) ?? initialSource),
   };
   const metadataCache = {
     getFileCache: (file: TFile) =>
@@ -78,6 +89,8 @@ async function openVisual(initialSource = "", initialMode: "code" | "visual" = "
     view,
     plugin,
     app,
+    vault,
+    contents,
     root: view.contentEl,
     modeVisualBtn: view.contentEl.querySelector<HTMLButtonElement>('[data-mode="visual"]')!,
     modeCodeBtn: view.contentEl.querySelector<HTMLButtonElement>('[data-mode="code"]')!,
@@ -205,6 +218,57 @@ describe("Lash visual automation builder UI", () => {
       expect.any(Function),
       "Example.lash"
     );
+  });
+
+  it("selects rules to ignore per .lsc stage and stores the selection in the script", async () => {
+    const ui = await openVisual("Protowords/*.md:proto > modern.lsc\n", "visual");
+    document.body.appendChild(ui.root);
+    ui.visualHost.querySelector<HTMLElement>(".langscape-v-pipeline")!.click();
+    const ruleBtn = ui.visualHost.querySelector<HTMLButtonElement>(".langscape-v-rule-btn")!;
+    expect(ruleBtn).not.toBeNull();
+    ruleBtn.click();
+    const dialog = document.body.querySelector('.langscape-lash-rules-popover[role="dialog"]');
+    expect(document.activeElement).toBe(dialog);
+    expect(ruleBtn.getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() =>
+      expect(document.body.querySelectorAll(".langscape-lash-rules-list input")).toHaveLength(2)
+    );
+    expect(document.body.textContent).toContain("Rules to ignore in modern.lsc");
+    const second = document.body.querySelector<HTMLInputElement>('input[data-rule="Second"]')!;
+    expect(second.checked).toBe(true);
+    second.checked = false;
+    second.dispatchEvent(new Event("change"));
+    expect(ui.view.getViewData()).toBe('Protowords/*.md:proto > modern.lsc("Second")\n');
+    expect(ui.syntaxBadge.textContent).toBe("Valid");
+    expect(ruleBtn.getAttribute("title")).toBe("Ignore rules");
+    expect(ruleBtn.textContent).toContain("(1)");
+
+    // A rule renamed in the .lsc file: the saved selection stays in the script and is flagged.
+    ui.contents.set("modern.lsc", "First:\na => e\nRenamed:\ne => i\n");
+    ruleBtn.click();
+    ruleBtn.click();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Saved ignored rules no longer found: Second.")
+    );
+    expect(ui.view.getViewData()).toBe('Protowords/*.md:proto > modern.lsc("Second")\n');
+    document.body.querySelector<HTMLButtonElement>(".langscape-lash-rules-clear")!.click();
+    expect(ui.view.getViewData()).toBe("Protowords/*.md:proto > modern.lsc\n");
+
+    // A load error keeps the saved selection and offers to clear it.
+    const first = document.body.querySelector<HTMLInputElement>('input[data-rule="First"]')!;
+    first.checked = false;
+    first.dispatchEvent(new Event("change"));
+    expect(ui.view.getViewData()).toBe('Protowords/*.md:proto > modern.lsc("First")\n');
+    ui.vault.cachedRead.mockRejectedValueOnce(new Error("disk unreadable"));
+    ruleBtn.click();
+    ruleBtn.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("disk unreadable"));
+    expect(ui.view.getViewData()).toBe('Protowords/*.md:proto > modern.lsc("First")\n');
+    document.body.querySelector<HTMLButtonElement>(".langscape-lash-rules-clear")!.click();
+    expect(ui.view.getViewData()).toBe("Protowords/*.md:proto > modern.lsc\n");
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(ruleBtn);
+    expect(ruleBtn.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("builds a recursive left-to-right C-block (Protowords -> Edit each note { proto -> modern.lsc -> new } -> Save in place)", async () => {
