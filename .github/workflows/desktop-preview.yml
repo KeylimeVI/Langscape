@@ -32,6 +32,7 @@ jobs:
       publish: ${{ steps.state.outputs.publish }}
       missing: ${{ steps.state.outputs.missing }}
       expected: ${{ steps.state.outputs.expected }}
+      matrix: ${{ steps.state.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - name: Check configured prerelease and assets
@@ -47,14 +48,15 @@ jobs:
             echo "Invalid release tag in hosting/preview-release.json: $tag" >&2
             exit 1
           fi
-          expected=(
-            langscape-preview-linux-x64.zip
-            langscape-preview-linux-arm64.zip
-            langscape-preview-darwin-x64.zip
-            langscape-preview-darwin-arm64.zip
-            langscape-preview-win32-x64.zip
-            langscape-preview-win32-arm64.zip
-          )
+          targets='[
+            {"os":"ubuntu-24.04","platform":"linux","arch":"x64"},
+            {"os":"ubuntu-24.04-arm","platform":"linux","arch":"arm64"},
+            {"os":"macos-15-intel","platform":"darwin","arch":"x64"},
+            {"os":"macos-15","platform":"darwin","arch":"arm64"},
+            {"os":"windows-2025","platform":"win32","arch":"x64"},
+            {"os":"windows-11-arm","platform":"win32","arch":"arm64"}
+          ]'
+          mapfile -t expected < <(jq -r '.[] | "langscape-preview-\(.platform)-\(.arch).zip"' <<< "$targets")
           api="https://api.github.com/repos/$REPO"
           headers=(-H "Authorization: Bearer $GH_TOKEN"
             -H "Accept: application/vnd.github+json"
@@ -97,11 +99,14 @@ jobs:
             publish=true
             echo "Release $tag is missing ${#missing[@]} of ${#expected[@]} assets: ${missing[*]}"
           fi
+          matrix=$(jq -c --argjson missing "$missing_json" '
+            [.[] | "langscape-preview-\(.platform)-\(.arch).zip" as $name | select($missing | index($name))]' <<< "$targets")
           {
             echo "tag=$tag"
             echo "publish=$publish"
             echo "missing=$missing_json"
             echo "expected=$expected_json"
+            echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
 
   package:
@@ -115,25 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-            arch: x64
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-          - os: macos-15
-            platform: darwin
-            arch: arm64
-          - os: windows-2025
-            platform: win32
-            arch: x64
-          - os: windows-11-arm
-            platform: win32
-            arch: arm64
+        include: ${{ fromJSON(needs.release-state.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -160,8 +147,18 @@ jobs:
       - name: Smoke test packaged runtime
         shell: bash
         run: |
-          node scripts/smoke-preview-runtime.mjs \
-            --zip "dist/desktop-preview/langscape-preview-${{ matrix.platform }}-${{ matrix.arch }}.zip"
+          if node scripts/smoke-preview-runtime.mjs \
+            --zip "dist/desktop-preview/langscape-preview-${{ matrix.platform }}-${{ matrix.arch }}.zip" \
+            > preview-smoke.log 2>&1; then
+            cat preview-smoke.log
+          else
+            report=$(<preview-smoke.log)
+            report=${report//%/%25}
+            report=${report//$'\r'/%0D}
+            report=${report//$'\n'/%0A}
+            printf '::error title=Packaged preview smoke test::%s\n' "$report"
+            exit 1
+          fi
       - name: Upload runtime artifact
         uses: actions/upload-artifact@v4
         with:
@@ -175,7 +172,9 @@ jobs:
 
   publish:
     needs: [release-state, package]
-    if: needs.release-state.outputs.publish == 'true'
+    # Don't hide working downloads if one operating system fails its smoke test.
+    # A later run builds only the missing targets, without replacing assets.
+    if: ${{ !cancelled() && needs.release-state.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -198,6 +197,12 @@ jobs:
           EXPECTED: ${{ needs.release-state.outputs.expected }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          packages=(release-assets/langscape-preview-*.zip)
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo '::error::No desktop preview runtime passed packaging and smoke testing.'
+            exit 1
+          fi
           api="https://api.github.com/repos/$REPO"
           headers=(-H "Authorization: Bearer $GH_TOKEN"
             -H "Accept: application/vnd.github+json"
@@ -208,20 +213,14 @@ jobs:
             body=$(printf '%s\n' \
               "Desktop preview runtime for Langscape, published as a prerelease for one-click local preview." \
               "" \
-              "The plugin downloads the asset matching the device platform and architecture:" \
-              "- \`langscape-preview-linux-x64.zip\`" \
-              "- \`langscape-preview-linux-arm64.zip\`" \
-              "- \`langscape-preview-darwin-x64.zip\`" \
-              "- \`langscape-preview-darwin-arm64.zip\`" \
-              "- \`langscape-preview-win32-x64.zip\`" \
-              "- \`langscape-preview-win32-arm64.zip\`" \
+              "The plugin downloads the asset matching the device platform and architecture once it passes build and smoke testing." \
               "" \
               "Each archive bundles the pinned official Node.js 24.24.0 executable and the pinned Quartz renderer. Published assets are immutable; bump \`hosting/preview-release.json\` to release a new runtime.")
             jq -n --arg tag "$TAG" --arg target "$TARGET" \
               --arg name "Desktop preview runtime $TAG" --arg body "$body" \
               '{tag_name: $tag, target_commitish: $target, name: $name, body: $body, draft: false, prerelease: true}' \
               > create-release.json
-            curl -fsS "${headers[@]}" -X POST "$api/releases" \
+            curl -fsS "${headers[@]}" -H 'Content-Type: application/json' -X POST "$api/releases" \
               -d @create-release.json > release.json
           elif [ "$status" = 200 ]; then
             if [ "$(jq -r '.prerelease' release.json)" != true ]; then
@@ -249,8 +248,8 @@ jobs:
           for name in "${missing[@]}"; do
             file="release-assets/$name"
             if [ ! -f "$file" ]; then
-              echo "Missing built artifact: $file" >&2
-              exit 1
+              echo "::warning::No verified package for $name in this run."
+              continue
             fi
             if jq -e --arg name "$name" \
               '.assets[] | select(.name == $name and .state == "uploaded" and (((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
@@ -279,7 +278,9 @@ jobs:
           # expected name. Assets already published in an earlier run are
           # required to be complete uploads with a SHA-256 digest.
           for name in "${missing[@]}"; do
-            expected_digest="sha256:$(sha256sum "release-assets/$name" | awk '{print $1}')"
+            file="release-assets/$name"
+            if [ ! -f "$file" ]; then continue; fi
+            expected_digest="sha256:$(sha256sum "$file" | awk '{print $1}')"
             remote_digest=$(jq -r --arg name "$name" \
               '.assets[] | select(.name == $name) | .digest' <<< "$final")
             if [ "$remote_digest" != "$expected_digest" ]; then
@@ -291,8 +292,7 @@ jobs:
             if ! jq -e --arg name "$name" \
               '.assets[] | select(.name == $name and .state == "uploaded" and (((.digest // "") | test("^sha256:[0-9a-f]{64}$"))))' \
               <<< "$final" >/dev/null; then
-              echo "Release $TAG is missing a complete asset $name after publish." >&2
-              exit 1
+              echo "::warning::Release $TAG does not yet contain $name."
             fi
           done
           {
