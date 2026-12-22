@@ -27,6 +27,7 @@ export interface PublishPanelController {
   dispose: () => void;
 }
 
+const PREMIUM_CHECKOUT_URL = "https://example.com/"; // Replace when checkout is ready.
 let publishMenuCount = 0;
 
 function field(parent: HTMLElement, name: string, label: string, value = "") {
@@ -52,6 +53,13 @@ function section(parent: HTMLElement, title: string) {
   const details = parent.createEl("details");
   details.createEl("summary", { text: title });
   return details;
+}
+
+function themeSwatches(parent: HTMLElement, colors: string[]) {
+  const swatches = parent.createSpan({ cls: "langscape-theme-swatches", attr: { "aria-hidden": "true" } });
+  for (const color of colors) {
+    swatches.createSpan({ cls: "langscape-theme-swatch" }).style.backgroundColor = color;
+  }
 }
 
 function folderPaths(files: { path: string }[]): string[] {
@@ -340,7 +348,6 @@ export function renderPublishPanel(
       const enabled = enabledMenuItems();
       if (focusItem) enabled[focusItem === "first" ? 0 : enabled.length - 1]?.focus();
     };
-    closeTransient = () => closeMenu();
     moreButton.addEventListener("click", () => {
       if (menu.hidden) openMenu();
       else closeMenu();
@@ -478,7 +485,7 @@ export function renderPublishPanel(
       if (text) result.createSpan({ cls: "langscape-publish-status-text", text });
     };
 
-    // Everything secondary lives in one Settings disclosure so the panel stays compact.
+    // Keep quota, homepage, catalogue, and advanced settings together.
     const settings = section(form, t("common.settings"));
     const settingsBody = settings.createDiv({ cls: "langscape-publish-settings" });
     const badges = settingsBody.createDiv({ cls: "langscape-publish-badges" });
@@ -546,11 +553,11 @@ export function renderPublishPanel(
       await persistConfig();
     });
 
-    const catalogueSection = section(settingsBody, t("publish.catalogueSection"));
-    catalogueSection.hidden = !publisher;
-    const listed = checkbox(catalogueSection, "listed", t("publish.listed"), site.published && site.listed);
-    hint(catalogueSection, t("publish.visibility"));
-    const listing = catalogueSection.createDiv();
+    const catalogueSettings = settingsBody.createDiv({ cls: "langscape-publish-subsection" });
+    catalogueSettings.hidden = !publisher;
+    const listed = checkbox(catalogueSettings, "listed", t("publish.listed"), site.published && site.listed);
+    hint(catalogueSettings, t("publish.visibility"));
+    const listing = catalogueSettings.createDiv();
     const descriptionLabel = listing.createEl("label", { cls: "langscape-publish-field", text: t("publish.description") });
     const description = descriptionLabel.createEl("textarea", { attr: { name: "description", maxlength: "400", rows: "2" } });
     description.value = site.description;
@@ -561,6 +568,7 @@ export function renderPublishPanel(
     const catalogue = highlights.createDiv();
     let highlighted = () => site.listed ? site.folders : [];
 
+    const themeSettings = isPaid ? section(settingsBody, t("publish.themeCustomize")) : null;
     const remove = settingsBody.createEl("button", { cls: "mod-warning", text: t("publish.unpublish") });
     remove.hidden = true;
 
@@ -579,63 +587,103 @@ export function renderPublishPanel(
     };
     updateLive();
 
-    // Appearance & theme
-    const appearance = section(form, t("publish.appearance"));
-    appearance.hidden = !publisher;
-    const presets = site.presets?.length ? site.presets : DEFAULT_THEME_PRESETS;
+    // The dropdown uses separate, native controls for choosing a preset and opening checkout.
+    const themePicker = form.createDiv({ cls: "langscape-theme-picker" });
+    themePicker.hidden = !publisher;
     const initialTheme: SiteTheme = isPaid && site.theme ? { ...EMPTY_THEME, ...site.theme } : { ...EMPTY_THEME };
+    const defaultPreset = { id: "", name: t("publish.presetDefault"), swatches: ["#faf8f8", "#284b63", "#161618"] };
+    const presets = [
+      defaultPreset,
+      ...(site.presets?.length ? site.presets : DEFAULT_THEME_PRESETS).map(({ id, name, swatches }) => ({
+        id,
+        name: id === "linguist-terminal" ? "Terminal" : name.trim().split(/\s+/, 1)[0] || id,
+        swatches,
+      })),
+    ];
+    let selectedPreset = presets.find(({ id }) => id === initialTheme.preset) ?? defaultPreset;
+    const presetListId = `${menuId}-themes`;
+    const themeToggle = themePicker.createEl("button", {
+      cls: "langscape-theme-toggle",
+      attr: { type: "button", "aria-expanded": "false", "aria-controls": presetListId },
+    });
+    themeToggle.createSpan({ text: t("publish.theme") });
+    const themeValue = themeToggle.createSpan({ cls: "langscape-theme-value" });
+    const chevron = themeToggle.createSpan({ cls: "langscape-theme-chevron", attr: { "aria-hidden": "true" } });
+    setIcon(chevron, "chevron-down");
+    const presetList = themePicker.createDiv({
+      cls: "langscape-theme-presets",
+      attr: { id: presetListId, role: "group", "aria-label": t("publish.theme") },
+    });
+    presetList.hidden = true;
+    const onOutsideThemePointer = (event: PointerEvent) => {
+      if (!themePicker.contains(event.target as Node)) closeThemePicker();
+    };
+    const closeThemePicker = (restoreFocus = false) => {
+      if (presetList.hidden) return;
+      presetList.hidden = true;
+      themeToggle.setAttr("aria-expanded", "false");
+      ownerDocument.removeEventListener("pointerdown", onOutsideThemePointer, true);
+      if (restoreFocus) themeToggle.focus();
+    };
+    closeTransient = () => { closeMenu(); closeThemePicker(); };
+    themeToggle.addEventListener("click", () => {
+      if (!presetList.hidden) return closeThemePicker();
+      closeMenu();
+      presetList.hidden = false;
+      themeToggle.setAttr("aria-expanded", "true");
+      themeToggle.focus();
+      ownerDocument.addEventListener("pointerdown", onOutsideThemePointer, true);
+    });
+    themePicker.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !themePicker.contains(event.relatedTarget as Node)) closeThemePicker();
+    });
+    themePicker.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || presetList.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeThemePicker(true);
+    });
+
+    const presetButtons = presets.map((preset) => {
+      const row = presetList.createDiv({ cls: "langscape-theme-option" });
+      const button = row.createEl("button", { cls: "langscape-theme-choice", attr: { type: "button" } });
+      button.createSpan({ text: preset.name });
+      themeSwatches(button, preset.swatches);
+      button.disabled = !isPaid && !!preset.id;
+      if (preset.id) {
+        row.createEl("a", {
+          cls: "langscape-publish-plan is-paid",
+          text: t("publish.themePremium"),
+          attr: {
+            href: PREMIUM_CHECKOUT_URL, target: "_blank", rel: "noopener noreferrer",
+            "aria-label": t("publish.themePremiumLink", { name: preset.name }),
+          },
+        });
+      } else {
+        row.createSpan({ cls: "langscape-publish-plan", text: t("publish.planFree") });
+      }
+      button.addEventListener("click", () => {
+        selectedPreset = preset;
+        syncThemePicker();
+        closeThemePicker(true);
+      });
+      return button;
+    });
+    const syncThemePicker = () => {
+      themeToggle.setAttr("aria-label", t("publish.themeSelection", { name: selectedPreset.name }));
+      themeValue.empty();
+      themeValue.createSpan({ text: selectedPreset.name });
+      themeSwatches(themeValue, selectedPreset.swatches);
+      presetButtons.forEach((button, i) => button.setAttr("aria-pressed", String(presets[i] === selectedPreset)));
+    };
+    syncThemePicker();
+
     const savedBgPath = typeof saved?.backgroundImagePath === "string" ? saved.backgroundImagePath : "";
     const bgByPath = new Map(bgImages.map((file) => [file.path, file]));
 
     let readThemeBundle: () => { bundle?: ThemeArchiveOptions; bgFile?: TFile; bgPath: string } = () => ({ bgPath: "" });
-    if (!isPaid) {
-      hint(appearance, t("publish.freeThemeHint"));
-      const previewGrid = appearance.createDiv({ cls: "langscape-theme-presets langscape-theme-locked" });
-      for (const preset of presets) {
-        const card = previewGrid.createDiv({ cls: "langscape-theme-card" });
-        const top = card.createDiv({ cls: "langscape-theme-card-top" });
-        top.createSpan({ cls: "langscape-theme-card-name", text: preset.name });
-        const swatches = top.createSpan({ cls: "langscape-theme-swatches" });
-        for (const color of preset.swatches) {
-          const dot = swatches.createSpan({ cls: "langscape-theme-swatch" });
-          dot.style.backgroundColor = color;
-        }
-        card.createDiv({ cls: "langscape-theme-card-desc", text: preset.tagline });
-      }
-    } else {
-      hint(appearance, t("publish.paidThemeHint"));
-      appearance.createEl("strong", { text: t("publish.preset") });
-      const presetGrid = appearance.createDiv({ cls: "langscape-theme-presets" });
-      const allPresets = [
-        {
-          id: "",
-          name: t("publish.presetDefault"),
-          tagline: t("publish.presetDefaultTagline"),
-          swatches: ["#faf8f8", "#284b63", "#161618"] as [string, string, string],
-        },
-        ...presets,
-      ];
-      const presetCards: { id: string; card: HTMLLabelElement; radio: HTMLInputElement }[] = [];
-      for (const preset of allPresets) {
-        const card = presetGrid.createEl("label", { cls: "langscape-theme-card" });
-        const radio = card.createEl("input", { type: "radio", attr: { name: "themePreset", value: preset.id } });
-        radio.checked = initialTheme.preset === preset.id;
-        const top = card.createDiv({ cls: "langscape-theme-card-top" });
-        top.createSpan({ cls: "langscape-theme-card-name", text: preset.name });
-        const swatches = top.createSpan({ cls: "langscape-theme-swatches" });
-        for (const color of preset.swatches) {
-          const dot = swatches.createSpan({ cls: "langscape-theme-swatch" });
-          dot.style.backgroundColor = color;
-        }
-        card.createDiv({ cls: "langscape-theme-card-desc", text: preset.tagline });
-        presetCards.push({ id: preset.id, card, radio });
-      }
-      const syncPresetCards = () => {
-        for (const entry of presetCards) entry.card.toggleClass("is-selected", entry.radio.checked);
-      };
-      syncPresetCards();
-
-      const controls = appearance.createDiv({ cls: "langscape-theme-controls" });
+    if (themeSettings) {
+      const controls = themeSettings.createDiv({ cls: "langscape-theme-controls" });
       const accentRow = controls.createDiv({ cls: "langscape-theme-row" });
       const accentEnabled = checkbox(accentRow, "accentEnabled", t("publish.accentUse"), isValidHexColor(initialTheme.accentColor));
       const accentInput = accentRow.createEl("input", { type: "color", attr: { name: "accentColor", "aria-label": t("publish.accentColor") } });
@@ -687,11 +735,10 @@ export function renderPublishPanel(
       const hideWatermark = checkbox(controls, "hideWatermark", t("publish.hideWatermark"), initialTheme.hideWatermark);
 
       readThemeBundle = () => {
-        const pickedPreset = presetCards.find((entry) => entry.radio.checked)?.id ?? "";
         const pickedBgPath = bgMode.value === "image" ? bgImageSelect.value : "";
         const pickedBgFile = pickedBgPath ? bgByPath.get(pickedBgPath) : undefined;
         const theme: SiteTheme = {
-          preset: pickedPreset,
+          preset: selectedPreset.id,
           accentColor: accentEnabled.checked && isValidHexColor(accentInput.value) ? accentInput.value : "",
           backgroundColor: bgMode.value === "color" && isValidHexColor(bgColorInput.value) ? bgColorInput.value : "",
           backgroundImage: pickedBgFile ? `langscape-theme/bg.${pickedBgFile.extension.toLowerCase()}` : "",
@@ -705,9 +752,9 @@ export function renderPublishPanel(
         };
       };
 
-      appearance.addEventListener("change", () => {
-        syncPresetCards();
+      controls.addEventListener("change", () => {
         syncBgControls();
+        update();
       });
     }
 
@@ -848,7 +895,6 @@ export function renderPublishPanel(
         setInfo();
       }
     };
-    appearance.addEventListener("change", update);
     listed.addEventListener("change", () => { listing.hidden = !listed.checked; });
     renderExceptions();
     update();

@@ -4680,10 +4680,6 @@ body.langscape-v-dragging * {
   gap: var(--size-4-2);
 }
 
-.langscape-publish-badges .langscape-publish-plan {
-  margin-bottom: 0;
-}
-
 .langscape-publish-settings {
   display: grid;
   gap: var(--size-4-2);
@@ -4902,7 +4898,6 @@ body.langscape-v-dragging * {
   border-radius: 999px;
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
-  margin-bottom: var(--size-4-2);
   background: var(--background-modifier-border);
   color: var(--text-muted);
 }
@@ -4924,51 +4919,89 @@ body.langscape-v-dragging * {
   }
 }
 
-.langscape-theme-presets {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-  gap: var(--size-4-2);
+.langscape-theme-picker {
+  position: relative;
+  max-width: 24rem;
   margin-block: var(--size-4-2);
 }
 
-.langscape-theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border-radius: var(--radius-s);
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-primary);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.langscape-theme-card:hover {
-  border-color: var(--interactive-accent);
-}
-
-.langscape-theme-card.is-selected {
-  border-color: var(--interactive-accent);
-  box-shadow: 0 0 0 1px var(--interactive-accent);
-}
-
-.langscape-theme-card input[type="radio"] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.langscape-theme-card-top {
+.langscape-theme-toggle,
+.langscape-theme-choice {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: var(--size-4-2);
+  text-align: left;
+  height: auto;
 }
 
-.langscape-theme-card-name {
-  font-size: var(--font-ui-small);
+.langscape-theme-toggle {
+  width: 100%;
+  padding: var(--size-4-2) var(--size-4-3);
+}
+
+.langscape-theme-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-inline-start: auto;
+}
+
+.langscape-theme-chevron {
+  display: inline-flex;
+  flex: none;
+}
+
+.langscape-theme-toggle[aria-expanded="true"] .langscape-theme-chevron {
+  transform: rotate(180deg);
+}
+
+.langscape-theme-presets {
+  position: absolute;
+  inset: calc(100% + var(--size-4-1)) 0 auto;
+  z-index: 30;
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  padding: var(--size-4-1);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.18));
+}
+
+.langscape-theme-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.langscape-theme-choice {
+  min-width: 0;
+  justify-content: space-between;
+  padding: var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+}
+
+.langscape-theme-choice[aria-pressed="true"] {
+  background: var(--background-modifier-hover);
   font-weight: var(--font-semibold);
+}
+
+.langscape-theme-choice:disabled {
+  opacity: 1;
+  color: var(--text-muted);
+}
+
+.langscape-theme-option .langscape-publish-plan {
+  justify-self: end;
+  text-decoration: none;
+}
+
+.langscape-theme-option a:hover,
+.langscape-theme-option a:focus-visible {
+  text-decoration: underline;
 }
 
 .langscape-theme-swatches {
@@ -4982,12 +5015,6 @@ body.langscape-v-dragging * {
   height: 11px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--text-normal) 22%, transparent);
-}
-
-.langscape-theme-card-desc {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-  line-height: 1.3;
 }
 
 .langscape-theme-controls {
@@ -5022,11 +5049,6 @@ body.langscape-v-dragging * {
   font-size: var(--font-ui-smaller);
   min-height: 76px;
   resize: vertical;
-}
-
-.langscape-theme-locked {
-  opacity: 0.65;
-  pointer-events: none;
 }
 
 /* ==========================================================================

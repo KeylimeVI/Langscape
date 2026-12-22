@@ -632,26 +632,67 @@ describe("Publishing from Obsidian", () => {
     reopened.modal.close();
   });
 
-  it("locks theme customization on free sites and bundles paid preset, colors, vault background, custom CSS, watermark, and custom slug", async () => {
+  it("lists Free and Premium palettes in one dropdown without enabling paid customization for Free sites", async () => {
+    const { open } = setup();
+    const { root, button, connect, modal } = open();
+    await connect();
+    const toggle = root.querySelector<HTMLButtonElement>(".langscape-theme-toggle")!;
+    const list = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(list.hidden).toBe(true);
+    expect(toggle.getAttribute("aria-label")).toBe("Theme: Default");
+    expect(toggle.querySelectorAll(".langscape-theme-swatch")).toHaveLength(3);
+    expect(root.querySelector('[name="accentEnabled"]')).toBeNull();
+    toggle.click();
+    expect(list.hidden).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const rows = [...list.querySelectorAll(".langscape-theme-option")];
+    const choices = rows.map((row) => row.querySelector("button")!);
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      "Default", "Vellum", "Atlas", "Botanical", "Desert", "Nordic", "Celestial", "Kyoto", "Solarpunk", "Terminal", "Terracotta",
+    ]);
+    expect(rows[0].textContent).toBe("DefaultFree");
+    expect(choices[0].disabled).toBe(false);
+    expect(choices[0].getAttribute("aria-pressed")).toBe("true");
+    rows.forEach((row) => {
+      const swatches = [...row.querySelectorAll<HTMLElement>(".langscape-theme-swatch")];
+      expect(swatches).toHaveLength(3);
+      expect(swatches.every((dot) => dot.style.backgroundColor)).toBe(true);
+    });
+    rows.slice(1).forEach((row) => {
+      const link = row.querySelector("a")!;
+      expect(row.querySelector("button")?.disabled).toBe(true);
+      expect(link.textContent).toBe("Premium");
+      expect(link.href).toBe("https://example.com/");
+      expect(link.target).toBe("_blank");
+    });
+    const upgrade = rows[1].querySelector("a")!;
+    upgrade.focus();
+    upgrade.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(list.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    button("Publish").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(list.hidden).toBe(true);
+    button("Publish").click();
+    await vi.waitFor(() => expect(button("Update site")).toBeDefined());
+    const upload = request.mock.calls.find(([req]) => req.url === `${origin}/api/publish`)![0];
+    expect(unzipSync(new Uint8Array(upload.body as ArrayBuffer))["langscape-theme.json"]).toBeUndefined();
+    modal.close();
+  });
+
+  it("applies paid presets separately from Premium links and keeps advanced customization in Settings", async () => {
     const { app, open } = setup();
     await app.vault.create("Media/parchment.png", "PNGDATA");
-
-    // Free plan locks customization and never bundles langscape-theme.json
-    const freeModal = open();
-    await freeModal.connect();
-    expect(freeModal.root.querySelector(".langscape-publish-plan")?.textContent).toBe("Free tier");
-    expect(freeModal.input("title").disabled).toBe(false);
-    expect(freeModal.root.querySelector(".langscape-theme-locked")).not.toBeNull();
-    expect(freeModal.root.querySelector('[name="themePreset"]')).toBeNull();
-    freeModal.modal.close();
-
-    // Paid plan enables presets, accent color, vault background image, custom CSS, watermark toggle, and custom slug
     const paidSite: Site = {
       ...site,
       plan: "paid",
       canCustomSlug: true,
       limit: 1_073_741_824,
       maxFiles: 10_000,
+      presets: [
+        { id: "vellum-codex", name: "Vellum Codex", tagline: "Warm parchment", swatches: ["#f6f0e1", "#2c221a", "#9b2c2c"] },
+        { id: "celestial-observatory", name: "Celestial Observatory", tagline: "Starlight indigo", swatches: ["#f4f5fb", "#141a33", "#334ea8"] },
+      ],
       theme: {
         preset: "vellum-codex",
         accentColor: "#7c2d12",
@@ -668,9 +709,15 @@ describe("Publishing from Obsidian", () => {
     expect(paidModal.input("title").disabled).toBe(false);
     expect(paidModal.root.querySelector(".langscape-publish-quota")?.textContent).toContain("1.07 GB");
     expect(paidModal.input("slug").value).toBe("atlas");
-    expect(paidModal.input("themePreset", "vellum-codex").checked).toBe(true);
+    const toggle = paidModal.root.querySelector<HTMLButtonElement>(".langscape-theme-toggle")!;
+    expect(toggle.getAttribute("aria-label")).toBe("Theme: Vellum");
+    expect(paidModal.button("Vellum").getAttribute("aria-pressed")).toBe("true");
     expect(paidModal.input("accentEnabled").checked).toBe(true);
     expect(paidModal.input("accentColor").value).toBe("#7c2d12");
+    const customize = paidModal.input("accentEnabled").closest("details")!;
+    expect(customize.querySelector("summary")?.textContent).toBe("Customize theme");
+    expect(customize.open).toBe(false);
+    expect(customize.parentElement?.closest("details")?.querySelector("summary")?.textContent).toBe("Settings");
 
     // Rename slug inline
     const addressBefore = paidModal.root.querySelector<HTMLAnchorElement>(".langscape-publish-address a.langscape-publish-slug-readonly");
@@ -687,7 +734,17 @@ describe("Publishing from Obsidian", () => {
       .toBe("https://velari.example/");
 
     // Switch to another preset, pick vault background image, add custom CSS, and hide watermark
-    paidModal.input("themePreset", "celestial-observatory").click();
+    toggle.click();
+    const upgrade = paidModal.root.querySelector<HTMLAnchorElement>('a[aria-label="Celestial · Premium"]')!;
+    upgrade.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    upgrade.click();
+    expect(toggle.getAttribute("aria-label")).toBe("Theme: Vellum");
+    paidModal.button("Default").click();
+    expect(toggle.getAttribute("aria-label")).toBe("Theme: Default");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    paidModal.button("Celestial").click();
+    expect(toggle.getAttribute("aria-label")).toBe("Theme: Celestial");
     const bgMode = paidModal.root.querySelector<HTMLSelectElement>('[name="bgMode"]')!;
     bgMode.value = "image";
     bgMode.dispatchEvent(new Event("change", { bubbles: true }));
@@ -856,7 +913,7 @@ describe("Publishing from Obsidian", () => {
 
   it("keeps homepage, catalogue and plan usage in one Settings disclosure and shows quota overruns outside it", async () => {
     const { open } = setup();
-    const { root, button, connect, modal } = open();
+    const { root, input, button, connect, modal } = open();
     request.mockResolvedValueOnce({ status: 200, json: { ...site, maxFiles: 1 } });
     await connect();
     const details = [...root.querySelectorAll<HTMLDetailsElement>("details")];
@@ -866,10 +923,14 @@ describe("Publishing from Obsidian", () => {
     expect(settings?.open).toBe(false);
     expect(settings?.querySelector(".langscape-publish-homepage")).not.toBeNull();
     expect(settings?.querySelector(".langscape-publish-quota")?.textContent).toContain("10 MB");
-    expect(settings?.querySelector(".langscape-publish-plan")?.textContent).toBe("Free tier");
-    expect(settings?.querySelector('[name="listed"]')).not.toBeNull();
+    expect(settings?.querySelector(".langscape-publish-plan")?.textContent).toBe("Free");
+    expect(input("listed").closest("details")).toBe(settings);
+    input("listed").click();
+    expect(input("description").closest("details")).toBe(settings);
+    expect(input("description").closest("[hidden]")).toBeNull();
     expect(settings?.querySelector(".langscape-publish-exceptions")).toBeNull();
-    expect(details.map(summary)).toEqual(expect.arrayContaining(["Settings", "Appearance & theme", "Files & folders"]));
+    expect(details.map(summary)).toEqual(["Settings", "Files & folders"]);
+    expect(root.querySelector(".langscape-theme-picker")?.parentElement).toBe(settings?.parentElement);
     const info = root.querySelector<HTMLElement>(".langscape-publish-info")!;
     expect(info.hidden).toBe(false);
     expect(info.textContent).toContain("1-file limit");
