@@ -58,6 +58,7 @@ export const PUBLISH_CONFIG_PATH = ".langscape/publish.json";
 
 export interface PublishConfig {
   exclude: string[];
+  title?: string;
   homepage?: string;
   showProperties?: boolean;
 }
@@ -104,11 +105,14 @@ export async function readPublishConfig(app: App): Promise<PublishConfig> {
     const parsed: unknown = JSON.parse(await adapter.read(PUBLISH_CONFIG_PATH));
     if (Array.isArray(parsed)) return { exclude: parseExclusions(parsed) };
     if (!parsed || typeof parsed !== "object") throw new Error();
-    const { exclude, homepage, showProperties } = parsed as Record<string, unknown>;
-    if ((homepage !== undefined && typeof homepage !== "string") ||
+    const { exclude, title, homepage, showProperties } = parsed as Record<string, unknown>;
+    if ((title !== undefined && typeof title !== "string") ||
+        (homepage !== undefined && typeof homepage !== "string") ||
         (showProperties !== undefined && typeof showProperties !== "boolean")) throw new Error();
+    const normalizedTitle = title?.trim();
     return {
       exclude: parseExclusions(exclude),
+      ...(normalizedTitle ? { title: normalizedTitle } : {}),
       ...(homepage ? { homepage } : {}),
       ...(showProperties !== undefined ? { showProperties } : {}),
     };

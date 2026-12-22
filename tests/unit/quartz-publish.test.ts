@@ -818,6 +818,26 @@ describe("Publishing from Obsidian", () => {
     modal.close();
   });
 
+  it("remembers the site title in .langscape/publish.json across reopens", async () => {
+    const { app, open } = setup();
+    const first = open();
+    await first.connect();
+    expect(first.input("title").value).toBe("Atlas");
+
+    first.input("title").value = "My Conlang Vault";
+    first.input("title").dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(async () => {
+      const saved = JSON.parse(await app.vault.adapter.read(".langscape/publish.json"));
+      expect(saved.title).toBe("My Conlang Vault");
+    });
+    first.modal.close();
+
+    const second = open();
+    await vi.waitFor(() => expect(second.input("title")).not.toBeNull());
+    expect(second.input("title").value).toBe("My Conlang Vault");
+    second.modal.close();
+  });
+
   it("uses confirmed Preview online as the only preview on mobile", async () => {
     const { open } = setup();
     const { root, button, connect, modal } = open();

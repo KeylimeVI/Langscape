@@ -248,12 +248,15 @@ export function renderPublishPanel(
     let storageKey = `langscape-publish:${origin}:${site.slug}`;
     const saved = app.loadLocalStorage?.(storageKey);
     let excluded = new Set(initialConfig.exclude);
+    let savedTitle = initialConfig.title?.trim() ?? "";
     let homepage = initialConfig.homepage ?? "";
     let showProperties = initialConfig.showProperties !== false;
     let writeQueue: Promise<void> = Promise.resolve();
     const persistConfig = () => {
+      const currentTitle = savedTitle.trim();
       const snapshot: PublishConfig = {
         exclude: [...excluded],
+        ...(currentTitle ? { title: currentTitle } : {}),
         ...(homepage ? { homepage } : {}),
         showProperties,
       };
@@ -399,8 +402,14 @@ export function renderPublishPanel(
     });
 
     // Site title & Site address
-    const title = field(form, "title", t("publish.title"), site.title || site.slug);
+    const title = field(form, "title", t("publish.title"), savedTitle || site.title || site.slug);
     title.maxLength = 80;
+    title.addEventListener("change", () => {
+      const next = title.value.trim();
+      if (next === savedTitle) return;
+      savedTitle = next;
+      void persistConfig();
+    });
 
     const addressBlock = form.createDiv({ cls: "langscape-publish-address" });
     addressBlock.hidden = !publisher;
@@ -767,6 +776,8 @@ export function renderPublishPanel(
         if (isClosed()) return;
         plan = nextPlan;
         excluded = new Set(nextConfig.exclude);
+        savedTitle = nextConfig.title?.trim() ?? "";
+        if (savedTitle) title.value = savedTitle;
         homepage = nextConfig.homepage ?? "";
         showProperties = nextConfig.showProperties !== false;
         syncShowPropertiesItem();
@@ -873,6 +884,11 @@ export function renderPublishPanel(
           folders: willList ? highlighted() : [],
         };
         metadataHeader(metadata);
+        if (metadata.title !== savedTitle) {
+          savedTitle = metadata.title;
+          await persistConfig();
+          if (isClosed()) return;
+        }
         const themeState = isPaid ? readThemeBundle() : { bgPath: "" };
         setStatus(t("publish.packaging"), true);
         const zip = await quartzArchive(app, selection, isPaid ? themeState.bundle : undefined, site.limit, {
