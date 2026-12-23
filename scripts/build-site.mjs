@@ -25,16 +25,20 @@ const pages = {
   "site/vendor/swiper/swiper-bundle.min.css": "assets/swiper.min.css",
   "site/vendor/swiper/swiper-bundle.min.js": "assets/swiper.min.js",
   "site/vendor/swiper/LICENSE": "assets/swiper-LICENSE.txt",
-  "trailer/public/InterVariable.woff2": "assets/inter.woff2",
-  "trailer/public/Inter-OFL.txt": "assets/inter-OFL.txt",
-  "trailer/public/lam-alif.svg": "assets/lam-alif.svg",
-  "trailer/public/obsidian-logo.svg": "assets/obsidian.svg",
+  ...Object.fromEntries([
+    "inter.woff2", "inter-OFL.txt", "marcellus.woff2", "marcellus-OFL.txt",
+    "ibm-plex-mono.woff2", "ibm-plex-mono-OFL.txt", "lam-alif.svg", "obsidian.svg",
+    "grain.webp",
+  ].map((name) => [`site/assets/${name}`, `assets/${name}`])),
   ...Object.fromEntries(["writing-systems", "lexurgy", "automations", "syntax-trees"]
     .flatMap((name) => ["mp4", "webp"].map((ext) => [`site/media/${name}.${ext}`, `media/${name}.${ext}`]))),
 };
-const mark = await readFile(join(root, "trailer/public/lam-alif.svg"), "utf8");
+const mark = await readFile(join(root, "site/assets/lam-alif.svg"), "utf8");
 const outline = mark.match(/<path\s+[^>]*\bd="([\s\S]+?)"/)?.[1];
 if (!outline || !/^[\da-z\s,.-]+$/i.test(outline)) throw new Error("Could not read the Langscape mark");
+// Inline the instrument so its moving layers share the page's reduced-motion rules.
+const dial = (await readFile(join(root, "site/assets/astrolabe.svg"), "utf8"))
+  .replace("<!-- monogram -->", `<path id="monogram" pathLength="100" d="${outline}"/>`);
 
 if (previous) await rm(output, { recursive: true });
 await Promise.all(["assets", "docs", "media"].map((dir) => mkdir(join(output, dir), { recursive: true })));
@@ -54,8 +58,9 @@ await Promise.all(Object.entries(pages).map(async ([input, target]) => {
   if (fingerprints.has(target)) return;
   if (!target.endsWith(".html")) return copyFile(join(root, input), join(output, target));
   let html = await readFile(join(root, input), "utf8");
+  html = html.replace("<!-- astrolabe -->", dial);
   for (const [original, versioned] of fingerprints) html = html.replaceAll(`${original}\"`, `${versioned}\"`);
   await writeFile(join(output, target), html);
 }));
-await writeFile(join(output, "assets/icon.svg"), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#2bf6a3"/><path fill="#082019" transform="translate(14.85 6.83) scale(.69)" d="${outline.replace(/\s+/g, " ")}"/></svg>\n`);
+await writeFile(join(output, "assets/icon.svg"), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#101213"/><rect x="3.5" y="3.5" width="57" height="57" rx="5.5" fill="none" stroke="#c4b08b" stroke-opacity=".35"/><path fill="#cbb78f" transform="translate(14.85 6.83) scale(.69)" d="${outline.replace(/\s+/g, " ")}"/></svg>\n`);
 console.log(`Built ${Object.keys(pages).length + 1} files in ${output}`);

@@ -8,6 +8,9 @@
   const status = deck.querySelector('[role="status"]');
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
+  let autoplay = !motion.matches;
+  let inView = !("IntersectionObserver" in window);
+
   function syncVideo(swiper) {
     swiper.slides.forEach((slide, i) => {
       const active = i === swiper.activeIndex;
@@ -35,11 +38,11 @@
   }
 
   const swiper = new window.Swiper(deck.querySelector(".swiper"), {
-    effect: "cards",
-    cardsEffect: { perSlideOffset: 9, perSlideRotate: 3, slideShadows: false },
+    effect: "fade",
+    fadeEffect: { crossFade: true },
     rewind: true,
     speed: motion.matches ? 0 : 440,
-    autoplay: { enabled: !motion.matches, disableOnInteraction: false, pauseOnMouseEnter: false },
+    autoplay: { enabled: autoplay && inView, disableOnInteraction: false, pauseOnMouseEnter: false },
     on: {
       slideChange(instance) {
         const video = instance.slides[instance.activeIndex].querySelector("video");
@@ -61,21 +64,27 @@
     swiper.slideTo(i);
     status.textContent = swiper.slides[i].querySelector("h3").textContent;
   }));
-  toggle.addEventListener("click", () => {
-    if (swiper.autoplay.running) swiper.autoplay.stop();
-    else {
-      const video = swiper.slides[swiper.activeIndex].querySelector("video");
-      if (video.readyState) video.currentTime = 0;
-      swiper.autoplay.start();
-    }
-  });
+  // Scrolling past the previews should neither download more clips nor undo a manual pause.
+  function setAutoplay(enabled) {
+    autoplay = enabled;
+    if (enabled && inView) {
+      if (!swiper.autoplay.running) swiper.autoplay.start();
+    } else if (swiper.autoplay.running) swiper.autoplay.stop();
+  }
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      setAutoplay(autoplay);
+    }).observe(swiper.el);
+  }
+  toggle.addEventListener("click", () => setAutoplay(!autoplay));
   deck.addEventListener("focusin", (event) => {
-    if (event.target.matches(".deck-tab:focus-visible") && swiper.autoplay.running) swiper.autoplay.stop();
+    if (event.target.matches(".deck-tab:focus-visible")) setAutoplay(false);
   });
   document.addEventListener("visibilitychange", () => syncVideo(swiper));
   motion.addEventListener("change", () => {
     swiper.params.speed = motion.matches ? 0 : 440;
-    if (motion.matches) swiper.autoplay.stop();
+    if (motion.matches) setAutoplay(false);
   });
   deck.querySelector(".deck-controls").hidden = false;
   updateToggle(swiper);

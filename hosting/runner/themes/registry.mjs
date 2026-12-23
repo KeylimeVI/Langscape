@@ -1,7 +1,8 @@
 import { PRESETS_A } from './batch-a.mjs';
 import { PRESETS_B } from './batch-b.mjs';
+import { ATREIDES_PRESET } from './atreides.mjs';
 
-export const THEME_PRESETS = [...PRESETS_A, ...PRESETS_B];
+export const THEME_PRESETS = [...PRESETS_A, ...PRESETS_B, ATREIDES_PRESET];
 
 export const THEME_PRESET_MAP = new Map(THEME_PRESETS.map(preset => [preset.id, preset]));
 

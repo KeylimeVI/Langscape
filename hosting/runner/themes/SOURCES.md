@@ -9,10 +9,10 @@ All fonts and photographic textures shipped in `hosting/runner/themes/assets/` a
 | `a-desert-dunes.webp` | 77.6 KB | Public Domain (PD-USGov-NPS) | `desert-astrolabe` | https://commons.wikimedia.org/wiki/File:Dunes_at_sunset_along_the_southern_edge_of_the_dune_field_in_Great_Sand_Dunes_National_Park._NPS-Debra_Miller_(18659276586).jpg |
 | `a-eb-garamond.woff2` | 43.3 KB | OFL-1.1 | `vellum-codex` | https://fontsource.org/fonts/eb-garamond |
 | `a-herbarium-flora.webp` | 119.8 KB | Public Domain (PD-USGov-NPS) | `botanical-herbarium` | https://commons.wikimedia.org/wiki/File:Tree_canopy_mossy_branches_ferns_bark_hoh_rainforest_d_archuleta_march_05_2015_(17115543767).jpg |
-| `a-ibm-plex-mono.woff2` | 14.3 KB | OFL-1.1 | `vellum-codex`, `atlas-cartography`, `botanical-herbarium`, `desert-astrolabe`, `nordic-slate` | https://github.com/IBM/plex |
-| `a-inter.woff2` | 47.2 KB | OFL-1.1 | `atlas-cartography`, `nordic-slate` | https://fontsource.org/fonts/inter |
+| `a-ibm-plex-mono.woff2` | 14.3 KB | OFL-1.1 | `vellum-codex`, `atlas-cartography`, `botanical-herbarium`, `desert-astrolabe`, `nordic-slate`, `atreides` | https://github.com/IBM/plex |
+| `a-inter.woff2` | 47.2 KB | OFL-1.1 | `atlas-cartography`, `nordic-slate`, `atreides` | https://fontsource.org/fonts/inter |
 | `a-lora.woff2` | 36.9 KB | OFL-1.1 | `botanical-herbarium` | https://fontsource.org/fonts/lora |
-| `a-marcellus.woff2` | 14.2 KB | OFL-1.1 | `vellum-codex`, `desert-astrolabe` | https://fonts.google.com/specimen/Marcellus |
+| `a-marcellus.woff2` | 14.2 KB | OFL-1.1 | `vellum-codex`, `desert-astrolabe`, `atreides` | https://fonts.google.com/specimen/Marcellus |
 | `a-plus-jakarta-sans.woff2` | 26.7 KB | OFL-1.1 | `nordic-slate` | https://fontsource.org/fonts/plus-jakarta-sans |
 | `a-source-serif-4.woff2` | 49.7 KB | OFL-1.1 | `atlas-cartography` | https://fontsource.org/fonts/source-serif-4 |
 | `b-carina-nebula.webp` | 94.2 KB | Public Domain (NASA, ESA and the Hubble SM4 ERO Team) | `celestial-observatory` | https://commons.wikimedia.org/wiki/File:Carina_Nebula_in_visible_light_(captured_by_the_Hubble_Space_Telescope).jpg |

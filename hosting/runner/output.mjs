@@ -37,6 +37,7 @@ const HOSTED_CSS = Buffer.from([
   '.page > button.darkmode{position:fixed;top:1rem;right:1.25rem;z-index:40;width:2.25rem;height:2.25rem;border-radius:999px;background:var(--light);border:1px solid var(--lightgray);box-shadow:0 2px 8px rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:border-color 0.2s ease,transform 0.2s ease,box-shadow 0.2s ease,background-color 0.2s ease}',
   '.page > button.darkmode:hover{border-color:var(--secondary);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,0.14)}',
   '.page > button.darkmode svg{position:static;width:18px;height:18px;top:auto}',
+  '@media all and (min-width:801px){.page > #quartz-body .sidebar.left .flex-component{width:100%}.page > #quartz-body .sidebar.left .flex-component > div:has(> .search){flex:1 1 auto;min-width:0}.page > #quartz-body .sidebar.left .search{width:100%;max-width:none}}',
   '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem;padding-right:3.5rem!important;box-sizing:border-box}.page > #quartz-body .sidebar.right{padding-top:0!important}.page > #quartz-body .page-header{margin-top:0}.page > button.darkmode{top:0.75rem;right:0.75rem}}',
 ].join('') + '\n' + GLOSS_CSS);
 const elements = new Set(('div span main article header section nav footer aside details summary ' +

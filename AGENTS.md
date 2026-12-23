@@ -12,6 +12,17 @@
   - After verifying your changes, commit them on `beta` and push to `origin/beta` (`git push origin beta`).
   - Do not leave changes uncommitted or only on `main`. (`main` is reserved for releases and GitHub Pages deploys.)
 
+## Website Previews
+
+- After every website change, run `npm run build:site` and share [the live Tailscale preview](http://100.124.248.85:4173/) with the user. If the user asks to review before pushing, wait for approval before committing or pushing.
+- Reuse the running preview: it reads the rebuilt `site-dist` directly. If it is stopped, start this command from the repository root as a managed background job and leave it running for review. Serve only `site-dist` and bind only to the Tailscale IP, never all interfaces.
+
+  ```sh
+  node --input-type=module -e 'import { preview } from "vite"; const server = await preview({ configFile: false, build: { outDir: "site-dist" }, appType: "mpa", preview: { host: "100.124.248.85", port: 4173, strictPort: true } }); server.printUrls()'
+  ```
+
+- Before sharing, verify the served homepage matches the new build (`curl -fsS --noproxy '*' http://100.124.248.85:4173/ | cmp - site-dist/index.html`) and check the changed pages or assets. If unavailable, report the blocker rather than giving an unverified link.
+
 ## Vault Safety
 
 - **Never call `app.vault.getFiles()` directly or walk `TFolder.children` without symlink and nested-vault guards.** Use the shared helpers in `src/utils/vault.ts`.

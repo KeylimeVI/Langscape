@@ -81,6 +81,14 @@ export const THEME_PRESET_SUMMARIES = [
     hasBackground: true,
     hasAnimation: true,
   },
+  {
+    id: 'atreides',
+    name: 'Atreides',
+    tagline: 'Charcoal slate, deep House Atreides pine-teal, burnished champagne-gold foil, and imperial charter hairlines.',
+    swatches: ['#0b0c0d', '#1a3129', '#c4b08b'],
+    hasBackground: false,
+    hasAnimation: true,
+  },
 ];
 
 const PRESET_IDS = new Set(THEME_PRESET_SUMMARIES.map(p => p.id));

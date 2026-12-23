@@ -130,7 +130,8 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   assert.equal(freeInfo.maxFiles, 750);
   assert.equal(freeInfo.chunkSize, 8 * 1024 * 1024);
   assert.equal(freeInfo.canCustomSlug, false);
-  assert.equal(freeInfo.presets.length, 10);
+  assert.equal(freeInfo.presets.length, 11);
+  assert(freeInfo.presets.some(p => p.id === 'atreides' && p.name === 'Atreides'));
   assert.equal(freeInfo.theme.preset, '');
 
   const themedInput = zip({

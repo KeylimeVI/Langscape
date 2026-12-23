@@ -648,7 +648,7 @@ describe("Publishing from Obsidian", () => {
     const rows = [...list.querySelectorAll(".langscape-theme-option")];
     const choices = rows.map((row) => row.querySelector("button")!);
     expect(choices.map((choice) => choice.textContent)).toEqual([
-      "Default", "Vellum", "Atlas", "Botanical", "Desert", "Nordic", "Celestial", "Kyoto", "Solarpunk", "Terminal", "Terracotta",
+      "Default", "Vellum", "Atlas", "Botanical", "Desert", "Nordic", "Celestial", "Kyoto", "Solarpunk", "Terminal", "Terracotta", "Atreides",
     ]);
     expect(rows[0].textContent).toBe("DefaultFree");
     expect(choices[0].disabled).toBe(false);

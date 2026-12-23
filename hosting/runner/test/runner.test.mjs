@@ -513,6 +513,7 @@ test('hosted pages render gloss and ngloss blocks with vault fonts, sanitize aut
   assert(!html.includes('language-ngloss'));
   const hostedCss = strFromU8(files['static/hosted.css']);
   assert(hostedCss.includes('.ling-gloss-elements'));
+  assert(hostedCss.includes('.sidebar.left .search{width:100%;max-width:none}'));
 });
 
 test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy script vectors while preserving safe rules', () => {
@@ -528,7 +529,8 @@ test('custom CSS sanitizer strips @import, url(), obfuscated escapes, and legacy
   ].join('\n'));
   assert.match(safe, /letter-spacing:\s*0\.05em/);
   assert.doesNotMatch(safe, /@import|@charset|evil\.example|expression|behavior|-moz-binding|<\/style/i);
-  assert.equal(THEME_PRESETS.length, 10);
+  assert.equal(THEME_PRESETS.length, 11);
+  assert(THEME_PRESETS.some(p => p.id === 'atreides' && p.name === 'Atreides'));
 });
 
 test('free plan ignores paid themes and enforces watermark, while paid plan emits preset assets, background image, custom CSS, and optional watermark removal', async t => {
@@ -590,4 +592,20 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(paidHtml.includes('href="/static/theme.css"'));
   assert(!paidHtml.includes('langscape-watermark'));
   assert(paidHtml.includes('<button class="darkmode"'));
+
+  // 3. Paid Atreides preset emits its charcoal/teal/gold CSS and bundled fonts
+  const atreidesBody = archive({
+    'langscape-theme.json': strToU8(JSON.stringify({ preset: 'atreides' })),
+  });
+  const atreidesRes = await postWithTitle(atreidesBody, 'demo.example.com', 'Atreides Vault', 'paid');
+  assert.equal(atreidesRes.status, 200, atreidesRes.ok ? '' : await atreidesRes.text());
+  const atreidesFiles = unzipSync(Buffer.from(await atreidesRes.arrayBuffer()));
+  assert(atreidesFiles['static/theme.css']);
+  assert(atreidesFiles['static/theme-assets/a-marcellus.woff2']);
+  assert(atreidesFiles['static/theme-assets/a-inter.woff2']);
+  assert(atreidesFiles['static/theme-assets/a-ibm-plex-mono.woff2']);
+  const atreidesCss = strFromU8(atreidesFiles['static/theme.css']);
+  assert(atreidesCss.includes('/* Langscape theme preset: atreides */'));
+  assert(atreidesCss.includes('#0b0c0d'));
+  assert(atreidesCss.includes('#c4b08b'));
 });

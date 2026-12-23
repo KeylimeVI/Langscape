@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-300 -300 600 600" fill="none" stroke="#b9a47d">
+  <defs>
+    <!-- monogram -->
+    <linearGradient id="brass" gradientTransform="rotate(48 .5 .5)">
+      <stop stop-color="#ded1b4"/><stop offset=".38" stop-color="#8b7959"/><stop offset=".74" stop-color="#cbb892"/><stop offset="1" stop-color="#69593e"/>
+    </linearGradient>
+    <linearGradient id="foil" gradientTransform="rotate(52 .5 .5)">
+      <stop stop-color="#e8dcc1"/><stop offset=".35" stop-color="#b8a178"/><stop offset=".68" stop-color="#dcd0b5"/><stop offset="1" stop-color="#867351"/>
+    </linearGradient>
+    <radialGradient id="seal-bed" cx="38%" cy="32%" r="68%">
+      <stop stop-color="#283738"/><stop offset=".48" stop-color="#152021"/><stop offset=".84" stop-color="#0c1415"/><stop offset="1" stop-color="#070d0e"/>
+    </radialGradient>
+    <linearGradient id="seal-rim" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop stop-color="#d5d8d1" stop-opacity=".46"/><stop offset=".42" stop-color="#7c8782" stop-opacity=".22"/><stop offset=".78" stop-color="#c4b08b" stop-opacity=".28"/><stop offset="1" stop-color="#070c0d" stop-opacity=".7"/>
+    </linearGradient>
+    <pattern id="etch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <rect width="3" height="3" fill="#0b1314" stroke="none"/>
+      <path d="M0 .4H3" stroke="#c4b08b" stroke-width=".22" opacity=".12"/>
+    </pattern>
+    <radialGradient id="node-glow">
+      <stop stop-color="#f0e6cf" stop-opacity=".55"/><stop offset=".35" stop-color="#c4b08b" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#c4b08b" stop-opacity="0"/>
+    </radialGradient>
+    <g id="axis">
+      <path opacity=".48" stroke-width=".9" d="M0-292V-244M0-230V-118M-6-268H6"/>
+      <circle cy="-292" r="2.3" fill="#e2d5b8" stroke="none"/>
+      <path stroke-width=".95" d="M0-256 5-241 0-226-5-241Z"/>
+      <circle cy="-241" r="1.8" fill="#dfd2b4" stroke="none"/>
+      <path d="M-3.5-171 0-165 3.5-171Z" fill="#b9a47d" stroke="none" opacity=".8"/>
+    </g>
+    <g id="quadrant">
+      <use xlink:href="#axis"/>
+      <path d="M186-206v18m-9-9h18M114-114l56-56" opacity=".36" stroke-width=".85"/>
+      <path d="M0-241A241 241 0 0 1 241 0" stroke-dasharray="22 12 200 46 80" opacity=".46" stroke-width=".9"/>
+      <path d="M0-250A250 250 0 0 1 250 0" stroke-dasharray="32 225 118 18" opacity=".3" stroke-width=".8"/>
+      <g transform="rotate(45)">
+        <path d="M-3.5-241 0-247 3.5-241 0-235Z" fill="#101b1c" stroke-width=".9"/>
+        <path d="M0-256v-9M0-172v8M-4-159h8" opacity=".55" stroke-width=".85"/>
+        <circle cy="-265" r="1.7" fill="#c4b08b" stroke="none" opacity=".7"/>
+      </g>
+    </g>
+    <g id="node">
+      <circle r="11" fill="url(#node-glow)" stroke="none"/>
+      <circle r="5.5" stroke="#c4b08b" stroke-width=".6" opacity=".55"/>
+      <circle r="2.3" fill="#ece2cc" stroke="none"/>
+    </g>
+    <!-- Six inscriptions, repeated in each quadrant of the brass ring. -->
+    <g id="inscriptions" stroke-width="1.5" stroke-linejoin="bevel" stroke="#c7b591">
+      <path transform="rotate(7.5) translate(0 -197)" d="M-8 5Q0 4 3-10L7 7 2 3M-4-5l-2-3"/>
+      <path transform="rotate(22.5) translate(0 -197)" d="M-7-8h13L0-3V9M-5-2 0 3 6-2"/>
+      <path transform="rotate(37.5) translate(0 -197)" d="M-8 6Q-1 6 2-9L6 3Q6 8 0 8M-4-7v4"/>
+      <path transform="rotate(52.5) translate(0 -197)" d="M-5 8V-8L6-3-5 4M0 0 7 7"/>
+      <path transform="rotate(67.5) translate(0 -197)" d="M-7-7Q1-1 5-10L0 8-3 2M5 4l2 3"/>
+      <path transform="rotate(82.5) translate(0 -197)" d="M-6-9L-3 7 6-6-2-1M5 5v3"/>
+    </g>
+  </defs>
+
+  <!-- Imperial charter framing: extended rules, pinpoint nodes, and intersecting arcs. -->
+  <g class="charter-guides" stroke="#c4b08b" stroke-width=".9" opacity=".58">
+    <!-- Upper-right ruled register inspired by the Imperial decree -->
+    <path d="M188-274H276V-152M210-248H276M228-222H276M244-196H276"/>
+    <circle cx="188" cy="-274" r="2.2" fill="#e6dac0" stroke="none"/>
+    <circle cx="276" cy="-274" r="2.2" fill="#e6dac0" stroke="none"/>
+    <circle cx="210" cy="-248" r="2" fill="#e6dac0" stroke="none"/>
+    <circle cx="228" cy="-222" r="2" fill="#e6dac0" stroke="none"/>
+    <circle cx="244" cy="-196" r="2" fill="#e6dac0" stroke="none"/>
+    <circle cx="276" cy="-152" r="2.2" fill="#e6dac0" stroke="none"/>
+    <!-- Lower-left intersecting geometric arc and chord -->
+    <path d="M-276 164V274H-168"/>
+    <path d="M-246 218A28 28 0 1 1-212 248"/>
+    <path d="M-266 236l34-34"/>
+    <circle cx="-232" cy="202" r="1.8" fill="#e6dac0" stroke="none"/>
+    <circle cx="-276" cy="164" r="2.2" fill="#e6dac0" stroke="none"/>
+    <circle cx="-276" cy="274" r="2.4" fill="#e6dac0" stroke="none"/>
+    <circle cx="-168" cy="274" r="2.2" fill="#e6dac0" stroke="none"/>
+  </g>
+
+  <g opacity=".72">
+    <use xlink:href="#quadrant"/><use xlink:href="#quadrant" transform="rotate(90)"/>
+    <use xlink:href="#quadrant" transform="rotate(180)"/><use xlink:href="#quadrant" transform="rotate(270)"/>
+  </g>
+
+  <g class="outer-orbit">
+    <circle r="264" stroke="#b9a47d" stroke-width=".75" opacity=".18"/>
+    <circle r="264" stroke-dasharray="128 24 1 7 1 28 10 92 340 200" stroke-width=".95" opacity=".44"/>
+    <circle r="271" stroke-dasharray="1 8 1 8 1 8 1 8 1 394" stroke-width="5.5" opacity=".42"/>
+    <circle r="256" stroke="#5b8272" stroke-dasharray="58 8 4 6 3 732" stroke-width="1.1" opacity=".75"/>
+    <g transform="rotate(-24)">
+      <use xlink:href="#node" x="264" y="0"/>
+      <use xlink:href="#node" x="-264" y="0"/>
+    </g>
+  </g>
+
+  <g class="scale-ring">
+    <circle r="226" stroke-width="6" stroke-dasharray=".8 5.14" opacity=".52"/>
+    <circle r="229" stroke-width="11" stroke-dasharray="1.1 29.01" opacity=".6"/>
+    <use xlink:href="#node" x="-209" y="120"/><use xlink:href="#node" x="209" y="-120"/>
+  </g>
+
+  <circle r="216" stroke="url(#brass)" stroke-width="1.2" opacity=".82"/>
+  <circle r="177" stroke="url(#brass)" stroke-width="1" opacity=".78"/>
+  <circle r="172" stroke="#55796a" stroke-width=".8" opacity=".48"/>
+
+  <g class="inscription-ring" opacity=".76">
+    <use xlink:href="#inscriptions"/><use xlink:href="#inscriptions" transform="rotate(90)"/>
+    <use xlink:href="#inscriptions" transform="rotate(180)"/><use xlink:href="#inscriptions" transform="rotate(270)"/>
+  </g>
+
+  <g stroke="#5d8574">
+    <g class="inner-orbit">
+      <circle r="149" stroke-dasharray="60 36 1 5 3 18 44 68" stroke-width=".95" opacity=".58"/>
+      <path d="M-143 42A149 149 0 0 1-101-109M143-42A149 149 0 0 1 101 109" stroke="#c4b08b" stroke-width="1.25" opacity=".68"/>
+      <use xlink:href="#node" x="-101" y="-109"/><use xlink:href="#node" x="101" y="109"/>
+    </g>
+    <circle r="138" stroke-dasharray="1 5.068" stroke-width="3.2" opacity=".38"/>
+    <circle r="128" opacity=".28"/>
+    <g class="meridians" opacity=".14">
+      <ellipse rx="128" ry="48"/><ellipse rx="128" ry="95"/>
+      <ellipse rx="48" ry="128"/><ellipse rx="95" ry="128"/>
+      <path d="M-124 0H124M0-124V124" stroke-dasharray="2 6"/>
+    </g>
+  </g>
+
+  <!-- Embossed dark slate-pewter seal bed + dark-interior monogram with moving gold foil highlight -->
+  <g class="seal-medallion">
+    <circle r="118.5" stroke="#060c0d" stroke-width="5.5" opacity=".62"/>
+    <circle r="115" fill="url(#seal-bed)" stroke="url(#seal-rim)" stroke-width="1.35"/>
+    <circle r="108" stroke="#c4b08b" stroke-width=".65" opacity=".32"/>
+    <circle r="103" stroke="#5b8272" stroke-width=".6" stroke-dasharray="2 5" opacity=".38"/>
+  </g>
+  <g transform="scale(2.62) translate(-24.85 -36.48)" stroke-linejoin="round" stroke-linecap="round">
+    <use href="#monogram" class="dial-mark" fill="url(#etch)" stroke="url(#foil)" stroke-width=".84"/>
+    <g class="gold-trace">
+      <use href="#monogram" stroke="#a68d60" stroke-width="1.15" stroke-dasharray="16 34"/>
+      <use href="#monogram" stroke="#d8c8a5" stroke-width="1.05" stroke-dasharray="10 40"/>
+      <use href="#monogram" stroke="#f5edd9" stroke-width="1.0" stroke-dasharray="2.6 47.4"/>
+    </g>
+  </g>
+</svg>

@@ -111,6 +111,14 @@ export const DEFAULT_THEME_PRESETS: ThemePresetSummary[] = [
     hasBackground: true,
     hasAnimation: true,
   },
+  {
+    id: "atreides",
+    name: "Atreides",
+    tagline: "Charcoal slate, deep House Atreides pine-teal, burnished champagne-gold foil, and imperial charter hairlines.",
+    swatches: ["#0b0c0d", "#1a3129", "#c4b08b"],
+    hasBackground: false,
+    hasAnimation: true,
+  },
 ];
 
 export function isValidHexColor(value: string): boolean {
