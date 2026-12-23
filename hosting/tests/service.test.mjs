@@ -29,7 +29,7 @@ const live = siteURL(env,'alpha');
 
 before(async () => {
   Object.assign(env, {DB:await mf.getD1Database('DB'),FILES:await mf.getR2Bucket('FILES')});
-  for (const migration of ['0001_catalogue.sql', '0002_themes_and_plans.sql', '0003_claims_and_uploads.sql', '0004_stripe_billing.sql']) {
+  for (const migration of ['0001_catalogue.sql', '0002_themes_and_plans.sql', '0003_claims_and_uploads.sql', '0004_stripe_billing.sql', '0005_accounts_and_oauth.sql']) {
     const schema = await readFile(new URL(`../migrations/${migration}`,import.meta.url),'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm,'').replaceAll('\n',' ').replaceAll(';',';\n').trim());
   }

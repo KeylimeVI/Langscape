@@ -6,12 +6,18 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
+  "routes": [
+    { "pattern": "api.langscape.dev", "custom_domain": true }
+  ],
   "vars": {
-    "CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
+    "CATALOGUE_ORIGIN": "https://api.langscape.dev",
+    "LEGACY_CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
     "SITES_ORIGIN": "https://langscape.dev",
     "ABUSE_EMAIL": "",
     "STRIPE_PRICE_MONTHLY": "price_1UpwBcEZxw1qfrnWtGsygTrQ",
-    "STRIPE_PRICE_YEARLY": "price_1UpwCWEZxw1qfrnWRobFCBt8"
+    "STRIPE_PRICE_YEARLY": "price_1UpwCWEZxw1qfrnWRobFCBt8",
+    "GOOGLE_CLIENT_ID": "",
+    "DISCORD_CLIENT_ID": ""
   },
   "containers": [{
     "class_name": "QuartzBuilder",

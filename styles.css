@@ -4752,6 +4752,126 @@ body.langscape-v-dragging * {
   color: var(--text-warning, var(--text-error));
 }
 
+.langscape-publish-account {
+  display: grid;
+  gap: var(--size-4-2);
+  padding-block: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.langscape-publish-account-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-account-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.langscape-publish-account-name {
+  font-weight: var(--font-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.langscape-publish-account-meta {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-publish-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-auth-divider {
+  margin-top: var(--size-4-3);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+  display: grid;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-auth-divider .setting-item-description {
+  margin: 0;
+}
+
+.langscape-publish-sites-list {
+  display: grid;
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-1);
+}
+
+.langscape-publish-site-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.langscape-publish-site-row.is-current {
+  border-color: var(--interactive-accent);
+}
+
+.langscape-publish-site-row-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.langscape-publish-site-row-title {
+  font-weight: var(--font-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.langscape-publish-site-row-url {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.langscape-publish-site-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.langscape-publish-code-wrap {
+  display: grid;
+  gap: var(--size-4-1);
+}
+
+.langscape-publish-link-btn {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.langscape-publish-link-btn:hover {
+  color: var(--text-normal);
+}
+
 .langscape-publish-address {
   margin-block: var(--size-4-3);
 }

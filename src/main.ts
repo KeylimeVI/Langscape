@@ -53,6 +53,7 @@ import { insertGloss, isEditorInCode } from "./ui/insert-gloss";
 import { QuartzExportModal } from "./quartz/modal";
 import { PublishModal } from "./quartz/publish-modal";
 import { LocalPreview } from "./quartz/local-preview";
+import { handlePublishAuthProtocol } from "./quartz/auth-bridge";
 import { insertAudioEmbed } from "./audio/media";
 import { AudioRecorderModal } from "./audio/recorder-modal";
 import { AudioFilePickerModal } from "./audio/select-modal";
@@ -140,6 +141,9 @@ export default class LangscapePlugin extends Plugin {
     this.register(() => this.fontDomDecorator?.stop());
     this.registerFontEvents();
     this.addCommands();
+    this.registerObsidianProtocolHandler?.("langscape-auth", (params) => {
+      void handlePublishAuthProtocol(this.app, params);
+    });
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor) => {
         if (!this.app.workspace.getActiveViewOfType(MarkdownView)) return;

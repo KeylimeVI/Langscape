@@ -4,7 +4,7 @@ Server side of **Langscape: Publish with Langscape**. Obsidian uploads a stored 
 
 | Part | File | Role |
 | --- | --- | --- |
-| Catalogue/API Worker | `worker.mjs`, `service.mjs`, `stripe.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), Stripe billing (`/api/billing/*`), public catalogue, snapshot clean-up cron |
+| Catalogue/API Worker | `worker.mjs`, `service.mjs`, `auth.mjs`, `stripe.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), Google/Discord OAuth (`/auth/*`, `/api/account/*`), Stripe billing (`/api/billing/*`, `/api/account/billing/*`), legal pages (`/privacy`, `/terms`), public catalogue, snapshot clean-up cron |
 | Sites Worker | `reader.mjs` | Serves live sites and 30-minute previews. No API, cookies or catalogue on this origin |
 | Builder container | `runner/` | Builds one site at a time with no outbound network. See [runner/README.md](runner/README.md) |
 | Moderation CLI | `admin.mjs` | Invite, rotate a token, set plan (`free`/`paid`), delist, suspend |
@@ -40,7 +40,7 @@ Moderation & plans: `npm run admin -- rotate|delist|relist|suspend|restore <slug
 
 ## Stripe billing ($3/month & $24/year)
 
-Per-site subscriptions are handled by `stripe.mjs` via Stripe Checkout, Stripe Customer Portal, and signed webhooks (no login required):
+Account-level (up to 10 vaults per Pro account) and legacy per-site subscriptions are handled by `stripe.mjs` via Stripe Checkout, Stripe Customer Portal, and signed webhooks:
 
 1. Apply the billing migration (`0004_stripe_billing.sql`): `npx wrangler d1 migrations apply langscape --remote`.
 2. In Stripe, create a **Langscape Publish Pro** product with two recurring USD prices: **$3/month** and **$24/year**. Put the two `price_...` IDs in `wrangler.jsonc` (`STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`).
@@ -55,6 +55,19 @@ Per-site subscriptions are handled by `stripe.mjs` via Stripe Checkout, Stripe C
    - `npx wrangler secret put STRIPE_SECRET_KEY`
    - `npx wrangler secret put STRIPE_WEBHOOK_SECRET`
 6. Deploy the `langscape` Worker (`npm run deploy` with Docker so the `QuartzBuilder` container is preserved).
+
+## Google & Discord OAuth accounts (up to 10 vaults on Pro)
+
+Optional user accounts live in `auth.mjs` (`0005_accounts_and_oauth.sql`) so Pro subscribers can publish up to 10 vaults under one subscription while keeping Free single-vault publishing usable without signing in:
+
+1. Apply migration `0005_accounts_and_oauth.sql`: `npx wrangler d1 migrations apply langscape --remote`.
+2. Configure OAuth callback URLs on the primary API origin (`https://api.langscape.dev`):
+   - Google: `https://api.langscape.dev/auth/google/callback` (scopes: `openid email profile`, Privacy Policy: `https://api.langscape.dev/privacy`, Terms: `https://api.langscape.dev/terms`)
+   - Discord: `https://api.langscape.dev/auth/discord/callback` (scopes: `identify email`)
+3. Put the public client IDs in `wrangler.jsonc` (`GOOGLE_CLIENT_ID`, `DISCORD_CLIENT_ID`) and store the secrets on the `langscape` Worker:
+   - `npx wrangler secret put GOOGLE_CLIENT_SECRET`
+   - `npx wrangler secret put DISCORD_CLIENT_SECRET`
+4. Sign-in returns to Obsidian via `obsidian://langscape-auth?code=<64-hex>&origin=<origin>` (with a one-time copy-code fallback in the browser callback page).
 
 ## Limits
 

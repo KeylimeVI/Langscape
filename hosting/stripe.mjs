@@ -60,7 +60,8 @@ export function extractSubscriptionDetails(sub) {
   const interval = rawInterval === 'month' || rawInterval === 'year' ? rawInterval : '';
   const cancelAtPeriodEnd = sub?.cancel_at_period_end ? 1 : 0;
   const slug = typeof sub?.metadata?.slug === 'string' ? sub.metadata.slug : '';
-  return { subscriptionId, customerId, status, periodEnd, interval, cancelAtPeriodEnd, slug };
+  const accountId = typeof sub?.metadata?.account_id === 'string' ? sub.metadata.account_id : '';
+  return { subscriptionId, customerId, status, periodEnd, interval, cancelAtPeriodEnd, slug, accountId };
 }
 
 function safeHttpsUrl(value) {
@@ -105,7 +106,7 @@ async function stripePost(env, path, params, fetchFn = fetch) {
   return data;
 }
 
-export async function createCheckoutSession(env, { slug, interval, customerId, fetchFn = fetch }) {
+export async function createCheckoutSession(env, { accountId, slug, email, interval, customerId, fetchFn = fetch }) {
   if (interval !== 'month' && interval !== 'year') {
     throw new Problem(400, 'Choose a monthly or yearly billing interval.');
   }
@@ -115,20 +116,31 @@ export async function createCheckoutSession(env, { slug, interval, customerId, f
   }
 
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
+  const ref = accountId || slug || '';
   const params = {
     mode: 'subscription',
     'line_items[0][price]': priceId,
     'line_items[0][quantity]': '1',
-    client_reference_id: slug,
-    'metadata[slug]': slug,
+    client_reference_id: ref,
     'metadata[interval]': interval,
-    'subscription_data[metadata][slug]': slug,
     'subscription_data[metadata][interval]': interval,
     allow_promotion_codes: 'true',
     success_url: `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/billing/cancel`,
   };
-  if (customerId) params.customer = customerId;
+  if (accountId) {
+    params['metadata[account_id]'] = accountId;
+    params['subscription_data[metadata][account_id]'] = accountId;
+  }
+  if (slug) {
+    params['metadata[slug]'] = slug;
+    params['subscription_data[metadata][slug]'] = slug;
+  }
+  if (customerId) {
+    params.customer = customerId;
+  } else if (email) {
+    params.customer_email = email;
+  }
 
   const session = await stripePost(env, '/checkout/sessions', params, fetchFn);
   const url = safeHttpsUrl(session?.url);
@@ -218,7 +230,7 @@ export function billingLandingPage(pathname) {
     '/billing/success': {
       title: 'Langscape Publish Pro',
       heading: 'You’re subscribed to Langscape Publish Pro',
-      body: 'Your subscription is active. You can close this tab, return to Obsidian, and click Refresh plan (if it has not updated automatically) to unlock 1 GB storage, custom site addresses, and all themes.',
+      body: 'Your subscription is active. You can close this tab, return to Obsidian, and click Refresh plan (if it has not updated automatically) to unlock up to 10 published vaults, 1 GB storage per vault, custom site addresses, and all themes.',
     },
     '/billing/cancel': {
       title: 'Checkout canceled · Langscape Publish',

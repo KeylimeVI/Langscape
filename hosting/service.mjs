@@ -1,5 +1,21 @@
 import { catalogue } from './catalogue.mjs';
 import { indexZip, indexZipFromR2, Problem, readLimited, readZipEntryFromR2 } from './archive.mjs';
+import {
+  accountPayload,
+  authenticateAccount,
+  configuredAuthProviders,
+  countAccountSites,
+  createProviderLinkToken,
+  exchangeAuthCode,
+  extractSessionToken,
+  handleOAuthCallback,
+  legalPage,
+  listAccountSites,
+  revokeAccountSession,
+  sha256Hex,
+  siteLimitForPlan,
+  startOAuth,
+} from './auth.mjs';
 import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { readSite, siteURL } from './reader.mjs';
 import {
@@ -43,7 +59,8 @@ const PLAN_LIMITS = {
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 
-function planFor(site) {
+function planFor(site, account = null) {
+  if (account) return account.plan === 'paid' ? 'paid' : 'free';
   return site.plan === 'paid' ? 'paid' : 'free';
 }
 
@@ -51,9 +68,20 @@ function limitsFor(plan) {
   return PLAN_LIMITS[plan === 'paid' ? 'paid' : 'free'];
 }
 
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+function parseOrigin(value) {
+  if (!value) return null;
+  try { return new URL(value).origin; } catch { return null; }
+}
+
+function isServiceOrigin(origin, env) {
+  const primary = parseOrigin(env?.CATALOGUE_ORIGIN);
+  const legacy = parseOrigin(env?.LEGACY_CATALOGUE_ORIGIN);
+  return origin === primary || (Boolean(legacy) && origin === legacy);
+}
+
+async function loadSiteAccount(env, site) {
+  if (!site?.account_id) return null;
+  return await env.DB.prepare('SELECT * FROM accounts WHERE id=?').bind(site.account_id).first();
 }
 
 function randomHex(byteLength) {
@@ -101,13 +129,24 @@ async function parseJsonBody(request, maxBytes = 65_536) {
 }
 
 async function owner(request, env) {
+  if (extractSessionToken(request)) {
+    const account = await authenticateAccount(request, env);
+    const slug = (request.headers.get('X-Langscape-Site') ?? '').trim();
+    if (!slug || !SLUG_RE.test(slug)) throw new Problem(400, 'Select a site in your account.');
+    const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+      .bind(slug, account.id).first();
+    if (!site) throw new Problem(404, 'Site not found in this account.');
+    if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
+    return { site, account };
+  }
   const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
   if (!token) throw new Problem(401, 'A personal invitation token is required.');
   const hash = await sha256Hex(token);
-  const row = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
-  if (!row) throw new Problem(401, 'Invalid or revoked invitation.');
-  if (row.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-  return row;
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
+  if (!site) throw new Problem(401, 'Invalid or revoked invitation.');
+  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
+  const account = await loadSiteAccount(env, site);
+  return { site, account };
 }
 
 function metadata(request) {
@@ -154,10 +193,12 @@ function describe(site, env) {
   };
 }
 
-function sitePayload(site, env) {
-  const plan = planFor(site);
+async function sitePayload(site, env, account = null) {
+  const plan = planFor(site, account);
   const limits = limitsFor(plan);
   const theme = plan === 'paid' ? normalizeStoredTheme(site.theme) : normalizeStoredTheme(null);
+  const accountInfo = account ? await accountPayload(env, account) : null;
+  const providers = configuredAuthProviders(env);
   return {
     ...describe(site, env),
     published: !!site.live,
@@ -169,7 +210,10 @@ function sitePayload(site, env) {
     canCustomSlug: limits.canCustomSlug,
     theme,
     presets: THEME_PRESET_SUMMARIES,
-    billing: billingPayload(site, env),
+    billing: billingPayload(account ?? site, env),
+    authProviders: { google: providers.google, discord: providers.discord },
+    linkedAccount: Boolean(site.account_id),
+    ...(accountInfo ? { account: accountInfo } : {}),
   };
 }
 
@@ -319,17 +363,160 @@ async function claimSite(request, env) {
   }
   await env.DB.prepare('INSERT INTO claims(ip_hash,created) VALUES (?,?)').bind(ipHash, now).run();
   const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
-  return json({ token, site: sitePayload(site, env) }, 201);
+  return json({ token, site: await sitePayload(site, env, null) }, 201);
 }
 
-async function renameSite(request, env, site) {
+async function createAccountSite(env, account) {
+  const plan = account.plan === 'paid' ? 'paid' : 'free';
+  const siteLimit = siteLimitForPlan(plan);
+  const currentCount = await countAccountSites(env, account.id);
+  if (currentCount >= siteLimit) {
+    throw new Problem(
+      403,
+      plan === 'paid'
+        ? `You have reached the ${siteLimit}-vault limit for Pro.`
+        : `Free accounts include ${siteLimit} vault. Upgrade to Pro for up to 10 vaults.`,
+    );
+  }
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  let slug = '';
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate = randomSlug();
+    try {
+      await env.DB.prepare('INSERT INTO sites(slug,token_hash,plan,account_id) VALUES (?,?,?,?)')
+        .bind(candidate, tokenHash, plan, account.id).run();
+      slug = candidate;
+      break;
+    } catch (error) {
+      if (!/unique/i.test(error?.message ?? '') || attempt === 5) throw error;
+    }
+  }
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
+  const sites = await listAccountSites(env, account.id);
+  return json({
+    token,
+    site: await sitePayload(site, env, account),
+    account: await accountPayload(env, account, { sites }),
+    sites,
+  }, 201);
+}
+
+async function linkSiteToAccount(request, env, account) {
   const body = await parseJsonBody(request, 4096);
-  if (planFor(site) !== 'paid') {
+  const siteToken = typeof body.siteToken === 'string' ? body.siteToken.trim() : '';
+  if (!/^[a-f0-9]{64}$/.test(siteToken)) {
+    throw new Problem(400, 'Enter a valid site recovery token to link.');
+  }
+  const tokenHash = await sha256Hex(siteToken);
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(tokenHash).first();
+  if (!site) throw new Problem(404, 'Site token not found.');
+  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
+  if (site.account_id === account.id) {
+    const sites = await listAccountSites(env, account.id);
+    return json({
+      site: await sitePayload(site, env, account),
+      account: await accountPayload(env, account, { sites }),
+      sites,
+    });
+  }
+  if (site.account_id) {
+    throw new Problem(409, 'This site is already linked to another Langscape account.');
+  }
+
+  let effectiveAccount = account;
+  const promoteFromSite = account.plan !== 'paid' && site.plan === 'paid';
+  const nextAccountPlan = promoteFromSite ? 'paid' : (account.plan === 'paid' ? 'paid' : 'free');
+  const siteLimit = siteLimitForPlan(nextAccountPlan);
+  const currentCount = await countAccountSites(env, account.id);
+  if (currentCount >= siteLimit) {
+    throw new Problem(
+      403,
+      nextAccountPlan === 'paid'
+        ? `You have reached the ${siteLimit}-vault limit for Pro.`
+        : `Free accounts include ${siteLimit} vault. Upgrade to Pro for up to 10 vaults.`,
+    );
+  }
+
+  const now = Date.now();
+  if (promoteFromSite) {
+    const migrateBilling = !account.stripe_customer_id && !account.stripe_subscription_id && Boolean(site.stripe_customer_id || site.stripe_subscription_id);
+    if (migrateBilling) {
+      await env.DB.prepare(
+        `UPDATE accounts SET plan='paid', stripe_customer_id=?, stripe_subscription_id=?,
+         billing_status=?, billing_interval=?, billing_period_end=?, billing_cancel_at_period_end=?,
+         billing_updated=?, updated=? WHERE id=?`
+      ).bind(
+        site.stripe_customer_id || null,
+        site.stripe_subscription_id || null,
+        site.billing_status || '',
+        site.billing_interval || '',
+        Number(site.billing_period_end || 0),
+        Number(site.billing_cancel_at_period_end || 0),
+        Number(site.billing_updated || now),
+        now,
+        account.id,
+      ).run();
+    } else {
+      await env.DB.prepare("UPDATE accounts SET plan='paid', updated=? WHERE id=?")
+        .bind(now, account.id).run();
+    }
+    effectiveAccount = await env.DB.prepare('SELECT * FROM accounts WHERE id=?').bind(account.id).first();
+  }
+
+  await env.DB.prepare('UPDATE sites SET account_id=?, plan=?, revision=revision+1 WHERE slug=?')
+    .bind(account.id, nextAccountPlan, site.slug).run();
+  if (promoteFromSite) {
+    await env.DB.prepare("UPDATE sites SET plan='paid', revision=revision+1 WHERE account_id=? AND slug<>?")
+      .bind(account.id, site.slug).run();
+  }
+
+  const updatedSite = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(site.slug).first();
+  const sites = await listAccountSites(env, account.id);
+  return json({
+    site: await sitePayload(updatedSite, env, effectiveAccount),
+    account: await accountPayload(env, effectiveAccount, { sites }),
+    sites,
+  });
+}
+
+async function rotateAccountSiteToken(env, account, slug) {
+  if (!SLUG_RE.test(slug)) throw new Problem(404, 'Site not found in this account.');
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(slug, account.id).first();
+  if (!site) throw new Problem(404, 'Site not found in this account.');
+  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  await env.DB.prepare('UPDATE sites SET token_hash=?, revision=revision+1 WHERE slug=? AND account_id=?')
+    .bind(tokenHash, slug, account.id).run();
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
+  return json({ token, site: await sitePayload(updated, env, account) });
+}
+
+async function deleteAccountSite(env, account, slug) {
+  if (!SLUG_RE.test(slug)) throw new Problem(404, 'Site not found in this account.');
+  const site = await env.DB.prepare('SELECT slug FROM sites WHERE slug=? AND account_id=?')
+    .bind(slug, account.id).first();
+  if (!site) throw new Problem(404, 'Site not found in this account.');
+  await env.DB.prepare('DELETE FROM uploads WHERE slug=?').bind(slug).run();
+  await env.DB.prepare('DELETE FROM sites WHERE slug=? AND account_id=?').bind(slug, account.id).run();
+  const sites = await listAccountSites(env, account.id);
+  return json({
+    ok: true,
+    account: await accountPayload(env, account, { sites }),
+    sites,
+  });
+}
+
+async function renameSite(request, env, site, account) {
+  const body = await parseJsonBody(request, 4096);
+  if (planFor(site, account) !== 'paid') {
     throw new Problem(403, 'Custom site addresses require the Paid plan.');
   }
   const slug = body.slug;
   if (typeof slug !== 'string') throw new Problem(400, 'Enter a valid site address.');
-  if (slug === site.slug) return json(sitePayload(site, env));
+  if (slug === site.slug) return json(await sitePayload(site, env, account));
   if (!SLUG_RE.test(slug) || RESERVED_SLUG_RE.test(slug)) {
     throw new Problem(400, 'Use 3–32 lowercase letters, numbers, or internal hyphens (starting with a letter), and avoid reserved names.');
   }
@@ -347,12 +534,12 @@ async function renameSite(request, env, site) {
   await env.DB.prepare('UPDATE uploads SET slug=? WHERE slug=?').bind(slug, site.slug).run();
   const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND token_hash=?')
     .bind(slug, site.token_hash).first();
-  return json(sitePayload(updated, env));
+  return json(await sitePayload(updated, env, account));
 }
 
-async function publish(request, env, build, site, preview) {
+async function publish(request, env, build, site, account, preview) {
   const meta = metadata(request);
-  const plan = planFor(site);
+  const plan = planFor(site, account);
   const limits = limitsFor(plan);
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   if (request.headers.get('Content-Type') !== 'application/zip') throw new Problem(415, 'Expected a ZIP.');
@@ -375,7 +562,7 @@ async function publish(request, env, build, site, preview) {
   return json({ url });
 }
 
-async function createUpload(request, env, site) {
+async function createUpload(request, env, site, account) {
   const body = await parseJsonBody(request, 4096);
   const { size, kind } = body;
   if (kind !== 'publish' && kind !== 'preview') {
@@ -384,7 +571,7 @@ async function createUpload(request, env, site) {
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw new Problem(400, 'Expected a positive integer upload size.');
   }
-  const limits = limitsFor(planFor(site));
+  const limits = limitsFor(planFor(site, account));
   if (size > limits.uploadLimit) {
     throw new Problem(413, `Expected a ZIP of at most ${limits.uploadLimit} bytes.`);
   }
@@ -396,7 +583,7 @@ async function createUpload(request, env, site) {
   return json({ uploadId, chunkSize: CHUNK_SIZE }, 201);
 }
 
-async function uploadPart(request, env, site, uploadId, partRaw) {
+async function uploadPart(request, env, site, account, uploadId, partRaw) {
   if (!UUID_RE.test(uploadId)) throw new Problem(404, 'Upload not found.');
   if (!/^\d+$/.test(partRaw)) throw new Problem(400, 'Invalid part number.');
   const partNumber = Number(partRaw);
@@ -408,7 +595,7 @@ async function uploadPart(request, env, site, uploadId, partRaw) {
   if (!row) throw new Problem(404, 'Upload not found.');
   if (!request.body) throw new Problem(400, 'Missing upload part body.');
 
-  const limits = limitsFor(planFor(site));
+  const limits = limitsFor(planFor(site, account));
   const maxPart = Math.min(limits.uploadLimit, row.size, 64 * 1024 * 1024);
   const r2Key = `uploads/${uploadId}`;
   const mp = env.FILES.resumeMultipartUpload(r2Key, row.r2_upload_id);
@@ -430,7 +617,7 @@ async function uploadPart(request, env, site, uploadId, partRaw) {
   return json({ partNumber, etag: uploaded.etag });
 }
 
-async function completeUpload(request, env, build, site, uploadId) {
+async function completeUpload(request, env, build, site, account, uploadId) {
   if (!UUID_RE.test(uploadId)) throw new Problem(404, 'Upload not found.');
   const meta = metadata(request);
   const body = await parseJsonBody(request, 2_000_000);
@@ -453,7 +640,7 @@ async function completeUpload(request, env, build, site, uploadId) {
     .bind(uploadId, site.slug).first();
   if (!row) throw new Problem(404, 'Upload not found.');
 
-  const plan = planFor(site);
+  const plan = planFor(site, account);
   const limits = limitsFor(plan);
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   await claimBuildSlot(env, site, limits);
@@ -535,6 +722,25 @@ async function completeUpload(request, env, build, site, uploadId) {
   }
 }
 
+async function findAccountForBilling(env, { subscriptionId, customerId, accountId }) {
+  if (subscriptionId) {
+    const bySub = await env.DB.prepare('SELECT * FROM accounts WHERE stripe_subscription_id=?')
+      .bind(subscriptionId).first();
+    if (bySub) return bySub;
+  }
+  if (customerId) {
+    const byCustomer = await env.DB.prepare('SELECT * FROM accounts WHERE stripe_customer_id=?')
+      .bind(customerId).first();
+    if (byCustomer) return byCustomer;
+  }
+  if (accountId) {
+    const byId = await env.DB.prepare('SELECT * FROM accounts WHERE id=?')
+      .bind(accountId).first();
+    if (byId) return byId;
+  }
+  return null;
+}
+
 async function findSiteForBilling(env, { subscriptionId, customerId, slug }) {
   if (subscriptionId) {
     const bySub = await env.DB.prepare('SELECT * FROM sites WHERE stripe_subscription_id=?')
@@ -554,7 +760,35 @@ async function findSiteForBilling(env, { subscriptionId, customerId, slug }) {
   return null;
 }
 
-async function createBillingCheckout(request, env, site, stripeFetch) {
+async function createAccountBillingCheckout(request, env, account, stripeFetch) {
+  const body = await parseJsonBody(request, 4096);
+  const interval = body.interval;
+  if (interval !== 'month' && interval !== 'year') {
+    throw new Problem(400, 'Choose a monthly or yearly billing interval.');
+  }
+  if (account.plan === 'paid' && account.stripe_customer_id && isActiveSubscriptionStatus(account.billing_status)) {
+    throw new Problem(409, 'This account already has an active subscription. Use Manage subscription to change or cancel it.');
+  }
+  const session = await createCheckoutSession(env, {
+    accountId: account.id,
+    email: account.email || undefined,
+    interval,
+    customerId: account.stripe_customer_id || undefined,
+    fetchFn: stripeFetch,
+  });
+  return json({ url: session.url });
+}
+
+async function createAccountBillingPortal(env, account, stripeFetch) {
+  const session = await createPortalSession(env, {
+    customerId: account.stripe_customer_id || '',
+    fetchFn: stripeFetch,
+  });
+  return json({ url: session.url });
+}
+
+async function createBillingCheckout(request, env, site, account, stripeFetch) {
+  if (account) return await createAccountBillingCheckout(request, env, account, stripeFetch);
   const body = await parseJsonBody(request, 4096);
   const interval = body.interval;
   if (interval !== 'month' && interval !== 'year') {
@@ -572,12 +806,94 @@ async function createBillingCheckout(request, env, site, stripeFetch) {
   return json({ url: session.url });
 }
 
-async function createBillingPortal(env, site, stripeFetch) {
+async function createBillingPortal(env, site, account, stripeFetch) {
+  if (account) return await createAccountBillingPortal(env, account, stripeFetch);
   const session = await createPortalSession(env, {
     customerId: site.stripe_customer_id || '',
     fetchFn: stripeFetch,
   });
   return json({ url: session.url });
+}
+
+async function applyAccountBillingCheckout(env, account, obj, subscriptionId, customerId, eventCreatedMs, now) {
+  const paid = obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required';
+  const interval = obj.metadata?.interval === 'month' || obj.metadata?.interval === 'year'
+    ? obj.metadata.interval
+    : (account.billing_interval || '');
+  const isStale = Number(account.billing_updated || 0) > eventCreatedMs && Boolean(account.stripe_subscription_id);
+  const alreadyTrackedSub = Boolean(
+    subscriptionId && account.stripe_subscription_id === subscriptionId &&
+    account.billing_status && account.billing_status !== 'incomplete',
+  );
+  const currentPlan = account.plan === 'paid' ? 'paid' : 'free';
+  const nextPlan = (isStale || alreadyTrackedSub) ? currentPlan : (paid ? 'paid' : currentPlan);
+  const nextStatus = (isStale || alreadyTrackedSub) ? (account.billing_status || '') : (paid ? 'active' : (account.billing_status || 'incomplete'));
+  const nextUpdated = Math.max(Number(account.billing_updated || 0), eventCreatedMs);
+  await env.DB.prepare(
+    `UPDATE accounts SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
+     billing_status=?, billing_interval=?, billing_updated=?, updated=? WHERE id=?`
+  ).bind(
+    nextPlan,
+    customerId || account.stripe_customer_id || null,
+    subscriptionId || account.stripe_subscription_id || null,
+    nextStatus,
+    interval,
+    nextUpdated,
+    now,
+    account.id,
+  ).run();
+  await env.DB.prepare('UPDATE sites SET plan=?, revision=revision+1 WHERE account_id=?')
+    .bind(nextPlan, account.id).run();
+}
+
+async function applyAccountSubscriptionUpdate(env, account, details, eventCreatedMs, now) {
+  const currentPlan = account.plan === 'paid' ? 'paid' : 'free';
+  const isDifferentSub = Boolean(
+    account.stripe_subscription_id && details.subscriptionId &&
+    account.stripe_subscription_id !== details.subscriptionId,
+  );
+  const nextPlan = planForSubscriptionStatus(details.status, currentPlan);
+  const isStale = Number(account.billing_updated || 0) > eventCreatedMs && Boolean(account.stripe_subscription_id);
+  const ignoreOldCancel = isDifferentSub && nextPlan === 'free' && currentPlan === 'paid';
+  if (isStale || ignoreOldCancel) return;
+  await env.DB.prepare(
+    `UPDATE accounts SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
+     billing_status=?, billing_interval=?, billing_period_end=?, billing_cancel_at_period_end=?,
+     billing_updated=?, updated=? WHERE id=?`
+  ).bind(
+    nextPlan,
+    details.customerId || account.stripe_customer_id || null,
+    details.subscriptionId || account.stripe_subscription_id || null,
+    details.status,
+    details.interval || account.billing_interval || '',
+    details.periodEnd || Number(account.billing_period_end || 0),
+    details.cancelAtPeriodEnd,
+    Math.max(Number(account.billing_updated || 0), eventCreatedMs),
+    now,
+    account.id,
+  ).run();
+  await env.DB.prepare('UPDATE sites SET plan=?, revision=revision+1 WHERE account_id=?')
+    .bind(nextPlan, account.id).run();
+}
+
+async function applyAccountSubscriptionDelete(env, account, details, eventCreatedMs, now) {
+  if (account.stripe_subscription_id && details.subscriptionId && account.stripe_subscription_id !== details.subscriptionId) {
+    return;
+  }
+  const isStale = Number(account.billing_updated || 0) > eventCreatedMs;
+  if (isStale) return;
+  await env.DB.prepare(
+    `UPDATE accounts SET plan='free', stripe_customer_id=?, billing_status='canceled',
+     billing_period_end=?, billing_cancel_at_period_end=0, billing_updated=?, updated=? WHERE id=?`
+  ).bind(
+    details.customerId || account.stripe_customer_id || null,
+    details.periodEnd || Number(account.billing_period_end || 0),
+    Math.max(Number(account.billing_updated || 0), eventCreatedMs),
+    now,
+    account.id,
+  ).run();
+  await env.DB.prepare("UPDATE sites SET plan='free', revision=revision+1 WHERE account_id=?")
+    .bind(account.id).run();
 }
 
 async function handleStripeWebhook(request, env) {
@@ -615,11 +931,26 @@ async function handleStripeWebhook(request, env) {
     if (obj.mode === 'subscription') {
       const subscriptionId = extractId(obj.subscription);
       const customerId = extractId(obj.customer);
-      const slug = typeof obj.client_reference_id === 'string' && obj.client_reference_id
-        ? obj.client_reference_id
-        : (typeof obj.metadata?.slug === 'string' ? obj.metadata.slug : '');
-      const site = await findSiteForBilling(env, { subscriptionId, customerId, slug });
-      if (site) {
+      const accountId = typeof obj.metadata?.account_id === 'string' && obj.metadata.account_id
+        ? obj.metadata.account_id
+        : (typeof obj.client_reference_id === 'string' && obj.client_reference_id.startsWith('acct_')
+          ? obj.client_reference_id
+          : '');
+      const slug = typeof obj.metadata?.slug === 'string' && obj.metadata.slug
+        ? obj.metadata.slug
+        : (typeof obj.client_reference_id === 'string' && !obj.client_reference_id.startsWith('acct_')
+          ? obj.client_reference_id
+          : '');
+
+      let account = await findAccountForBilling(env, { subscriptionId, customerId, accountId });
+      const site = account ? null : await findSiteForBilling(env, { subscriptionId, customerId, slug });
+      if (!account && site?.account_id) {
+        account = await loadSiteAccount(env, site);
+      }
+
+      if (account) {
+        await applyAccountBillingCheckout(env, account, obj, subscriptionId, customerId, eventCreatedMs, now);
+      } else if (site) {
         const paid = obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required';
         const interval = obj.metadata?.interval === 'month' || obj.metadata?.interval === 'year'
           ? obj.metadata.interval
@@ -644,8 +975,15 @@ async function handleStripeWebhook(request, env) {
     }
   } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
     const details = extractSubscriptionDetails(obj);
-    const site = await findSiteForBilling(env, details);
-    if (site) {
+    let account = await findAccountForBilling(env, details);
+    const site = account ? null : await findSiteForBilling(env, details);
+    if (!account && site?.account_id) {
+      account = await loadSiteAccount(env, site);
+    }
+
+    if (account) {
+      await applyAccountSubscriptionUpdate(env, account, details, eventCreatedMs, now);
+    } else if (site) {
       const isDifferentSub = Boolean(site.stripe_subscription_id && details.subscriptionId &&
         site.stripe_subscription_id !== details.subscriptionId);
       const nextPlan = planForSubscriptionStatus(details.status, site.plan);
@@ -670,8 +1008,15 @@ async function handleStripeWebhook(request, env) {
     }
   } else if (event.type === 'customer.subscription.deleted') {
     const details = extractSubscriptionDetails(obj);
-    const site = await findSiteForBilling(env, details);
-    if (site && (!site.stripe_subscription_id || !details.subscriptionId || site.stripe_subscription_id === details.subscriptionId)) {
+    let account = await findAccountForBilling(env, details);
+    const site = account ? null : await findSiteForBilling(env, details);
+    if (!account && site?.account_id) {
+      account = await loadSiteAccount(env, site);
+    }
+
+    if (account) {
+      await applyAccountSubscriptionDelete(env, account, details, eventCreatedMs, now);
+    } else if (site && (!site.stripe_subscription_id || !details.subscriptionId || site.stripe_subscription_id === details.subscriptionId)) {
       const isStale = Number(site.billing_updated || 0) > eventCreatedMs;
       if (!isStale) {
         await env.DB.prepare(`UPDATE sites SET plan='free', stripe_customer_id=?, billing_status='canceled',
@@ -691,23 +1036,84 @@ async function handleStripeWebhook(request, env) {
   return json({ received: true });
 }
 
-export async function serve(request, env, build, stripeFetch = fetch) {
+export async function serve(request, env, build, externalFetch = fetch) {
   try {
     const url = new URL(request.url);
-    if (url.origin !== env.CATALOGUE_ORIGIN) return await readSite(request, env);
+    if (!isServiceOrigin(url.origin, env)) return await readSite(request, env);
     const path = url.pathname;
     if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(url, env);
+    if (request.method === 'GET' && (path === '/privacy' || path === '/terms')) return legalPage(path, env);
     if (request.method === 'GET' && (path === '/billing/success' || path === '/billing/cancel' || path === '/billing/return')) {
       return billingLandingPage(path);
     }
+
+    const authMatch = /^\/auth\/(google|discord)\/(start|callback)$/.exec(path);
+    if (request.method === 'GET' && authMatch) {
+      const [, provider, action] = authMatch;
+      const primaryOrigin = parseOrigin(env.CATALOGUE_ORIGIN);
+      if (action === 'start' && primaryOrigin && url.origin !== primaryOrigin) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: `${primaryOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' },
+        });
+      }
+      if (action === 'start') return await startOAuth(request, env, provider);
+      return await handleOAuthCallback(request, env, provider, externalFetch);
+    }
+
     if (!path.startsWith('/api/')) return await readSite(request, env);
+    if (request.method === 'GET' && path === '/api/auth/providers') {
+      return json(configuredAuthProviders(env));
+    }
+    if (request.method === 'POST' && path === '/api/auth/exchange') {
+      const body = await parseJsonBody(request, 4096);
+      return json(await exchangeAuthCode(body.code, env));
+    }
     if (request.method === 'POST' && path === '/api/claim') return await claimSite(request, env);
     if (request.method === 'POST' && path === '/api/billing/webhook') return await handleStripeWebhook(request, env);
 
-    const site = await owner(request, env);
+    // Account-scoped API endpoints
+    if (path === '/api/account' || path.startsWith('/api/account/')) {
+      if (request.method === 'POST' && path === '/api/account/logout') {
+        await revokeAccountSession(request, env);
+        return json({ ok: true });
+      }
+      const account = await authenticateAccount(request, env);
+      if (request.method === 'GET' && path === '/api/account') {
+        const sites = await listAccountSites(env, account.id);
+        return json({ account: await accountPayload(env, account, { sites }), sites });
+      }
+      if (request.method === 'POST' && path === '/api/account/link-provider') {
+        const body = await parseJsonBody(request, 4096);
+        return json(await createProviderLinkToken(env, account.id, body.provider));
+      }
+      if (request.method === 'POST' && path === '/api/account/sites') {
+        return await createAccountSite(env, account);
+      }
+      if (request.method === 'POST' && path === '/api/account/sites/link') {
+        return await linkSiteToAccount(request, env, account);
+      }
+      if (request.method === 'POST' && path === '/api/account/billing/checkout') {
+        return await createAccountBillingCheckout(request, env, account, externalFetch);
+      }
+      if (request.method === 'POST' && path === '/api/account/billing/portal') {
+        return await createAccountBillingPortal(env, account, externalFetch);
+      }
+      const siteTokenMatch = /^\/api\/account\/sites\/([^/]+)\/token$/.exec(path);
+      if (request.method === 'POST' && siteTokenMatch) {
+        return await rotateAccountSiteToken(env, account, decodeURIComponent(siteTokenMatch[1]));
+      }
+      const siteDeleteMatch = /^\/api\/account\/sites\/([^/]+)$/.exec(path);
+      if (request.method === 'DELETE' && siteDeleteMatch) {
+        return await deleteAccountSite(env, account, decodeURIComponent(siteDeleteMatch[1]));
+      }
+      return json({ error: 'Unknown endpoint.' }, 404);
+    }
+
+    const { site, account } = await owner(request, env);
     if (path === '/api/site') {
-      if (request.method === 'GET') return json(sitePayload(site, env));
-      if (request.method === 'PATCH') return await renameSite(request, env, site);
+      if (request.method === 'GET') return json(await sitePayload(site, env, account));
+      if (request.method === 'PATCH') return await renameSite(request, env, site, account);
       if (request.method === 'DELETE') {
         const result = await env.DB.prepare(`UPDATE sites SET live=NULL,preview=NULL,listed=0,revision=revision+1
           WHERE slug=? AND token_hash=?`).bind(site.slug, site.token_hash).run();
@@ -716,25 +1122,25 @@ export async function serve(request, env, build, stripeFetch = fetch) {
       }
     }
     if (request.method === 'POST' && path === '/api/billing/checkout') {
-      return await createBillingCheckout(request, env, site, stripeFetch);
+      return await createBillingCheckout(request, env, site, account, externalFetch);
     }
     if (request.method === 'POST' && path === '/api/billing/portal') {
-      return await createBillingPortal(env, site, stripeFetch);
+      return await createBillingPortal(env, site, account, externalFetch);
     }
     if (request.method === 'POST' && ['/api/publish', '/api/preview'].includes(path)) {
-      return await publish(request, env, build, site, path === '/api/preview');
+      return await publish(request, env, build, site, account, path === '/api/preview');
     }
     if (request.method === 'POST' && path === '/api/uploads') {
-      return await createUpload(request, env, site);
+      return await createUpload(request, env, site, account);
     }
     const uploadMatch = /^\/api\/uploads\/([^/]+)\/([^/]+)$/.exec(path);
     if (uploadMatch) {
       const [, uploadId, segment] = uploadMatch;
       if (request.method === 'POST' && segment === 'complete') {
-        return await completeUpload(request, env, build, site, uploadId);
+        return await completeUpload(request, env, build, site, account, uploadId);
       }
       if (request.method === 'PUT') {
-        return await uploadPart(request, env, site, uploadId, segment);
+        return await uploadPart(request, env, site, account, uploadId, segment);
       }
     }
     return json({ error: 'Unknown endpoint.' }, 404);
@@ -769,4 +1175,7 @@ export async function collect(env) {
 
   await env.DB.prepare('DELETE FROM claims WHERE created<?').bind(now - DAY).run();
   await env.DB.prepare('DELETE FROM stripe_events WHERE created<?').bind(now - 30 * DAY).run();
+  await env.DB.prepare('DELETE FROM oauth_states WHERE expires<?').bind(now).run();
+  await env.DB.prepare('DELETE FROM auth_codes WHERE expires<?').bind(now).run();
+  await env.DB.prepare('DELETE FROM account_sessions WHERE expires<?').bind(now).run();
 }

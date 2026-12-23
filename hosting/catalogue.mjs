@@ -101,7 +101,7 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
       ${pagination(query, page, more)}
     </section>
   </main>
-  <footer><span>Langscape Catalogue</span><a href="#top">Back to top ↑</a></footer>
+  <footer><span>Langscape Catalogue</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="#top">Back to top ↑</a></span></footer>
 </body></html>`;
 }
 

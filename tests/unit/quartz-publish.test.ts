@@ -12,12 +12,15 @@ import {
   claimPublisher,
   connectPublisher,
   disconnectPublisher,
+  exchangeAuthCode,
   metadataHeader,
   publishingOrigin,
+  savedAccountSession,
   savedEndpoint,
   type Site,
   type UploadProgress,
 } from "../../src/quartz/publish-client";
+import { handlePublishAuthProtocol, recordAuthStartOrigin } from "../../src/quartz/auth-bridge";
 import { PublishModal } from "../../src/quartz/publish-modal";
 import { LocalPreview } from "../../src/quartz/local-preview";
 import { formatBytes } from "../../src/quartz/format-bytes";
@@ -1207,5 +1210,201 @@ describe("Publishing from Obsidian", () => {
       .toContain("Pro checkout is not configured on this server yet.");
     expect(button("Refresh plan")).toBeDefined();
     modal.close();
+  });
+
+  it("completes Google/Discord OAuth via obsidian://langscape-auth and manages multi-vault Pro accounts", async () => {
+    const { app, open } = setup();
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      const code = "a".repeat(64);
+      const sessionToken = `lsa_${"b".repeat(64)}`;
+      const proAccount = {
+        id: "acct_pro1",
+        email: "conlanger@example.com",
+        displayName: "Conlanger",
+        providers: ["google"],
+        plan: "paid",
+        siteCount: 1,
+        siteLimit: 10,
+        billing: {
+          enabled: true,
+          status: "active",
+          interval: "year",
+          periodEnd: Date.UTC(2027, 5, 1),
+          cancelAtPeriodEnd: false,
+          hasCustomer: true,
+        },
+      };
+      const existingSiteSummary = {
+        slug: "proto-vault",
+        url: "https://langscape.dev/sites/proto-vault/",
+        title: "Proto Vault",
+        published: true,
+        listed: false,
+        updated: 1_700_000_000_000,
+      };
+
+      // Open disconnected onboarding and click Sign in with Google
+      const { root, button, modal } = open();
+      button("Sign in with Google").click();
+      expect(openSpy).toHaveBeenCalledWith(
+        `${DEFAULT_PUBLISH_ORIGIN}/auth/google/start`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+
+      // Untrusted origin in deep link is ignored without calling /api/auth/exchange
+      const blocked = await handlePublishAuthProtocol(app, { code, origin: "https://evil.example" });
+      expect(blocked).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+
+      // Trusted obsidian://langscape-auth callback exchanges code and updates open panel
+      request.mockResolvedValueOnce({
+        status: 200,
+        json: { sessionToken, account: proAccount, sites: [existingSiteSummary] },
+      });
+      const completed = await handlePublishAuthProtocol(app, { code, origin: DEFAULT_PUBLISH_ORIGIN });
+      expect(completed?.account.displayName).toBe("Conlanger");
+      expect(savedAccountSession(app, DEFAULT_PUBLISH_ORIGIN)).toBe(sessionToken);
+
+      await vi.waitFor(() => {
+        expect(root.textContent).toContain("1 / 10 vaults");
+        expect(button("Create new site")).toBeDefined();
+      });
+
+      // Create a 2nd vault site under the 10-vault Pro quota
+      const secondSite = {
+        ...site,
+        slug: "ls-second1",
+        url: "https://langscape.dev/sites/ls-second1/",
+        title: "Second Vault",
+        plan: "paid" as const,
+        canCustomSlug: true,
+        limit: 1_073_741_824,
+        linkedAccount: true,
+        account: { ...proAccount, siteCount: 2 },
+        billing: proAccount.billing,
+      };
+      request.mockResolvedValueOnce({
+        status: 200,
+        json: {
+          site: secondSite,
+          account: { ...proAccount, siteCount: 2 },
+          sites: [existingSiteSummary, {
+            slug: secondSite.slug,
+            url: secondSite.url,
+            title: secondSite.title,
+            published: false,
+            listed: false,
+            updated: 1_700_000_001_000,
+          }],
+        },
+      });
+      button("Create new site").click();
+      await vi.waitFor(() => {
+        expect(root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
+        expect(root.textContent).toContain("Account vaults (2 / 10)");
+      });
+      // Account-mode sites do not expose a raw recovery token copy action
+      expect(button("Copy recovery token")).toBeUndefined();
+      // Missing Discord provider offers Link Discord
+      expect(button("Link Discord")).toBeDefined();
+
+      // Sign out returns to disconnected state and clears account session
+      request.mockResolvedValueOnce({ status: 200, json: { ok: true } });
+      button("Sign out").click();
+      await vi.waitFor(() => {
+        expect(button("Enable Free Publishing")).toBeDefined();
+      });
+      expect(savedAccountSession(app, DEFAULT_PUBLISH_ORIGIN)).toBeNull();
+      modal.close();
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("links an anonymous Free site to a signed-in account via pasted code and starts account checkout", async () => {
+    const { open } = setup();
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      const code = "c".repeat(64);
+      const sessionToken = `lsa_${"d".repeat(64)}`;
+      const freeAccount = {
+        id: "acct_free1",
+        email: "free@example.com",
+        displayName: "Free User",
+        providers: ["discord"],
+        plan: "free",
+        siteCount: 0,
+        siteLimit: 1,
+        billing: {
+          enabled: true,
+          status: "",
+          interval: "",
+          periodEnd: 0,
+          cancelAtPeriodEnd: false,
+          hasCustomer: false,
+        },
+      };
+      const anonSite = {
+        ...site,
+        plan: "free" as const,
+        linkedAccount: false,
+        authProviders: { google: true, discord: true },
+        billing: freeAccount.billing,
+      };
+
+      request.mockResolvedValueOnce({ status: 200, json: anonSite });
+      const { root, button, input, connect, modal } = open();
+      await connect();
+
+      // Paste one-time code fallback inside Settings
+      recordAuthStartOrigin(origin);
+      button("Paste sign-in code").click();
+      input("auth-code").value = code;
+      request.mockResolvedValueOnce({
+        status: 200,
+        json: { sessionToken, account: freeAccount, sites: [] },
+      });
+      button("Complete sign-in").click();
+      await vi.waitFor(() => {
+        expect(button("Link this site to my account")).toBeDefined();
+      });
+
+      // Link current anonymous site to the signed-in account
+      const linkedSite = { ...anonSite, linkedAccount: true, account: { ...freeAccount, siteCount: 1 } };
+      request
+        .mockResolvedValueOnce({
+          status: 200,
+          json: {
+            site: linkedSite,
+            account: { ...freeAccount, siteCount: 1 },
+            sites: [{ slug: site.slug, url: site.url, title: site.title, published: true, listed: true, updated: 1 }],
+          },
+        })
+        .mockResolvedValueOnce({ status: 200, json: linkedSite });
+      button("Link this site to my account").click();
+      await vi.waitFor(() => {
+        expect(root.textContent).toContain("Account vaults (1 / 1)");
+      });
+
+      // Upgrading while signed in uses account-level checkout
+      request.mockResolvedValueOnce({ status: 200, json: { url: "https://checkout.stripe.com/c/pay/cs_acct_1" } });
+      button("Upgrade · $3/month").click();
+      await vi.waitFor(() => {
+        expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/account/billing/checkout`)).toBe(true);
+      });
+      modal.close();
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("validates one-time auth code format before calling /api/auth/exchange", async () => {
+    const { app } = setup();
+    await expect(exchangeAuthCode(app, DEFAULT_PUBLISH_ORIGIN, "not-a-valid-code")).rejects.toThrow(
+      "Enter a valid 64-character sign-in code from your browser."
+    );
+    expect(request).not.toHaveBeenCalled();
   });
 });

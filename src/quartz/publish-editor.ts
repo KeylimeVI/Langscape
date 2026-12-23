@@ -11,9 +11,15 @@ import {
   type PublishConfig, type QuartzExport, type ThemeArchiveOptions,
 } from "./export";
 import {
-  ORIGIN_KEY, claimPublisher, connectPublisher, disconnectPublisher, metadataHeader,
-  savedEndpoint, savedInvite, type BillingInterval, type Publisher, type SiteMetadata, type UploadProgress,
+  ORIGIN_KEY, authStartUrl, claimPublisher, connectAccountSite, connectPublisher,
+  createAccountSite, deleteAccountSite, disconnectPublisher, exchangeAuthCode,
+  fetchAccountState, hasSavedConnection, linkSiteToAccount, logoutAccount, metadataHeader,
+  openAccountBillingPortal, publishingOrigin, savedAccountSession, savedEndpoint, savedInvite,
+  startAccountCheckout, startAccountProviderLink,
+  type AccountState, type AuthProvider, type BillingInterval, type Publisher,
+  type SiteMetadata, type UploadProgress,
 } from "./publish-client";
+import { recordAuthStartOrigin, subscribePublishAuth } from "./auth-bridge";
 import { formatBytes } from "./format-bytes";
 import type { LocalPreview } from "./local-preview";
 import { CUSTOM_CSS_LIMIT, DEFAULT_THEME_PRESETS, EMPTY_THEME, isValidHexColor, type SiteTheme } from "./themes";
@@ -139,12 +145,13 @@ function formatBillingDate(timestampMs: number): string {
   }
 }
 
-function hasSavedInvite(app: App, endpoint: string): boolean {
-  try {
-    return Boolean(savedInvite(app, endpoint));
-  } catch {
-    return false;
-  }
+function formatProviderNames(providers: AuthProvider[]): string {
+  return providers.map((p) => p === "google" ? "Google" : "Discord").join(", ");
+}
+
+function canUseProvider(authProviders: { google: boolean; discord: boolean } | undefined, provider: AuthProvider): boolean {
+  if (!authProviders) return true;
+  return authProviders[provider];
 }
 
 export function renderPublishPanel(
@@ -160,8 +167,104 @@ export function renderPublishPanel(
   const resolveFonts = () => typeof fontsOrGetter === "function" ? fontsOrGetter() : fontsOrGetter;
   const localPreview = options?.localPreview;
   let closeTransient: (() => void) | null = null;
+  let activePublisher: Publisher | null = null;
+  let activeAccountState: AccountState | null = null;
+  let activeAccountOrigin = "";
+
+  function accountStateFor(origin: string): AccountState | null {
+    if (!activeAccountState || !origin) return null;
+    try {
+      return publishingOrigin(origin) === activeAccountOrigin ? activeAccountState : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function setAccountState(origin: string, state: AccountState | null) {
+    if (!state) {
+      activeAccountState = null;
+      activeAccountOrigin = "";
+      return;
+    }
+    try {
+      activeAccountOrigin = publishingOrigin(origin);
+      activeAccountState = state;
+    } catch {
+      activeAccountState = null;
+      activeAccountOrigin = "";
+    }
+  }
+
+  function launchOAuth(doc: Document, endpoint: string, provider: AuthProvider, onStatus: (text: string, linkUrl?: string) => void) {
+    try {
+      const origin = publishingOrigin(endpoint);
+      const url = authStartUrl(origin, provider);
+      recordAuthStartOrigin(origin);
+      onStatus(t("publish.authOpening"), url);
+      openExternalUrl(doc, url);
+    } catch (error) {
+      onStatus(describeError(error));
+    }
+  }
+
+  function renderPasteCodeDisclosure(
+    parent: HTMLElement,
+    getEndpoint: () => string,
+    onStatus: (text: string) => void,
+    onCompleted: (origin: string, state: AccountState) => Promise<void>,
+    setBusy?: (busy: boolean) => void,
+  ) {
+    const wrap = parent.createDiv({ cls: "langscape-publish-code-wrap" });
+    const toggleBtn = wrap.createEl("button", {
+      cls: "langscape-publish-link-btn",
+      text: t("publish.authPasteCode"),
+      attr: { type: "button", "aria-expanded": "false" },
+    });
+    const panel = wrap.createDiv({ cls: "langscape-publish-disclosure" });
+    panel.hidden = true;
+    toggleBtn.addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      toggleBtn.setAttr("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) codeInput.focus();
+    });
+    const codeInput = field(panel, "auth-code", t("publish.authCodeLabel"));
+    codeInput.placeholder = t("publish.authCodePlaceholder");
+    codeInput.autocomplete = "off";
+    const completeBtn = panel.createDiv({ cls: "langscape-publish-disclosure-actions" })
+      .createEl("button", { text: t("publish.authComplete"), attr: { type: "button" } });
+    completeBtn.addEventListener("click", async () => {
+      if (completeBtn.disabled) return;
+      completeBtn.disabled = true;
+      setBusy?.(true);
+      onStatus(t("publish.authCompleting"));
+      try {
+        const origin = publishingOrigin(getEndpoint());
+        const state = await exchangeAuthCode(app, origin, codeInput.value);
+        codeInput.value = "";
+        app.saveLocalStorage?.(ORIGIN_KEY, origin);
+        if (isClosed()) return;
+        setAccountState(origin, state);
+        await onCompleted(origin, state);
+      } catch (error) {
+        onStatus(describeError(error));
+      } finally {
+        if (!isClosed()) {
+          completeBtn.disabled = false;
+          setBusy?.(false);
+        }
+      }
+    });
+  }
 
   async function loadEditor(publisher: Publisher | null, connectionStatus = "") {
+    activePublisher = publisher;
+    if (publisher && savedAccountSession(app, publisher.origin) && !accountStateFor(publisher.origin)) {
+      try {
+        setAccountState(publisher.origin, await fetchAccountState(app, publisher.origin));
+      } catch {
+        // Keep editor usable even if account state refresh fails temporarily.
+      }
+    }
     const [plan, config] = await Promise.all([
       planQuartzExport(app, resolveFonts(), alignment),
       readPublishConfig(app),
@@ -177,6 +280,7 @@ export function renderPublishPanel(
 
   async function showDisconnected(initialStatus = "") {
     if (isClosed()) return;
+    activePublisher = null;
     closeTransient?.();
     closeTransient = null;
     container.empty();
@@ -191,6 +295,233 @@ export function renderPublishPanel(
 
   function renderOnboarding(parent: HTMLElement, initialStatus: string) {
     const connection = parent.createEl("fieldset", { cls: "langscape-publish-card langscape-publish-onboarding" });
+    const ownerDocument = container.ownerDocument;
+    const defaultEndpoint = savedEndpoint(app);
+    const signedIn = accountStateFor(defaultEndpoint);
+
+    if (signedIn) {
+      const { account, sites } = signedIn;
+      const isPro = account.plan === "paid";
+      const acctHeader = connection.createDiv({ cls: "langscape-publish-account-header" });
+      const ident = acctHeader.createDiv({ cls: "langscape-publish-account-identity" });
+      ident.createDiv({ cls: "langscape-publish-account-name", text: account.displayName });
+      const metaParts = [
+        ...(account.email && account.email !== account.displayName ? [account.email] : []),
+        t("publish.accountVaultQuota", { count: account.siteCount, limit: account.siteLimit }),
+      ];
+      ident.createDiv({ cls: "langscape-publish-account-meta", text: metaParts.join(" · ") });
+      const headerRight = acctHeader.createDiv({ cls: "langscape-publish-account-actions" });
+      headerRight.createSpan({
+        cls: `langscape-publish-plan${isPro ? " is-paid" : ""}`,
+        text: t(isPro ? "publish.planPaid" : "publish.planFree"),
+      });
+      const signOutBtn = headerRight.createEl("button", { text: t("publish.signOut"), attr: { type: "button" } });
+
+      const status = connection.createDiv({ cls: "langscape-publish-status", attr: { role: "status" } });
+      const setOnboardingStatus = (text: string, linkUrl?: string) => {
+        status.empty();
+        if (text) status.createSpan({ text });
+        if (linkUrl) {
+          status.appendText(" ");
+          status.createEl("a", {
+            text: t("publish.billingOpenLink"),
+            attr: { href: linkUrl, target: "_blank", rel: "noopener noreferrer" },
+          });
+        }
+      };
+      if (initialStatus) setOnboardingStatus(initialStatus);
+
+      signOutBtn.addEventListener("click", async () => {
+        if (connection.disabled) return;
+        connection.disabled = true;
+        try {
+          await logoutAccount(app, defaultEndpoint);
+          setAccountState(defaultEndpoint, null);
+          if (!isClosed()) await showDisconnected(t("publish.signedOut"));
+        } catch (error) {
+          connection.disabled = false;
+          setOnboardingStatus(describeError(error));
+        }
+      });
+
+      const sitesList = connection.createDiv({ cls: "langscape-publish-sites-list" });
+      if (!sites.length) {
+        hint(sitesList, t("publish.accountNoSites"));
+      } else {
+        for (const siteSummary of sites) {
+          const row = sitesList.createDiv({ cls: "langscape-publish-site-row" });
+          const rowInfo = row.createDiv({ cls: "langscape-publish-site-row-info" });
+          rowInfo.createDiv({ cls: "langscape-publish-site-row-title", text: siteSummary.title || siteSummary.slug });
+          rowInfo.createDiv({ cls: "langscape-publish-site-row-url", text: siteSummary.url });
+          const rowActions = row.createDiv({ cls: "langscape-publish-site-row-actions" });
+          const useBtn = rowActions.createEl("button", {
+            cls: "mod-cta",
+            text: t("publish.accountUseSite"),
+            attr: { type: "button" },
+          });
+          useBtn.addEventListener("click", async () => {
+            if (connection.disabled) return;
+            connection.disabled = true;
+            setOnboardingStatus(t("publish.connecting"));
+            try {
+              const publisher = await connectAccountSite(app, defaultEndpoint, siteSummary.slug);
+              app.saveLocalStorage?.(ORIGIN_KEY, publisher.origin);
+              if (isClosed()) return;
+              await loadEditor(publisher);
+            } catch (error) {
+              connection.disabled = false;
+              setOnboardingStatus(describeError(error));
+            }
+          });
+          const delBtn = rowActions.createEl("button", {
+            cls: "mod-warning",
+            text: t("publish.accountDeleteSite"),
+            attr: { type: "button" },
+          });
+          delBtn.addEventListener("click", async () => {
+            if (connection.disabled) return;
+            if (!await confirmAction(app, {
+              title: t("publish.accountDeleteSite"),
+              warning: true,
+              body: t("publish.accountConfirmDeleteSite", { url: siteSummary.url }),
+              confirmText: t("publish.accountDeleteSite"),
+            }) || isClosed()) return;
+            connection.disabled = true;
+            setOnboardingStatus(t("publish.accountDeletingSite"));
+            try {
+              const nextState = await deleteAccountSite(app, defaultEndpoint, siteSummary.slug);
+              setAccountState(defaultEndpoint, nextState);
+              if (!isClosed()) await showDisconnected(t("publish.accountSiteDeleted"));
+            } catch (error) {
+              connection.disabled = false;
+              setOnboardingStatus(describeError(error));
+            }
+          });
+        }
+      }
+
+      const primaryBar = connection.createDiv({ cls: "langscape-publish-onboarding-actions" });
+      const atLimit = account.siteCount >= account.siteLimit;
+      const createBtn = primaryBar.createEl("button", {
+        cls: sites.length ? "" : "mod-cta",
+        text: t("publish.accountCreateSite"),
+        attr: { type: "button" },
+      });
+      createBtn.disabled = atLimit;
+      createBtn.addEventListener("click", async () => {
+        if (connection.disabled || createBtn.disabled) return;
+        connection.disabled = true;
+        setOnboardingStatus(t("publish.accountCreatingSite"));
+        try {
+          const { publisher, state } = await createAccountSite(app, defaultEndpoint);
+          setAccountState(defaultEndpoint, state);
+          app.saveLocalStorage?.(ORIGIN_KEY, publisher.origin);
+          if (isClosed()) return;
+          await loadEditor(publisher);
+        } catch (error) {
+          connection.disabled = false;
+          setOnboardingStatus(describeError(error));
+        }
+      });
+      if (atLimit) {
+        hint(connection, t("publish.accountSiteLimitReached", { limit: account.siteLimit }));
+      }
+
+      const billing = account.billing;
+      if (!isPro && billing?.enabled !== false) {
+        const billingBar = connection.createDiv({ cls: "langscape-publish-billing-actions" });
+        const launchAcctCheckout = async (interval: BillingInterval) => {
+          if (connection.disabled) return;
+          connection.disabled = true;
+          setOnboardingStatus(t("publish.billingOpening"));
+          try {
+            const url = await startAccountCheckout(app, defaultEndpoint, interval);
+            if (isClosed()) return;
+            setOnboardingStatus(t("publish.billingCheckoutOpened"), url);
+            openExternalUrl(ownerDocument, url);
+          } catch (error) {
+            setOnboardingStatus(describeError(error));
+          } finally {
+            if (!isClosed()) connection.disabled = false;
+          }
+        };
+        const monthlyBtn = billingBar.createEl("button", {
+          cls: atLimit ? "mod-cta" : "",
+          text: t("publish.upgradeMonthly"),
+          attr: { type: "button" },
+        });
+        const yearlyBtn = billingBar.createEl("button", {
+          text: t("publish.upgradeYearly"),
+          attr: { type: "button" },
+        });
+        const refreshBtn = billingBar.createEl("button", {
+          text: t("publish.refreshPlan"),
+          attr: { type: "button" },
+        });
+        monthlyBtn.addEventListener("click", () => void launchAcctCheckout("month"));
+        yearlyBtn.addEventListener("click", () => void launchAcctCheckout("year"));
+        refreshBtn.addEventListener("click", async () => {
+          if (connection.disabled) return;
+          connection.disabled = true;
+          setOnboardingStatus(t("publish.billingRefreshing"));
+          try {
+            const refreshed = await fetchAccountState(app, defaultEndpoint);
+            setAccountState(defaultEndpoint, refreshed);
+            if (!isClosed()) await showDisconnected(t("publish.billingUpToDate"));
+          } catch (error) {
+            connection.disabled = false;
+            setOnboardingStatus(describeError(error));
+          }
+        });
+      } else if (isPro && billing?.hasCustomer && billing.enabled) {
+        const billingBar = connection.createDiv({ cls: "langscape-publish-billing-actions" });
+        const manageBtn = billingBar.createEl("button", {
+          text: t("publish.manageBilling"),
+          attr: { type: "button" },
+        });
+        manageBtn.addEventListener("click", async () => {
+          if (connection.disabled) return;
+          connection.disabled = true;
+          setOnboardingStatus(t("publish.billingOpening"));
+          try {
+            const url = await openAccountBillingPortal(app, defaultEndpoint);
+            if (isClosed()) return;
+            setOnboardingStatus(t("publish.billingPortalOpened"), url);
+            openExternalUrl(ownerDocument, url);
+          } catch (error) {
+            setOnboardingStatus(describeError(error));
+          } finally {
+            if (!isClosed()) connection.disabled = false;
+          }
+        });
+      }
+
+      const tokenDetails = connection.createEl("details", { cls: "langscape-publish-disclosure" });
+      tokenDetails.createEl("summary", { text: t("publish.haveToken") });
+      const invite = field(tokenDetails, "invite", t("publish.invite"));
+      invite.type = "password";
+      invite.autocomplete = "off";
+      hint(tokenDetails, t("publish.secretStorage"));
+      const connect = tokenDetails.createDiv({ cls: "langscape-publish-disclosure-actions" })
+        .createEl("button", { text: t("publish.connect"), attr: { type: "button" } });
+      connect.addEventListener("click", async () => {
+        if (connection.disabled) return;
+        connection.disabled = true;
+        setOnboardingStatus(t("publish.connecting"));
+        try {
+          const publisher = await connectPublisher(app, defaultEndpoint, invite.value);
+          invite.value = "";
+          app.saveLocalStorage?.(ORIGIN_KEY, publisher.origin);
+          if (isClosed()) return;
+          await loadEditor(publisher);
+        } catch (error) {
+          connection.disabled = false;
+          setOnboardingStatus(describeError(error));
+        }
+      });
+      return;
+    }
+
     connection.createDiv({ cls: "langscape-publish-onboarding-title", text: t("publish.onboardingTitle") });
     hint(connection, t("publish.onboardingDesc"));
 
@@ -198,7 +529,24 @@ export function renderPublishPanel(
     const enableFree = primaryBar.createEl("button", { cls: "mod-cta", text: t("publish.enableFree") });
 
     const status = connection.createDiv({ cls: "langscape-publish-status", attr: { role: "status" } });
-    if (initialStatus) status.textContent = initialStatus;
+    const setOnboardingStatus = (text: string, linkUrl?: string) => {
+      status.empty();
+      if (text) status.createSpan({ text });
+      if (linkUrl) {
+        status.appendText(" ");
+        status.createEl("a", {
+          text: t("publish.billingOpenLink"),
+          attr: { href: linkUrl, target: "_blank", rel: "noopener noreferrer" },
+        });
+      }
+    };
+    if (initialStatus) setOnboardingStatus(initialStatus);
+
+    const authDivider = connection.createDiv({ cls: "langscape-publish-auth-divider" });
+    hint(authDivider, t("publish.accountOnboardingHint"));
+    const authButtons = authDivider.createDiv({ cls: "langscape-publish-account-actions" });
+    const googleBtn = authButtons.createEl("button", { text: t("publish.signInGoogle"), attr: { type: "button" } });
+    const discordBtn = authButtons.createEl("button", { text: t("publish.signInDiscord"), attr: { type: "button" } });
 
     const tokenDetails = connection.createEl("details", { cls: "langscape-publish-disclosure" });
     tokenDetails.createEl("summary", { text: t("publish.haveToken") });
@@ -216,9 +564,21 @@ export function renderPublishPanel(
     endpoint.placeholder = "https://";
     hint(advancedDetails, t("publish.trust"));
 
+    googleBtn.addEventListener("click", () => launchOAuth(ownerDocument, endpoint.value, "google", setOnboardingStatus));
+    discordBtn.addEventListener("click", () => launchOAuth(ownerDocument, endpoint.value, "discord", setOnboardingStatus));
+    renderPasteCodeDisclosure(
+      authDivider,
+      () => endpoint.value,
+      (msg) => setOnboardingStatus(msg),
+      async () => {
+        await showDisconnected();
+      },
+      (busy) => { connection.disabled = busy; },
+    );
+
     const refreshInvite = () => {
       invite.value = "";
-      const saved = hasSavedInvite(app, endpoint.value);
+      const saved = hasSavedConnection(app, endpoint.value);
       invite.placeholder = saved ? t("publish.savedInvite") : "";
       enableFree.textContent = t(saved ? "publish.reconnect" : "publish.enableFree");
     };
@@ -228,7 +588,7 @@ export function renderPublishPanel(
     const authenticate = async (mode: "claim" | "connect") => {
       if (connection.disabled) return;
       connection.disabled = true;
-      status.textContent = mode === "claim" ? t("publish.enabling") : t("publish.connecting");
+      setOnboardingStatus(mode === "claim" ? t("publish.enabling") : t("publish.connecting"));
       try {
         const publisher = mode === "claim"
           ? await claimPublisher(app, endpoint.value)
@@ -236,15 +596,15 @@ export function renderPublishPanel(
         invite.value = "";
         app.saveLocalStorage?.(ORIGIN_KEY, publisher.origin);
         if (isClosed()) return;
-        status.textContent = t("quartz.scanning");
+        setOnboardingStatus(t("quartz.scanning"));
         await loadEditor(publisher);
       } catch (error) {
         connection.disabled = false;
-        status.textContent = describeError(error);
+        setOnboardingStatus(describeError(error));
       }
     };
 
-    enableFree.addEventListener("click", () => void authenticate(hasSavedInvite(app, endpoint.value) ? "connect" : "claim"));
+    enableFree.addEventListener("click", () => void authenticate(hasSavedConnection(app, endpoint.value) ? "connect" : "claim"));
     connect.addEventListener("click", () => void authenticate("connect"));
   }
 
@@ -328,7 +688,7 @@ export function renderPublishPanel(
       text,
     });
     const webPreviewItem = localPreview && publisher ? menuAction(t("publish.preview")) : null;
-    const copyTokenBtn = publisher ? menuAction(t("publish.copyToken")) : null;
+    const copyTokenBtn = publisher && publisher.authMode === "token" ? menuAction(t("publish.copyToken")) : null;
     const disconnectBtn = publisher ? menuAction(t("publish.disconnect")) : null;
     const menuItems = [showPropertiesItem, webPreviewItem, copyTokenBtn, disconnectBtn]
       .filter((item): item is HTMLButtonElement => !!item);
@@ -511,8 +871,9 @@ export function renderPublishPanel(
     let focusBillingControl: (() => void) | null = null;
     let clearBillingFocusListener: (() => void) | null = null;
     if (publisher) {
+      const currentAccountState = accountStateFor(origin);
+      const billing = currentAccountState?.account.billing ?? site.billing;
       const billingBox = settingsBody.createDiv({ cls: "langscape-publish-billing" });
-      const billing = site.billing;
       const billingUnavailable = billing?.enabled === false;
       const billingButtons: HTMLButtonElement[] = [];
 
@@ -564,7 +925,11 @@ export function renderPublishPanel(
         setBillingBusy(true);
         if (!silentIfUnchanged) setBillingStatus(t("publish.billingRefreshing"));
         try {
-          await publisher.refreshSite();
+          const [, nextAccount] = await Promise.all([
+            publisher.refreshSite(),
+            savedAccountSession(app, origin) ? fetchAccountState(app, origin).catch(() => currentAccountState) : Promise.resolve(null),
+          ]);
+          if (nextAccount !== undefined) setAccountState(origin, nextAccount);
           if (isClosed()) return;
           if (billingKey() !== before) {
             await loadEditor(publisher);
@@ -598,7 +963,9 @@ export function renderPublishPanel(
         setBillingBusy(true);
         setBillingStatus(t("publish.billingOpening"));
         try {
-          const checkoutUrl = await publisher.startCheckout(interval);
+          const checkoutUrl = currentAccountState
+            ? await startAccountCheckout(app, origin, interval)
+            : await publisher.startCheckout(interval);
           if (isClosed()) return;
           setBillingStatus(t("publish.billingCheckoutOpened"), checkoutUrl);
           const link = billingStatus.querySelector<HTMLAnchorElement>("a") ?? undefined;
@@ -616,7 +983,9 @@ export function renderPublishPanel(
         setBillingBusy(true);
         setBillingStatus(t("publish.billingOpening"));
         try {
-          const portalUrl = await publisher.openBillingPortal();
+          const portalUrl = currentAccountState
+            ? await openAccountBillingPortal(app, origin)
+            : await publisher.openBillingPortal();
           if (isClosed()) return;
           setBillingStatus(t("publish.billingPortalOpened"), portalUrl);
           const link = billingStatus.querySelector<HTMLAnchorElement>("a") ?? undefined;
@@ -664,6 +1033,225 @@ export function renderPublishPanel(
       billingButtons.push(refreshBtn);
       refreshBtn.addEventListener("click", () => void refreshPlan(false));
       if (!focusBillingControl) focusBillingControl = () => refreshBtn.focus();
+
+      // Account & multi-vault section
+      const accountBox = settingsBody.createDiv({ cls: "langscape-publish-account" });
+      const accountStatus = accountBox.createDiv({
+        cls: "langscape-publish-billing-status",
+        attr: { role: "status", "aria-live": "polite" },
+      });
+      const setAccountStatus = (text: string, linkUrl?: string) => {
+        accountStatus.empty();
+        if (text) accountStatus.createSpan({ text });
+        if (linkUrl) {
+          accountStatus.appendText(" ");
+          accountStatus.createEl("a", {
+            text: t("publish.billingOpenLink"),
+            attr: { href: linkUrl, target: "_blank", rel: "noopener noreferrer" },
+          });
+        }
+      };
+
+      if (currentAccountState) {
+        const { account, sites } = currentAccountState;
+        const acctHeader = accountBox.createDiv({ cls: "langscape-publish-account-header" });
+        const ident = acctHeader.createDiv({ cls: "langscape-publish-account-identity" });
+        ident.createDiv({ cls: "langscape-publish-account-name", text: account.displayName });
+        const metaParts = [
+          ...(account.email && account.email !== account.displayName ? [account.email] : []),
+          t("publish.accountVaultQuota", { count: account.siteCount, limit: account.siteLimit }),
+          ...(account.providers.length ? [t("publish.accountLinkedVia", { providers: formatProviderNames(account.providers) })] : []),
+        ];
+        ident.createDiv({ cls: "langscape-publish-account-meta", text: metaParts.join(" · ") });
+
+        const acctActions = accountBox.createDiv({ cls: "langscape-publish-account-actions" });
+        const tokenForLink = publisher.authMode === "token" ? savedInvite(app, origin) : null;
+        if (tokenForLink && !site.linkedAccount) {
+          const linkSiteBtn = acctActions.createEl("button", {
+            cls: "mod-cta",
+            text: t("publish.accountLinkCurrentSite"),
+            attr: { type: "button" },
+          });
+          linkSiteBtn.addEventListener("click", async () => {
+            if (form.disabled || linkSiteBtn.disabled) return;
+            linkSiteBtn.disabled = true;
+            setAccountStatus(t("publish.accountLinkingSite"));
+            try {
+              const { site: linkedSite, state } = await linkSiteToAccount(app, origin, tokenForLink);
+              setAccountState(origin, state);
+              const nextPublisher = await connectAccountSite(app, origin, linkedSite.slug);
+              if (isClosed()) return;
+              new Notice(t("publish.accountSiteLinked"));
+              await loadEditor(nextPublisher);
+            } catch (error) {
+              linkSiteBtn.disabled = false;
+              setAccountStatus(describeError(error));
+            }
+          });
+        }
+
+        for (const provider of ["google", "discord"] as const) {
+          if (!account.providers.includes(provider) && canUseProvider(site.authProviders, provider)) {
+            const linkBtn = acctActions.createEl("button", {
+              text: t(provider === "google" ? "publish.linkGoogle" : "publish.linkDiscord"),
+              attr: { type: "button" },
+            });
+            linkBtn.addEventListener("click", async () => {
+              if (form.disabled || linkBtn.disabled) return;
+              linkBtn.disabled = true;
+              try {
+                const url = await startAccountProviderLink(app, origin, provider);
+                recordAuthStartOrigin(origin);
+                if (isClosed()) return;
+                setAccountStatus(t("publish.authOpening"), url);
+                openExternalUrl(ownerDocument, url);
+              } catch (error) {
+                setAccountStatus(describeError(error));
+              } finally {
+                if (!isClosed()) linkBtn.disabled = false;
+              }
+            });
+          }
+        }
+
+        const signOutBtn = acctActions.createEl("button", {
+          text: t("publish.signOut"),
+          attr: { type: "button" },
+        });
+        signOutBtn.addEventListener("click", async () => {
+          if (form.disabled || signOutBtn.disabled) return;
+          signOutBtn.disabled = true;
+          try {
+            const wasAccountMode = publisher.authMode === "account";
+            await logoutAccount(app, origin);
+            setAccountState(origin, null);
+            if (isClosed()) return;
+            if (wasAccountMode) {
+              await showDisconnected(t("publish.signedOut"));
+            } else {
+              new Notice(t("publish.signedOut"));
+              await loadEditor(publisher);
+            }
+          } catch (error) {
+            signOutBtn.disabled = false;
+            setAccountStatus(describeError(error));
+          }
+        });
+
+        const vaultsSection = accountBox.createDiv({ cls: "langscape-publish-subsection" });
+        vaultsSection.createDiv({
+          cls: "langscape-publish-address-label",
+          text: t("publish.accountSitesHeading", { count: account.siteCount, limit: account.siteLimit }),
+        });
+        const vaultsList = vaultsSection.createDiv({ cls: "langscape-publish-sites-list" });
+        for (const siteSummary of sites) {
+          const isCurrent = siteSummary.slug === site.slug;
+          const row = vaultsList.createDiv({ cls: `langscape-publish-site-row${isCurrent ? " is-current" : ""}` });
+          const rowInfo = row.createDiv({ cls: "langscape-publish-site-row-info" });
+          rowInfo.createDiv({ cls: "langscape-publish-site-row-title", text: siteSummary.title || siteSummary.slug });
+          rowInfo.createDiv({ cls: "langscape-publish-site-row-url", text: siteSummary.url });
+          const rowActions = row.createDiv({ cls: "langscape-publish-site-row-actions" });
+          if (isCurrent) {
+            rowActions.createSpan({ cls: "langscape-publish-plan", text: t("publish.accountCurrentSite") });
+          } else {
+            const switchBtn = rowActions.createEl("button", {
+              text: t("publish.accountSwitchSite"),
+              attr: { type: "button" },
+            });
+            switchBtn.addEventListener("click", async () => {
+              if (form.disabled || switchBtn.disabled) return;
+              switchBtn.disabled = true;
+              setAccountStatus(t("publish.connecting"));
+              try {
+                const nextPublisher = await connectAccountSite(app, origin, siteSummary.slug);
+                if (isClosed()) return;
+                await loadEditor(nextPublisher);
+              } catch (error) {
+                switchBtn.disabled = false;
+                setAccountStatus(describeError(error));
+              }
+            });
+          }
+          const deleteBtn = rowActions.createEl("button", {
+            cls: "mod-warning",
+            text: t("publish.accountDeleteSite"),
+            attr: { type: "button" },
+          });
+          deleteBtn.addEventListener("click", async () => {
+            if (form.disabled || deleteBtn.disabled) return;
+            if (!await confirmAction(app, {
+              title: t("publish.accountDeleteSite"),
+              warning: true,
+              body: t("publish.accountConfirmDeleteSite", { url: siteSummary.url }),
+              confirmText: t("publish.accountDeleteSite"),
+            }) || isClosed()) return;
+            deleteBtn.disabled = true;
+            setAccountStatus(t("publish.accountDeletingSite"));
+            try {
+              const nextState = await deleteAccountSite(app, origin, siteSummary.slug);
+              setAccountState(origin, nextState);
+              if (isClosed()) return;
+              if (isCurrent) {
+                await showDisconnected(t("publish.accountSiteDeleted"));
+              } else {
+                new Notice(t("publish.accountSiteDeleted"));
+                await loadEditor(publisher);
+              }
+            } catch (error) {
+              deleteBtn.disabled = false;
+              setAccountStatus(describeError(error));
+            }
+          });
+        }
+        if (account.siteCount < account.siteLimit) {
+          const newSiteBtn = vaultsSection.createEl("button", {
+            text: t("publish.accountCreateSite"),
+            attr: { type: "button" },
+          });
+          newSiteBtn.addEventListener("click", async () => {
+            if (form.disabled || newSiteBtn.disabled) return;
+            newSiteBtn.disabled = true;
+            setAccountStatus(t("publish.accountCreatingSite"));
+            try {
+              const { publisher: nextPublisher, state } = await createAccountSite(app, origin);
+              setAccountState(origin, state);
+              if (isClosed()) return;
+              await loadEditor(nextPublisher);
+            } catch (error) {
+              newSiteBtn.disabled = false;
+              setAccountStatus(describeError(error));
+            }
+          });
+        }
+        accountBox.appendChild(accountStatus);
+      } else {
+        const showGoogle = canUseProvider(site.authProviders, "google");
+        const showDiscord = canUseProvider(site.authProviders, "discord");
+        accountBox.createDiv({ cls: "langscape-publish-address-label", text: t("publish.accountHeading") });
+        hint(accountBox, t("publish.accountSettingsHint"));
+        if (!showGoogle && !showDiscord) {
+          setAccountStatus(t("publish.authUnavailable"));
+        } else {
+          const authActions = accountBox.createDiv({ cls: "langscape-publish-account-actions" });
+          if (showGoogle) {
+            const googleBtn = authActions.createEl("button", { text: t("publish.signInGoogle"), attr: { type: "button" } });
+            googleBtn.addEventListener("click", () => launchOAuth(ownerDocument, origin, "google", setAccountStatus));
+          }
+          if (showDiscord) {
+            const discordBtn = authActions.createEl("button", { text: t("publish.signInDiscord"), attr: { type: "button" } });
+            discordBtn.addEventListener("click", () => launchOAuth(ownerDocument, origin, "discord", setAccountStatus));
+          }
+          renderPasteCodeDisclosure(
+            accountBox,
+            () => origin,
+            (msg) => setAccountStatus(msg),
+            async () => {
+              await loadEditor(publisher);
+            },
+          );
+        }
+        accountBox.appendChild(accountStatus);
+      }
     }
 
     const homepageBlock = settingsBody.createDiv({ cls: "langscape-publish-homepage" });
@@ -1195,8 +1783,23 @@ export function renderPublishPanel(
     remove.addEventListener("click", () => void perform("unpublish"));
   }
 
+  const unsubscribeAuth = subscribePublishAuth((event) => {
+    if (isClosed()) return;
+    setAccountState(event.origin, event.state);
+    if (activePublisher && activePublisher.origin === event.origin) {
+      void activePublisher.refreshSite().then(
+        () => { if (!isClosed()) void loadEditor(activePublisher); },
+        () => { if (!isClosed()) void loadEditor(activePublisher); },
+      );
+    } else if (!activePublisher) {
+      void showDisconnected();
+    }
+  });
+
   const initialEndpoint = savedEndpoint(app);
-  if (hasSavedInvite(app, initialEndpoint)) {
+  const hasConnection = hasSavedConnection(app, initialEndpoint);
+  const hasAccount = Boolean(savedAccountSession(app, initialEndpoint));
+  if (hasConnection || hasAccount) {
     const loading = container.createDiv({ cls: "langscape-publish-card langscape-publish-status", attr: { role: "status" } });
     const status = loading.createSpan({ text: t("publish.connecting") });
     let skipConnection = false;
@@ -1209,12 +1812,24 @@ export function renderPublishPanel(
     }
     void (async () => {
       try {
-        const publisher = await connectPublisher(app, initialEndpoint, "");
-        if (isClosed() || skipConnection) return;
-        status.textContent = t("quartz.scanning");
-        // Don't let a delayed connection replace a local editor the user chose.
-        loading.querySelector("button")?.remove();
-        await loadEditor(publisher);
+        if (hasConnection) {
+          const [publisher, accountState] = await Promise.all([
+            connectPublisher(app, initialEndpoint, ""),
+            hasAccount ? fetchAccountState(app, initialEndpoint).catch(() => null) : Promise.resolve(null),
+          ]);
+          if (isClosed() || skipConnection) return;
+          if (accountState) setAccountState(initialEndpoint, accountState);
+          status.textContent = t("quartz.scanning");
+          // Don't let a delayed connection replace a local editor the user chose.
+          loading.querySelector("button")?.remove();
+          await loadEditor(publisher);
+        } else {
+          const accountState = await fetchAccountState(app, initialEndpoint);
+          if (isClosed() || skipConnection) return;
+          setAccountState(initialEndpoint, accountState);
+          loading.querySelector("button")?.remove();
+          await showDisconnected();
+        }
       } catch (error) {
         if (!skipConnection) await showDisconnected(describeError(error));
       }
@@ -1225,6 +1840,7 @@ export function renderPublishPanel(
 
   return {
     dispose() {
+      unsubscribeAuth();
       closeTransient?.();
       closeTransient = null;
       disposed = true;
