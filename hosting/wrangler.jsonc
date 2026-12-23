@@ -16,8 +16,8 @@
     "ABUSE_EMAIL": "",
     "STRIPE_PRICE_MONTHLY": "price_1UpwBcEZxw1qfrnWtGsygTrQ",
     "STRIPE_PRICE_YEARLY": "price_1UpwCWEZxw1qfrnWRobFCBt8",
-    "GOOGLE_CLIENT_ID": "",
-    "DISCORD_CLIENT_ID": ""
+    "GOOGLE_CLIENT_ID": "249551386935-dd5rfq8ntt7vl6oc9035cq5qo6mhu996.apps.googleusercontent.com",
+    "DISCORD_CLIENT_ID": "1585405046512685178"
   },
   "containers": [{
     "class_name": "QuartzBuilder",

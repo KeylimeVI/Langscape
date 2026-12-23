@@ -14,7 +14,7 @@ Persistent backlog of future goals and planned features for Langscape.
   - [x] [One-click local desktop preview](docs/quartz.md#desktop-preview) using an automatically cached Quartz runtime; hosted previews are explicit on desktop and the only option on mobile.
   - [x] Deploy the [beta hosting service](hosting/README.md) to Cloudflare.
   - [ ] Collect feedback from beta publishers.
-  - [ ] Finish Stripe billing & OAuth activation — Stripe Test Mode ($3/month & $24/year), `api.langscape.dev`, Google/Discord OAuth accounts (10 vaults on Pro), and Obsidian multi-vault UI built & deployed; awaiting Google/Discord OAuth credentials and Stripe Live Mode cutover.
+  - [ ] Finish Stripe Live Mode cutover — Google & Discord OAuth accounts (10 vaults on Pro), `api.langscape.dev`, Obsidian multi-vault UI, and Stripe Test Mode ($3/month & $24/year) are live; awaiting Stripe Live Mode switch.
 - [ ] New trailer
 
 ## Backlog
