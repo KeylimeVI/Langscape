@@ -5,7 +5,13 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": {"SITES_ORIGIN": "https://langscape-sites.langscape-beta.workers.dev"},
+  "routes": [
+    { "pattern": "langscape.dev", "custom_domain": true }
+  ],
+  "vars": {
+    "SITES_ORIGIN": "https://langscape.dev",
+    "LEGACY_SITES_ORIGIN": "https://langscape-sites.langscape-beta.workers.dev"
+  },
   "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "1fdc31fb-3031-41fd-bf74-668608c4e5c4" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-snapshots" }]
 }

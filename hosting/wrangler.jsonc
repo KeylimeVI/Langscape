@@ -8,7 +8,7 @@
   "preview_urls": false,
   "vars": {
     "CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
-    "SITES_ORIGIN": "https://langscape-sites.langscape-beta.workers.dev",
+    "SITES_ORIGIN": "https://langscape.dev",
     "ABUSE_EMAIL": ""
   },
   "containers": [{

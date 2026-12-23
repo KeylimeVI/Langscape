@@ -14,6 +14,17 @@ const types = {
 };
 const missing = () => new Response('Page not found', {status:404, headers:{'Cache-Control':'no-store'}});
 
+function parseOrigin(value) {
+  if (!value) return null;
+  try { return new URL(value).origin; } catch { return null; }
+}
+
+function redirectTo(location, preview = false) {
+  const headers = new Headers({ Location: location, 'Cache-Control': 'no-store' });
+  if (preview) headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  return new Response(null, { status: 308, headers });
+}
+
 export function contentTypeFor(file) {
   const extension = file.split('.').pop().toLowerCase();
   return Object.hasOwn(types, extension) ? types[extension] : 'application/octet-stream';
@@ -75,11 +86,25 @@ export async function readSite(request, env) {
     path = match[3];
   }
   if (!(preview ? /^[0-9a-f-]{36}$/ : /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/).test(key)) return missing();
+  let decodedPath = '';
+  if (path !== undefined) {
+    try { decodedPath = decodeURIComponent(path); } catch { return missing(); }
+    if (/\\|[\0-\x1f]/.test(decodedPath) || decodedPath.split('/').some(p => p === '.' || p === '..')) return missing();
+  }
   const base = siteURL(env, key, preview);
-  if (url.origin !== new URL(base).origin) return missing();
-  if (path === undefined) return Response.redirect(base, 308);
-  try { path = decodeURIComponent(path); } catch { return missing(); }
-  if (/\\|[\0-\x1f]/.test(path) || path.split('/').some(p => p === '.' || p === '..')) return missing();
+  const targetOrigin = new URL(base).origin;
+  if (url.origin !== targetOrigin) {
+    const legacyOrigin = !env.SITE_DOMAIN ? parseOrigin(env.LEGACY_SITES_ORIGIN) : null;
+    if (legacyOrigin && url.origin === legacyOrigin) {
+      const target = path === undefined
+        ? `${base}${url.search}`
+        : `${targetOrigin}${url.pathname}${url.search}`;
+      return redirectTo(target, preview);
+    }
+    return missing();
+  }
+  if (path === undefined) return redirectTo(`${base}${url.search}`, preview);
+  path = decodedPath;
   const sql = preview
     ? 'SELECT id,files FROM sites JOIN snapshots ON id=preview WHERE preview=? AND preview_until>? AND suspended=0'
     : 'SELECT id,files FROM sites JOIN snapshots ON id=live WHERE slug=? AND suspended=0';

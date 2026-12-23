@@ -19,3 +19,10 @@ description: Install dependencies and get approval-gated access to sudo or Docke
   3. Keep `CLOUDFLARE_API_TOKEN` out of git and chat (store in gitignored `hosting/.env` with `chmod 600` and source it in the deploy shell).
   4. In `hosting/runner/Dockerfile`, run `chmod -R u=rwX,go=rX /runner` before `USER node` so `node` can traverse and read copied files without write access.
 - **Verify:** `wrangler deploy` passes the in-container `RUN --network=none node --test test/*.test.mjs` step, pushes the image, deploys `langscape`, and `https://langscape.langscape-beta.workers.dev/` returns `HTTP/2 200`.
+
+## Updating `langscape` Worker settings without rebuilding the container
+
+- **Symptom:** Calling `PATCH /accounts/{account_id}/workers/scripts/langscape/settings` to change a plain-text env var (such as `SITES_ORIGIN`) either drops existing bindings when using `{ type: "inherit" }` or strips `script_runtime.containers` from the new Worker version, breaking `QuartzBuilder` builds.
+- **Cause:** The Workers script settings PATCH endpoint does not preserve container image attachments in `script_runtime.containers`.
+- **Fix:** Inspect the currently deployed version's `resources.script_runtime.containers[0].images.runner` digest via `GET /accounts/{account_id}/workers/scripts/langscape/versions/{version_id}`, then deploy via `wrangler deploy` with `"images": { "runner": { "image": "<existing-registry-digest>" } }` in a temporary config (reusing the already-pushed Cloudflare Registry image with no Docker build needed).
+- **Verify:** Check `GET /accounts/{account_id}/workers/scripts/langscape/versions/{new_version_id}` and confirm `resources.script_runtime.containers` still lists `QuartzBuilder` with the `runner` digest alongside the updated bindings.
