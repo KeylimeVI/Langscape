@@ -10,8 +10,8 @@
     "CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
     "SITES_ORIGIN": "https://langscape.dev",
     "ABUSE_EMAIL": "",
-    "STRIPE_PRICE_MONTHLY": "",
-    "STRIPE_PRICE_YEARLY": ""
+    "STRIPE_PRICE_MONTHLY": "price_1UpwBcEZxw1qfrnWtGsygTrQ",
+    "STRIPE_PRICE_YEARLY": "price_1UpwCWEZxw1qfrnWRobFCBt8"
   },
   "containers": [{
     "class_name": "QuartzBuilder",
