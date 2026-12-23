@@ -1,5 +1,10 @@
 # Langscape Agent Instructions
 
+## Working in DSH
+
+- **You are running inside DeepSeek Harness (DSH), including when you are Gemini Neon.** Use the tools exposed in your current DSH session (for example `read`, `grep`, `glob`, `bash`, `apply_patch`, `skill`, and `progress_update`) and follow DSH's working-directory and file-access rules.
+- Do not call tools from other harnesses (Claude Code, Codex, Gemini CLI) or assume their tool names, namespaces, or paths—those calls fail here. If a tool call fails, check the tools actually available in this session before retrying.
+
 ## Git & Branch Workflow
 
 - **Always push to `beta` whenever you make any change.**
