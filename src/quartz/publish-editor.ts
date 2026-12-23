@@ -12,7 +12,7 @@ import {
 } from "./export";
 import {
   ORIGIN_KEY, claimPublisher, connectPublisher, disconnectPublisher, metadataHeader,
-  savedEndpoint, savedInvite, type Publisher, type SiteMetadata, type UploadProgress,
+  savedEndpoint, savedInvite, type BillingInterval, type Publisher, type SiteMetadata, type UploadProgress,
 } from "./publish-client";
 import { formatBytes } from "./format-bytes";
 import type { LocalPreview } from "./local-preview";
@@ -27,7 +27,6 @@ export interface PublishPanelController {
   dispose: () => void;
 }
 
-const PREMIUM_CHECKOUT_URL = "https://example.com/"; // Replace when checkout is ready.
 let publishMenuCount = 0;
 
 function field(parent: HTMLElement, name: string, label: string, value = "") {
@@ -101,31 +100,43 @@ function siteLink(parent: HTMLElement, url: string) {
   return parent.createEl("a", { text: url, attr: { href: url, target: "_blank", rel: "noopener noreferrer" } });
 }
 
-function openExternalPreview(link: HTMLAnchorElement) {
+function openExternalUrl(doc: Document, url: string, fallbackLink?: HTMLAnchorElement) {
   const browser = () => {
     try {
-      const view = link.ownerDocument.defaultView;
+      const view = doc.defaultView;
       if (view) {
-        view.open(link.href, "_blank", "noopener,noreferrer");
+        view.open(url, "_blank", "noopener,noreferrer");
         return;
       }
     } catch { /* The link is still available in the panel. */ }
-    link.click();
+    fallbackLink?.click();
   };
-  // A preview opens after an async install/build, so Chromium may no longer treat
+  // External URLs often open after an async network/build step, so Chromium may no longer treat
   // window.open as user-gesture initiated. Prefer Obsidian's Electron shell.
   try {
     const shell = typeof require === "function"
       ? (require("electron") as { shell?: { openExternal?: (target: string) => Promise<void> } }).shell
       : undefined;
     if (shell?.openExternal) {
-      void shell.openExternal(link.href).catch(browser);
+      void shell.openExternal(url).catch(browser);
       return;
     }
   } catch {
     // Electron is unavailable (for example on mobile or in tests); use the browser path.
   }
   browser();
+}
+
+function openExternalPreview(link: HTMLAnchorElement) {
+  openExternalUrl(link.ownerDocument, link.href, link);
+}
+
+function formatBillingDate(timestampMs: number): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(timestampMs));
+  } catch {
+    return new Date(timestampMs).toISOString().slice(0, 10);
+  }
 }
 
 function hasSavedInvite(app: App, endpoint: string): boolean {
@@ -497,6 +508,164 @@ export function renderPublishPanel(
     const quotaBar = settingsBody.createDiv({ cls: "langscape-publish-quota-bar" });
     const quotaFill = quotaBar.createDiv({ cls: "langscape-publish-quota-fill" });
 
+    let focusBillingControl: (() => void) | null = null;
+    let clearBillingFocusListener: (() => void) | null = null;
+    if (publisher) {
+      const billingBox = settingsBody.createDiv({ cls: "langscape-publish-billing" });
+      const billing = site.billing;
+      const billingUnavailable = billing?.enabled === false;
+      const billingButtons: HTMLButtonElement[] = [];
+
+      if (!isPaid) {
+        hint(billingBox, t("publish.billingUpgradeDesc"));
+      } else if (billing) {
+        const parts: string[] = [];
+        if (billing.interval === "month") parts.push(t("publish.billingPlanMonthly"));
+        else if (billing.interval === "year") parts.push(t("publish.billingPlanYearly"));
+        if (billing.periodEnd > 0) {
+          const date = formatBillingDate(billing.periodEnd);
+          parts.push(t(billing.cancelAtPeriodEnd ? "publish.billingCancelsOn" : "publish.billingRenewsOn", { date }));
+        }
+        if (parts.length) {
+          billingBox.createDiv({ cls: "langscape-publish-billing-meta", text: parts.join(" · ") });
+        }
+        if (billing.status === "past_due") {
+          billingBox.createDiv({
+            cls: "langscape-publish-billing-status is-warning",
+            text: t("publish.billingPastDue"),
+          });
+        }
+      }
+
+      const billingActions = billingBox.createDiv({ cls: "langscape-publish-billing-actions" });
+      const billingStatus = billingBox.createDiv({
+        cls: "langscape-publish-billing-status",
+        attr: { role: "status", "aria-live": "polite" },
+      });
+      const setBillingStatus = (text: string, linkUrl?: string) => {
+        billingStatus.empty();
+        if (text) billingStatus.createSpan({ text });
+        if (linkUrl) {
+          billingStatus.appendText(" ");
+          billingStatus.createEl("a", {
+            text: t("publish.billingOpenLink"),
+            attr: { href: linkUrl, target: "_blank", rel: "noopener noreferrer" },
+          });
+        }
+      };
+      const setBillingBusy = (busy: boolean) => {
+        for (const btn of billingButtons) btn.disabled = busy;
+      };
+
+      const billingKey = () => JSON.stringify([site.plan, site.canCustomSlug, site.limit, site.billing ?? null]);
+      const refreshPlan = async (silentIfUnchanged = false) => {
+        if (form.disabled || billingButtons.some((btn) => btn.disabled)) return;
+        const before = billingKey();
+        setBillingBusy(true);
+        if (!silentIfUnchanged) setBillingStatus(t("publish.billingRefreshing"));
+        try {
+          await publisher.refreshSite();
+          if (isClosed()) return;
+          if (billingKey() !== before) {
+            await loadEditor(publisher);
+            return;
+          }
+          if (!silentIfUnchanged) setBillingStatus(t("publish.billingUpToDate"));
+        } catch (error) {
+          if (!silentIfUnchanged) setBillingStatus(describeError(error));
+        } finally {
+          if (!isClosed()) setBillingBusy(false);
+        }
+      };
+
+      const armReturnRefresh = () => {
+        clearBillingFocusListener?.();
+        const win = ownerDocument.defaultView;
+        if (!win) return;
+        const onFocus = () => {
+          clearBillingFocusListener?.();
+          if (!isClosed()) void refreshPlan(true);
+        };
+        win.addEventListener("focus", onFocus, { once: true });
+        clearBillingFocusListener = () => {
+          win.removeEventListener("focus", onFocus);
+          clearBillingFocusListener = null;
+        };
+      };
+
+      const launchCheckout = async (interval: BillingInterval) => {
+        if (form.disabled || billingButtons.some((btn) => btn.disabled)) return;
+        setBillingBusy(true);
+        setBillingStatus(t("publish.billingOpening"));
+        try {
+          const checkoutUrl = await publisher.startCheckout(interval);
+          if (isClosed()) return;
+          setBillingStatus(t("publish.billingCheckoutOpened"), checkoutUrl);
+          const link = billingStatus.querySelector<HTMLAnchorElement>("a") ?? undefined;
+          openExternalUrl(ownerDocument, checkoutUrl, link);
+          armReturnRefresh();
+        } catch (error) {
+          setBillingStatus(describeError(error));
+        } finally {
+          if (!isClosed()) setBillingBusy(false);
+        }
+      };
+
+      const launchPortal = async () => {
+        if (form.disabled || billingButtons.some((btn) => btn.disabled)) return;
+        setBillingBusy(true);
+        setBillingStatus(t("publish.billingOpening"));
+        try {
+          const portalUrl = await publisher.openBillingPortal();
+          if (isClosed()) return;
+          setBillingStatus(t("publish.billingPortalOpened"), portalUrl);
+          const link = billingStatus.querySelector<HTMLAnchorElement>("a") ?? undefined;
+          openExternalUrl(ownerDocument, portalUrl, link);
+          armReturnRefresh();
+        } catch (error) {
+          setBillingStatus(describeError(error));
+        } finally {
+          if (!isClosed()) setBillingBusy(false);
+        }
+      };
+
+      if (!isPaid) {
+        if (billingUnavailable) {
+          setBillingStatus(t("publish.billingUnavailable"));
+        } else {
+          const monthlyBtn = billingActions.createEl("button", {
+            cls: "mod-cta",
+            text: t("publish.upgradeMonthly"),
+            attr: { type: "button" },
+          });
+          const yearlyBtn = billingActions.createEl("button", {
+            text: t("publish.upgradeYearly"),
+            attr: { type: "button" },
+          });
+          billingButtons.push(monthlyBtn, yearlyBtn);
+          monthlyBtn.addEventListener("click", () => void launchCheckout("month"));
+          yearlyBtn.addEventListener("click", () => void launchCheckout("year"));
+          focusBillingControl = () => monthlyBtn.focus();
+        }
+      } else if (billing?.hasCustomer && billing.enabled) {
+        const manageBtn = billingActions.createEl("button", {
+          text: t("publish.manageBilling"),
+          attr: { type: "button" },
+        });
+        billingButtons.push(manageBtn);
+        manageBtn.addEventListener("click", () => void launchPortal());
+        focusBillingControl = () => manageBtn.focus();
+      }
+
+      const refreshBtn = billingActions.createEl("button", {
+        text: t("publish.refreshPlan"),
+        attr: { type: "button" },
+      });
+      billingButtons.push(refreshBtn);
+      refreshBtn.addEventListener("click", () => void refreshPlan(false));
+      if (!focusBillingControl) focusBillingControl = () => refreshBtn.focus();
+    }
+
     const homepageBlock = settingsBody.createDiv({ cls: "langscape-publish-homepage" });
     homepageBlock.createDiv({ cls: "langscape-publish-address-label", text: t("publish.homepage") });
     const homepageRow = homepageBlock.createDiv({ cls: "langscape-publish-homepage-row" });
@@ -625,7 +794,7 @@ export function renderPublishPanel(
       ownerDocument.removeEventListener("pointerdown", onOutsideThemePointer, true);
       if (restoreFocus) themeToggle.focus();
     };
-    closeTransient = () => { closeMenu(); closeThemePicker(); };
+    closeTransient = () => { closeMenu(); closeThemePicker(); clearBillingFocusListener?.(); };
     themeToggle.addEventListener("click", () => {
       if (!presetList.hidden) return closeThemePicker();
       closeMenu();
@@ -651,14 +820,23 @@ export function renderPublishPanel(
       themeSwatches(button, preset.swatches);
       button.disabled = !isPaid && !!preset.id;
       if (preset.id) {
-        row.createEl("a", {
-          cls: "langscape-publish-plan is-paid",
-          text: t("publish.themePremium"),
-          attr: {
-            href: PREMIUM_CHECKOUT_URL, target: "_blank", rel: "noopener noreferrer",
-            "aria-label": t("publish.themePremiumLink", { name: preset.name }),
-          },
-        });
+        if (isPaid) {
+          row.createSpan({ cls: "langscape-publish-plan is-paid", text: t("publish.themePremium") });
+        } else {
+          const upgradeBtn = row.createEl("button", {
+            cls: "langscape-publish-plan is-paid",
+            text: t("publish.themePremium"),
+            attr: {
+              type: "button",
+              "aria-label": t("publish.themePremiumLink", { name: preset.name }),
+            },
+          });
+          upgradeBtn.addEventListener("click", () => {
+            closeThemePicker();
+            settings.open = true;
+            focusBillingControl?.();
+          });
+        }
       } else {
         row.createSpan({ cls: "langscape-publish-plan", text: t("publish.planFree") });
       }

@@ -14,7 +14,7 @@ Persistent backlog of future goals and planned features for Langscape.
   - [x] [One-click local desktop preview](docs/quartz.md#desktop-preview) using an automatically cached Quartz runtime; hosted previews are explicit on desktop and the only option on mobile.
   - [x] Deploy the [beta hosting service](hosting/README.md) to Cloudflare.
   - [ ] Collect feedback from beta publishers.
-  - [ ] Measure storage and bandwidth costs; validate a 10 MB free tier and optional ~$2/month plan before adding billing.
+  - [ ] Finish Stripe billing activation ($3/month & $24/year) — backend Checkout/Portal/Webhook, D1 migration, and Obsidian upgrade UI built; awaiting Stripe account price IDs & live secrets.
 - [ ] New trailer
 
 ## Backlog

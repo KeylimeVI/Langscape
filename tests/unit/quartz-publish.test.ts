@@ -659,17 +659,23 @@ describe("Publishing from Obsidian", () => {
       expect(swatches.every((dot) => dot.style.backgroundColor)).toBe(true);
     });
     rows.slice(1).forEach((row) => {
-      const link = row.querySelector("a")!;
-      expect(row.querySelector("button")?.disabled).toBe(true);
-      expect(link.textContent).toBe("Premium");
-      expect(link.href).toBe("https://example.com/");
-      expect(link.target).toBe("_blank");
+      const buttons = [...row.querySelectorAll("button")];
+      expect(buttons[0]?.disabled).toBe(true);
+      expect(buttons[1]?.textContent).toBe("Premium");
+      expect(buttons[1]?.disabled).toBe(false);
     });
-    const upgrade = rows[1].querySelector("a")!;
+    const upgrade = rows[1].querySelector<HTMLButtonElement>("button.langscape-publish-plan")!;
     upgrade.focus();
     upgrade.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(list.hidden).toBe(true);
     expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    upgrade.click();
+    expect(list.hidden).toBe(true);
+    const settings = [...root.querySelectorAll<HTMLDetailsElement>("details")]
+      .find((el) => el.querySelector("summary")?.textContent === "Settings")!;
+    expect(settings.open).toBe(true);
+    expect(document.activeElement).toBe(button("Upgrade · $3/month"));
     toggle.click();
     button("Publish").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     expect(list.hidden).toBe(true);
@@ -735,10 +741,10 @@ describe("Publishing from Obsidian", () => {
 
     // Switch to another preset, pick vault background image, add custom CSS, and hide watermark
     toggle.click();
-    const upgrade = paidModal.root.querySelector<HTMLAnchorElement>('a[aria-label="Celestial · Premium"]')!;
-    upgrade.addEventListener("click", (event) => event.preventDefault(), { once: true });
-    upgrade.click();
-    expect(toggle.getAttribute("aria-label")).toBe("Theme: Vellum");
+    expect(paidModal.root.querySelector('a[href="https://example.com/"]')).toBeNull();
+    const celestialBadge = [...paidModal.root.querySelectorAll(".langscape-theme-option")]
+      .find((row) => row.textContent?.includes("Celestial"))?.querySelector("span.langscape-publish-plan.is-paid");
+    expect(celestialBadge?.textContent).toBe("Premium");
     paidModal.button("Default").click();
     expect(toggle.getAttribute("aria-label")).toBe("Theme: Default");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -1093,5 +1099,113 @@ describe("Publishing from Obsidian", () => {
     expect(css).toMatch(
       /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.langscape-publish-spinner\s*\{[^}]*animation:\s*none/
     );
+  });
+
+  it("starts monthly/yearly Stripe Checkout, refreshes into Pro, and opens the billing portal", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      const { open } = setup();
+      const freeSite: Site = {
+        ...site,
+        plan: "free",
+        billing: {
+          enabled: true,
+          status: "",
+          interval: "",
+          periodEnd: 0,
+          cancelAtPeriodEnd: false,
+          hasCustomer: false,
+        },
+      };
+      const paidSite: Site = {
+        ...site,
+        plan: "paid",
+        canCustomSlug: true,
+        limit: 1_073_741_824,
+        maxFiles: 10_000,
+        billing: {
+          enabled: true,
+          status: "active",
+          interval: "year",
+          periodEnd: Date.UTC(2027, 11, 23),
+          cancelAtPeriodEnd: false,
+          hasCustomer: true,
+        },
+      };
+
+      request.mockResolvedValueOnce({ status: 200, json: freeSite });
+      const { root, button, connect, modal } = open();
+      await connect();
+
+      // Start yearly checkout ($24/year)
+      request.mockResolvedValueOnce({
+        status: 200,
+        json: { url: "https://checkout.stripe.com/c/pay/cs_test_yearly" },
+      });
+      button("Upgrade · $24/year (save 33%)").click();
+      await vi.waitFor(() => {
+        expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-billing-status a")?.href)
+          .toBe("https://checkout.stripe.com/c/pay/cs_test_yearly");
+      });
+      const checkoutCall = request.mock.calls.find(([req]) => req.url === `${origin}/api/billing/checkout`)![0];
+      expect(checkoutCall.method).toBe("POST");
+      expect(JSON.parse(checkoutCall.body as string)).toEqual({ interval: "year" });
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://checkout.stripe.com/c/pay/cs_test_yearly",
+        "_blank",
+        "noopener,noreferrer"
+      );
+
+      // Returning focus refreshes the site and unlocks Pro tier UI
+      request.mockResolvedValueOnce({ status: 200, json: paidSite });
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => {
+        expect(root.querySelector(".langscape-publish-plan.is-paid")?.textContent).toBe("Pro tier");
+      });
+      expect(root.querySelector(".langscape-publish-billing-meta")?.textContent).toContain("Pro · $24/year");
+      expect(button("Manage subscription")).toBeDefined();
+
+      // Open Stripe Customer Portal
+      request.mockResolvedValueOnce({
+        status: 200,
+        json: { url: "https://billing.stripe.com/p/session/bps_test_1" },
+      });
+      button("Manage subscription").click();
+      await vi.waitFor(() => {
+        expect(root.querySelector<HTMLAnchorElement>(".langscape-publish-billing-status a")?.href)
+          .toBe("https://billing.stripe.com/p/session/bps_test_1");
+      });
+      expect(request.mock.calls.some(([req]) => req.url === `${origin}/api/billing/portal` && req.method === "POST")).toBe(true);
+      modal.close();
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("hides upgrade checkout buttons when billing is not configured on the server", async () => {
+    const { open } = setup();
+    request.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        ...site,
+        plan: "free",
+        billing: {
+          enabled: false,
+          status: "",
+          interval: "",
+          periodEnd: 0,
+          cancelAtPeriodEnd: false,
+          hasCustomer: false,
+        },
+      },
+    });
+    const { root, button, connect, modal } = open();
+    await connect();
+    expect(button("Upgrade · $3/month")).toBeUndefined();
+    expect(button("Upgrade · $24/year (save 33%)")).toBeUndefined();
+    expect(root.querySelector(".langscape-publish-billing-status")?.textContent)
+      .toContain("Pro checkout is not configured on this server yet.");
+    expect(button("Refresh plan")).toBeDefined();
+    modal.close();
   });
 });

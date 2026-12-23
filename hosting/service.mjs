@@ -2,6 +2,17 @@ import { catalogue } from './catalogue.mjs';
 import { indexZip, indexZipFromR2, Problem, readLimited, readZipEntryFromR2 } from './archive.mjs';
 import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { readSite, siteURL } from './reader.mjs';
+import {
+  billingLandingPage,
+  billingPayload,
+  createCheckoutSession,
+  createPortalSession,
+  extractId,
+  extractSubscriptionDetails,
+  isActiveSubscriptionStatus,
+  planForSubscriptionStatus,
+  verifyStripeSignature,
+} from './stripe.mjs';
 
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MiB (satisfies R2 5 MiB minimum part size)
 const DIRECT_LIMIT_MAX = 25_000_000;
@@ -158,6 +169,7 @@ function sitePayload(site, env) {
     canCustomSlug: limits.canCustomSlug,
     theme,
     presets: THEME_PRESET_SUMMARIES,
+    billing: billingPayload(site, env),
   };
 }
 
@@ -523,14 +535,174 @@ async function completeUpload(request, env, build, site, uploadId) {
   }
 }
 
-export async function serve(request, env, build) {
+async function findSiteForBilling(env, { subscriptionId, customerId, slug }) {
+  if (subscriptionId) {
+    const bySub = await env.DB.prepare('SELECT * FROM sites WHERE stripe_subscription_id=?')
+      .bind(subscriptionId).first();
+    if (bySub) return bySub;
+  }
+  if (customerId) {
+    const byCustomer = await env.DB.prepare('SELECT * FROM sites WHERE stripe_customer_id=?')
+      .bind(customerId).first();
+    if (byCustomer) return byCustomer;
+  }
+  if (slug) {
+    const bySlug = await env.DB.prepare('SELECT * FROM sites WHERE slug=?')
+      .bind(slug).first();
+    if (bySlug) return bySlug;
+  }
+  return null;
+}
+
+async function createBillingCheckout(request, env, site, stripeFetch) {
+  const body = await parseJsonBody(request, 4096);
+  const interval = body.interval;
+  if (interval !== 'month' && interval !== 'year') {
+    throw new Problem(400, 'Choose a monthly or yearly billing interval.');
+  }
+  if (planFor(site) === 'paid' && site.stripe_customer_id && isActiveSubscriptionStatus(site.billing_status)) {
+    throw new Problem(409, 'This site already has an active subscription. Use Manage subscription to change or cancel it.');
+  }
+  const session = await createCheckoutSession(env, {
+    slug: site.slug,
+    interval,
+    customerId: site.stripe_customer_id || undefined,
+    fetchFn: stripeFetch,
+  });
+  return json({ url: session.url });
+}
+
+async function createBillingPortal(env, site, stripeFetch) {
+  const session = await createPortalSession(env, {
+    customerId: site.stripe_customer_id || '',
+    fetchFn: stripeFetch,
+  });
+  return json({ url: session.url });
+}
+
+async function handleStripeWebhook(request, env) {
+  const secret = typeof env?.STRIPE_WEBHOOK_SECRET === 'string' ? env.STRIPE_WEBHOOK_SECRET.trim() : '';
+  if (!secret) throw new Problem(503, 'Stripe webhook is not configured.');
+
+  const rawBytes = await readLimited(request, 262_144);
+  const rawBody = new TextDecoder('utf-8').decode(rawBytes);
+  const sigHeader = request.headers.get('Stripe-Signature') ?? '';
+  if (!(await verifyStripeSignature(rawBody, sigHeader, secret))) {
+    throw new Problem(400, 'Invalid Stripe signature.');
+  }
+
+  let event;
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    throw new Problem(400, 'Invalid webhook payload.');
+  }
+  if (!event || typeof event !== 'object' || typeof event.id !== 'string' || !event.id ||
+      typeof event.type !== 'string' || !event.type || !event.data || typeof event.data.object !== 'object') {
+    throw new Problem(400, 'Invalid webhook payload.');
+  }
+
+  const seen = await env.DB.prepare('SELECT id FROM stripe_events WHERE id=?').bind(event.id).first();
+  if (seen) return json({ received: true, duplicate: true });
+
+  const now = Date.now();
+  const eventCreatedMs = Number.isFinite(Number(event.created)) && Number(event.created) > 0
+    ? Math.trunc(Number(event.created) * 1000)
+    : now;
+  const obj = event.data.object;
+
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    if (obj.mode === 'subscription') {
+      const subscriptionId = extractId(obj.subscription);
+      const customerId = extractId(obj.customer);
+      const slug = typeof obj.client_reference_id === 'string' && obj.client_reference_id
+        ? obj.client_reference_id
+        : (typeof obj.metadata?.slug === 'string' ? obj.metadata.slug : '');
+      const site = await findSiteForBilling(env, { subscriptionId, customerId, slug });
+      if (site) {
+        const paid = obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required';
+        const interval = obj.metadata?.interval === 'month' || obj.metadata?.interval === 'year'
+          ? obj.metadata.interval
+          : (site.billing_interval || '');
+        const isStale = Number(site.billing_updated || 0) > eventCreatedMs && Boolean(site.stripe_subscription_id);
+        const alreadyTrackedSub = Boolean(subscriptionId && site.stripe_subscription_id === subscriptionId && site.billing_status && site.billing_status !== 'incomplete');
+        const nextPlan = (isStale || alreadyTrackedSub) ? planFor(site) : (paid ? 'paid' : planFor(site));
+        const nextStatus = (isStale || alreadyTrackedSub) ? (site.billing_status || '') : (paid ? 'active' : (site.billing_status || 'incomplete'));
+        const nextUpdated = Math.max(Number(site.billing_updated || 0), eventCreatedMs);
+        await env.DB.prepare(`UPDATE sites SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
+          billing_status=?, billing_interval=?, billing_updated=?, revision=revision+1 WHERE slug=?`)
+          .bind(
+            nextPlan,
+            customerId || site.stripe_customer_id || null,
+            subscriptionId || site.stripe_subscription_id || null,
+            nextStatus,
+            interval,
+            nextUpdated,
+            site.slug,
+          ).run();
+      }
+    }
+  } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
+    const details = extractSubscriptionDetails(obj);
+    const site = await findSiteForBilling(env, details);
+    if (site) {
+      const isDifferentSub = Boolean(site.stripe_subscription_id && details.subscriptionId &&
+        site.stripe_subscription_id !== details.subscriptionId);
+      const nextPlan = planForSubscriptionStatus(details.status, site.plan);
+      const isStale = Number(site.billing_updated || 0) > eventCreatedMs && Boolean(site.stripe_subscription_id);
+      const ignoreOldCancel = isDifferentSub && nextPlan === 'free' && planFor(site) === 'paid';
+      if (!isStale && !ignoreOldCancel) {
+        await env.DB.prepare(`UPDATE sites SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
+          billing_status=?, billing_interval=?, billing_period_end=?, billing_cancel_at_period_end=?,
+          billing_updated=?, revision=revision+1 WHERE slug=?`)
+          .bind(
+            nextPlan,
+            details.customerId || site.stripe_customer_id || null,
+            details.subscriptionId || site.stripe_subscription_id || null,
+            details.status,
+            details.interval || site.billing_interval || '',
+            details.periodEnd || Number(site.billing_period_end || 0),
+            details.cancelAtPeriodEnd,
+            Math.max(Number(site.billing_updated || 0), eventCreatedMs),
+            site.slug,
+          ).run();
+      }
+    }
+  } else if (event.type === 'customer.subscription.deleted') {
+    const details = extractSubscriptionDetails(obj);
+    const site = await findSiteForBilling(env, details);
+    if (site && (!site.stripe_subscription_id || !details.subscriptionId || site.stripe_subscription_id === details.subscriptionId)) {
+      const isStale = Number(site.billing_updated || 0) > eventCreatedMs;
+      if (!isStale) {
+        await env.DB.prepare(`UPDATE sites SET plan='free', stripe_customer_id=?, billing_status='canceled',
+          billing_period_end=?, billing_cancel_at_period_end=0, billing_updated=?, revision=revision+1 WHERE slug=?`)
+          .bind(
+            details.customerId || site.stripe_customer_id || null,
+            details.periodEnd || Number(site.billing_period_end || 0),
+            Math.max(Number(site.billing_updated || 0), eventCreatedMs),
+            site.slug,
+          ).run();
+      }
+    }
+  }
+
+  await env.DB.prepare('INSERT OR IGNORE INTO stripe_events(id,type,created) VALUES (?,?,?)')
+    .bind(event.id, event.type, now).run();
+  return json({ received: true });
+}
+
+export async function serve(request, env, build, stripeFetch = fetch) {
   try {
     const url = new URL(request.url);
     if (url.origin !== env.CATALOGUE_ORIGIN) return await readSite(request, env);
     const path = url.pathname;
     if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(url, env);
+    if (request.method === 'GET' && (path === '/billing/success' || path === '/billing/cancel' || path === '/billing/return')) {
+      return billingLandingPage(path);
+    }
     if (!path.startsWith('/api/')) return await readSite(request, env);
     if (request.method === 'POST' && path === '/api/claim') return await claimSite(request, env);
+    if (request.method === 'POST' && path === '/api/billing/webhook') return await handleStripeWebhook(request, env);
 
     const site = await owner(request, env);
     if (path === '/api/site') {
@@ -542,6 +714,12 @@ export async function serve(request, env, build) {
         if (!result.meta.changes) throw new Problem(409, 'Please reconnect.');
         return json({ ok: true });
       }
+    }
+    if (request.method === 'POST' && path === '/api/billing/checkout') {
+      return await createBillingCheckout(request, env, site, stripeFetch);
+    }
+    if (request.method === 'POST' && path === '/api/billing/portal') {
+      return await createBillingPortal(env, site, stripeFetch);
     }
     if (request.method === 'POST' && ['/api/publish', '/api/preview'].includes(path)) {
       return await publish(request, env, build, site, path === '/api/preview');
@@ -590,4 +768,5 @@ export async function collect(env) {
   }
 
   await env.DB.prepare('DELETE FROM claims WHERE created<?').bind(now - DAY).run();
+  await env.DB.prepare('DELETE FROM stripe_events WHERE created<?').bind(now - 30 * DAY).run();
 }

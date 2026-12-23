@@ -20,6 +20,17 @@ export interface SiteMetadata {
   folders: string[];
 }
 
+export type BillingInterval = "month" | "year";
+
+export interface SiteBilling {
+  enabled: boolean;
+  status: string;
+  interval: BillingInterval | "";
+  periodEnd: number;
+  cancelAtPeriodEnd: boolean;
+  hasCustomer: boolean;
+}
+
 export interface Site extends SiteMetadata {
   slug: string;
   url: string;
@@ -31,6 +42,7 @@ export interface Site extends SiteMetadata {
   canCustomSlug?: boolean;
   theme?: SiteTheme;
   presets?: ThemePresetSummary[];
+  billing?: SiteBilling;
 }
 
 export interface UploadProgress {
@@ -117,6 +129,21 @@ function validateSite(raw: unknown): Site {
     p && typeof p.id === "string" && typeof p.name === "string" && typeof p.tagline === "string" &&
     Array.isArray(p.swatches) && p.swatches.length === 3 && p.swatches.every((s) => typeof s === "string")
   ) ? candidate.presets : DEFAULT_THEME_PRESETS;
+  const rawBilling = (candidate as { billing?: unknown }).billing;
+  const billing: SiteBilling | undefined = rawBilling && typeof rawBilling === "object"
+    ? {
+        enabled: Boolean((rawBilling as SiteBilling).enabled),
+        status: typeof (rawBilling as SiteBilling).status === "string" ? (rawBilling as SiteBilling).status : "",
+        interval: (rawBilling as SiteBilling).interval === "month" || (rawBilling as SiteBilling).interval === "year"
+          ? (rawBilling as SiteBilling).interval
+          : "",
+        periodEnd: Number.isSafeInteger((rawBilling as SiteBilling).periodEnd) && (rawBilling as SiteBilling).periodEnd > 0
+          ? (rawBilling as SiteBilling).periodEnd
+          : 0,
+        cancelAtPeriodEnd: Boolean((rawBilling as SiteBilling).cancelAtPeriodEnd),
+        hasCustomer: Boolean((rawBilling as SiteBilling).hasCustomer),
+      }
+    : undefined;
   return {
     ...candidate,
     url: publicUrl(candidate.url),
@@ -129,6 +156,7 @@ function validateSite(raw: unknown): Site {
     canCustomSlug: typeof candidate.canCustomSlug === "boolean" ? candidate.canCustomSlug : plan === "paid",
     theme: plan === "paid" ? normalizeTheme(candidate.theme) : normalizeTheme(null),
     presets,
+    ...(billing ? { billing } : {}),
   };
 }
 
@@ -168,6 +196,28 @@ function buildPublisher(origin: string, token: string, site: Site) {
   return {
     origin,
     site,
+    async refreshSite(): Promise<Site> {
+      const updated = validateSite(await apiRequest(origin, token, { path: "site", method: "GET" }));
+      Object.assign(site, updated);
+      if (!updated.billing) delete site.billing;
+      return site;
+    },
+    async startCheckout(interval: BillingInterval): Promise<string> {
+      const result = await apiRequest(origin, token, {
+        path: "billing/checkout",
+        method: "POST",
+        body: JSON.stringify({ interval }),
+        contentType: "application/json",
+      });
+      return publicUrl(result?.url);
+    },
+    async openBillingPortal(): Promise<string> {
+      const result = await apiRequest(origin, token, {
+        path: "billing/portal",
+        method: "POST",
+      });
+      return publicUrl(result?.url);
+    },
     async renameSlug(newSlug: string): Promise<Site> {
       const slug = newSlug.trim().toLowerCase();
       if (!slug || !/^[a-z0-9-]+$/.test(slug)) throw new Error(t("publish.invalidSlug"));

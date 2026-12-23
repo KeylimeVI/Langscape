@@ -4721,6 +4721,37 @@ body.langscape-v-dragging * {
   background: var(--text-error);
 }
 
+.langscape-publish-billing {
+  display: grid;
+  gap: var(--size-4-2);
+  padding-top: var(--size-4-2);
+}
+
+.langscape-publish-billing .setting-item-description {
+  margin: 0;
+}
+
+.langscape-publish-billing-meta {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-publish-billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-billing-status:not(:empty) {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.langscape-publish-billing-status.is-warning {
+  color: var(--text-warning, var(--text-error));
+}
+
 .langscape-publish-address {
   margin-block: var(--size-4-3);
 }
@@ -4999,8 +5030,15 @@ body.langscape-v-dragging * {
   text-decoration: none;
 }
 
-.langscape-theme-option a:hover,
-.langscape-theme-option a:focus-visible {
+.langscape-theme-option button.langscape-publish-plan {
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.langscape-theme-option button.langscape-publish-plan:hover,
+.langscape-theme-option button.langscape-publish-plan:focus-visible {
   text-decoration: underline;
 }
 

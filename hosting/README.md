@@ -4,7 +4,7 @@ Server side of **Langscape: Publish with Langscape**. Obsidian uploads a stored 
 
 | Part | File | Role |
 | --- | --- | --- |
-| Catalogue/API Worker | `worker.mjs`, `service.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), public catalogue, snapshot clean-up cron |
+| Catalogue/API Worker | `worker.mjs`, `service.mjs`, `stripe.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), Stripe billing (`/api/billing/*`), public catalogue, snapshot clean-up cron |
 | Sites Worker | `reader.mjs` | Serves live sites and 30-minute previews. No API, cookies or catalogue on this origin |
 | Builder container | `runner/` | Builds one site at a time with no outbound network. See [runner/README.md](runner/README.md) |
 | Moderation CLI | `admin.mjs` | Invite, rotate a token, set plan (`free`/`paid`), delist, suspend |
@@ -36,7 +36,25 @@ This needs a Cloudflare account with Workers Paid (for Containers) and a running
 5. `npx wrangler deploy --config wrangler.reader.jsonc`, then `npm run deploy`.
 6. `npm run admin -- invite <slug> --remote` and send the printed token privately. The slug becomes the site address.
 
-Moderation & plans: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`, and `npm run admin -- plan <slug> free|paid --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting; `plan` switches a site between Free (default Light/Dark mode + "Made with Langscape" link) and Paid (10 theme presets, accent color, background color or image, sanitized custom CSS, and optional watermark removal).
+Moderation & plans: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`, and `npm run admin -- plan <slug> free|paid --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting; `plan` switches a site between Free (default Light/Dark mode + "Made with Langscape" link) and Paid (10+ theme presets, accent color, background color or image, sanitized custom CSS, and optional watermark removal).
+
+## Stripe billing ($3/month & $24/year)
+
+Per-site subscriptions are handled by `stripe.mjs` via Stripe Checkout, Stripe Customer Portal, and signed webhooks (no login required):
+
+1. Apply the billing migration (`0004_stripe_billing.sql`): `npx wrangler d1 migrations apply langscape --remote`.
+2. In Stripe, create a **Langscape Publish Pro** product with two recurring USD prices: **$3/month** and **$24/year**. Put the two `price_...` IDs in `wrangler.jsonc` (`STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`).
+3. Enable the **Stripe Customer Portal** (Settings → Billing → Customer portal) so subscribers can switch between monthly/yearly, update cards, or cancel.
+4. Create a Stripe webhook endpoint pointing to `<CATALOGUE_ORIGIN>/api/billing/webhook` subscribed to:
+   - `checkout.session.completed`
+   - `checkout.session.async_payment_succeeded`
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+5. Store secrets on the `langscape` Worker (never commit them):
+   - `npx wrangler secret put STRIPE_SECRET_KEY`
+   - `npx wrangler secret put STRIPE_WEBHOOK_SECRET`
+6. Deploy the `langscape` Worker (`npm run deploy` with Docker so the `QuartzBuilder` container is preserved).
 
 ## Limits
 

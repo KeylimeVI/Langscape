@@ -9,7 +9,9 @@
   "vars": {
     "CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
     "SITES_ORIGIN": "https://langscape.dev",
-    "ABUSE_EMAIL": ""
+    "ABUSE_EMAIL": "",
+    "STRIPE_PRICE_MONTHLY": "",
+    "STRIPE_PRICE_YEARLY": ""
   },
   "containers": [{
     "class_name": "QuartzBuilder",
