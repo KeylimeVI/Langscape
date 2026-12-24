@@ -93,8 +93,6 @@ export const ATREIDES_PRESET = {
   --at-step: #876d3f;
   --at-stage: #a68852;
   --at-dest: #2c624e;
-  --at-banner-left: max(0px, calc(50% - 684px));
-  --at-banner-right: calc(var(--at-banner-left) + 348px);
 }
 
 :root[saved-theme="dark"] {
@@ -149,77 +147,103 @@ body {
   font-size: 1rem;
   line-height: 1.72;
   -webkit-font-smoothing: antialiased;
-  /* Deep Atreides charcoal field with ceremonial pine-teal banner behind the left/folder panel */
+  /* Deep Atreides charcoal field with subtle ambient warmth */
   background-image:
     radial-gradient(ellipse 72% 44rem at 72% 0%, var(--at-bg-lift), transparent 72%),
-    radial-gradient(ellipse 42% 36rem at 16% 12%, var(--at-teal-banner), transparent 74%),
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      transparent var(--at-banner-left),
-      var(--at-gold-pin) var(--at-banner-left),
-      var(--at-gold-pin) calc(var(--at-banner-left) + 1.5px),
-      transparent calc(var(--at-banner-left) + 1.5px),
-      transparent calc(var(--at-banner-left) + 9px),
-      var(--at-line) calc(var(--at-banner-left) + 9px),
-      var(--at-line) calc(var(--at-banner-left) + 10px),
-      var(--at-teal-banner) calc(var(--at-banner-left) + 10px),
-      var(--at-teal-banner) calc(var(--at-banner-right) - 10px),
-      var(--at-line) calc(var(--at-banner-right) - 10px),
-      var(--at-line) calc(var(--at-banner-right) - 9px),
-      transparent calc(var(--at-banner-right) - 9px),
-      transparent calc(var(--at-banner-right) - 1.5px),
-      var(--at-gold-pin) calc(var(--at-banner-right) - 1.5px),
-      var(--at-gold-pin) var(--at-banner-right),
-      transparent var(--at-banner-right)
-    );
+    radial-gradient(ellipse 42% 36rem at 16% 12%, var(--at-teal-banner), transparent 74%);
   background-attachment: fixed;
 }
 
 /* Animated Atreides gold lines streaming down the outsides of the pine-teal banner
-   at two distances and two speeds (near/faster on html::after, far/slower on body::after). */
+   at two distances and two speeds, locked to the left panel's exact coordinate frame. */
 @keyframes at-banner-fall-near {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(0, 280px, 0); }
+  from { background-position: 12px 0, 404px 140px; }
+  to { background-position: 12px 280px, 404px 420px; }
 }
 
 @keyframes at-banner-fall-far {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(0, 360px, 0); }
+  from { background-position: 3px 90px, 413px 240px; }
+  to { background-position: 3px 450px, 413px 600px; }
 }
 
-html::after {
-  content: "";
-  position: fixed;
-  inset: -280px 0 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 18%, transparent 38%, transparent 62%, var(--at-gold-stream-near) 78%, transparent 94%),
-    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 16%, transparent 34%, transparent 58%, var(--at-gold-stream-near) 74%, transparent 92%);
-  background-repeat: repeat-y;
-  background-size: 1px 280px, 1px 280px;
-  background-position:
-    calc(var(--at-banner-left) - 9px) 0,
-    calc(var(--at-banner-right) + 8px) 140px;
-  animation: at-banner-fall-near 9.5s linear infinite;
-}
+@media all and (min-width: 801px) {
+  .page > #quartz-body {
+    position: relative;
+    min-height: 100vh;
+    padding: 0 4rem 0 3rem;
+    column-gap: 3.5rem;
+  }
 
-body::after {
-  content: "";
-  position: fixed;
-  inset: -360px 0 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 14%, transparent 32%, transparent 66%, var(--at-gold-stream-far) 82%, transparent 96%),
-    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 18%, transparent 36%, transparent 64%, var(--at-gold-stream-far) 78%, transparent 94%);
-  background-repeat: repeat-y;
-  background-size: 1px 360px, 1px 360px;
-  background-position:
-    calc(var(--at-banner-left) - 19px) 90px,
-    calc(var(--at-banner-right) + 18px) 240px;
-  animation: at-banner-fall-far 17.5s linear infinite;
+  .page > #quartz-body > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Ceremonial pine-teal banner centered behind the 320px left panel (left: 48px..368px, center: 208px).
+     Total banner spans 20px..396px (width 376px, center 208px), teal fill spans 30px..386px (18px wider on each side). */
+  .page > #quartz-body::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 20px;
+    width: 376px;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      var(--at-gold-pin) 0px,
+      var(--at-gold-pin) 1.5px,
+      transparent 1.5px,
+      transparent 9px,
+      var(--at-line) 9px,
+      var(--at-line) 10px,
+      var(--at-teal-banner) 10px,
+      var(--at-teal-banner) 366px,
+      var(--at-line) 366px,
+      var(--at-line) 367px,
+      transparent 367px,
+      transparent 374.5px,
+      var(--at-gold-pin) 374.5px,
+      var(--at-gold-pin) 376px
+    );
+  }
+
+  .page::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 420px;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 18%, transparent 38%, transparent 62%, var(--at-gold-stream-near) 78%, transparent 94%),
+      linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 16%, transparent 34%, transparent 58%, var(--at-gold-stream-near) 74%, transparent 92%);
+    background-repeat: repeat-y;
+    background-size: 1px 280px, 1px 280px;
+    background-position: 12px 0, 404px 140px;
+    animation: at-banner-fall-near 9.5s linear infinite;
+  }
+
+  .page::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 420px;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 14%, transparent 32%, transparent 66%, var(--at-gold-stream-far) 82%, transparent 96%),
+      linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 18%, transparent 36%, transparent 64%, var(--at-gold-stream-far) 78%, transparent 94%);
+    background-repeat: repeat-y;
+    background-size: 1px 360px, 1px 360px;
+    background-position: 3px 90px, 413px 240px;
+    animation: at-banner-fall-far 17.5s linear infinite;
+  }
 }
 
 /* Quiet House Atreides heraldic top trim */
@@ -317,8 +341,9 @@ body::before {
       radial-gradient(ellipse 80% 34rem at 50% 0%, var(--at-teal-banner), transparent 72%),
       radial-gradient(ellipse 72% 44rem at 50% 24%, var(--at-bg-lift), transparent 74%);
   }
-  html::after,
-  body::after {
+  .page::before,
+  .page::after,
+  .page > #quartz-body::before {
     display: none;
   }
   .page > #quartz-body .sidebar.left:has(.explorer) {

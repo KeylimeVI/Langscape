@@ -21,7 +21,7 @@ import {
   siteLimitForPlan,
   startOAuth,
 } from './auth.mjs';
-import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
+import { filterThemeForPlan, hasPaidOnlyThemeOptions, normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { publishSettingsPage } from './publish-page.mjs';
 import { readSite, siteURL } from './reader.mjs';
 import { handleUiFontRequest } from './ui-fonts.mjs';
@@ -335,7 +335,7 @@ function describe(site, env) {
 async function sitePayload(site, env, account = null) {
   const plan = planFor(site, account);
   const limits = limitsFor(plan);
-  const theme = plan === 'paid' ? normalizeStoredTheme(site.theme) : normalizeStoredTheme(null);
+  const theme = filterThemeForPlan(site.theme, plan);
   const accountInfo = account ? await accountPayload(env, account) : null;
   const providers = configuredAuthProviders(env);
   return {
@@ -780,10 +780,10 @@ async function patchSite(request, env, site, account) {
 
   let themeJson = current.theme || '{}';
   if (Object.hasOwn(body, 'theme')) {
-    if (plan !== 'paid') {
-      throw new Problem(403, 'Custom themes require the Pro plan.');
+    if (plan !== 'paid' && hasPaidOnlyThemeOptions(body.theme)) {
+      throw new Problem(403, 'Theme presets, background images, custom CSS, and watermark removal require the Pro plan.');
     }
-    themeJson = JSON.stringify(normalizeStoredTheme(body.theme));
+    themeJson = JSON.stringify(filterThemeForPlan(body.theme, plan));
   }
 
   const now = Date.now();
@@ -831,9 +831,9 @@ async function publish(request, env, build, site, account, preview) {
   const bytes = await readLimited(request, Math.min(limits.uploadLimit, DIRECT_LIMIT_MAX));
   const sourceIndex = indexZip(bytes, limits.maxFiles);
   validateFolders(sourceIndex, meta.folders);
-  const themeJson = plan === 'paid'
-    ? JSON.stringify(mergePublishedTheme(site, extractThemeFromZip(bytes, sourceIndex)))
-    : '{}';
+  const themeJson = JSON.stringify(
+    filterThemeForPlan(mergePublishedTheme(site, extractThemeFromZip(bytes, sourceIndex)), plan),
+  );
 
   const id = crypto.randomUUID();
   const url = siteURL(env, preview ? id : site.slug, preview);
@@ -946,16 +946,12 @@ async function completeUpload(request, env, build, site, account, uploadId) {
     const sourceIndex = await indexZipFromR2(env.FILES, r2Key, head.size, limits.maxFiles);
     validateFolders(sourceIndex, meta.folders);
 
-    let themeJson = '{}';
-    if (plan === 'paid') {
-      const themeEntry = sourceIndex['langscape-theme.json'];
-      if (themeEntry) {
-        if (themeEntry[1] > 32_768) throw new Problem(400, 'Theme configuration is too large.');
-        const themeBytes = await readZipEntryFromR2(env.FILES, r2Key, themeEntry, 32_768);
-        themeJson = JSON.stringify(mergePublishedTheme(site, parseThemeBytes(themeBytes)));
-      } else {
-        themeJson = JSON.stringify(normalizeStoredTheme(null));
-      }
+    let themeJson = JSON.stringify(filterThemeForPlan(null, plan));
+    const themeEntry = sourceIndex['langscape-theme.json'];
+    if (themeEntry) {
+      if (themeEntry[1] > 32_768) throw new Problem(400, 'Theme configuration is too large.');
+      const themeBytes = await readZipEntryFromR2(env.FILES, r2Key, themeEntry, 32_768);
+      themeJson = JSON.stringify(filterThemeForPlan(mergePublishedTheme(site, parseThemeBytes(themeBytes)), plan));
     }
 
     const obj = await env.FILES.get(r2Key);

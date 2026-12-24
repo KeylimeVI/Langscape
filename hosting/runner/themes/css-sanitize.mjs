@@ -3,6 +3,8 @@
 // User custom CSS is stripped of comments, external/@import directives, url()/image-set(),
 // legacy script bindings, and escape-obfuscated attempts to reintroduce them.
 
+import { OBSIDIAN_DEFAULT_CSS } from './obsidian-default.mjs';
+
 export const CUSTOM_CSS_LIMIT = 16_384;
 
 const FORBIDDEN_DECODED = /(?:@import|@charset|@namespace|url\s*\(|image-set\s*\(|expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding|<\/style)/i;
@@ -169,17 +171,21 @@ function buildBackgroundColorOverrides(backgroundColor) {
   const lum = luminance(rgb);
   const isDark = lum < 0.28;
   const lightBorder = toHex(...mixRgb(rgb, isDark ? [255, 255, 255] : [0, 0, 0], 0.14));
+  const sidebarBg = toHex(...mixRgb(rgb, isDark ? [255, 255, 255] : [0, 0, 0], 0.04));
+  const surfaceAlt = toHex(...mixRgb(rgb, isDark ? [255, 255, 255] : [0, 0, 0], 0.03));
 
   const rules = [
-    `:root { --light: ${backgroundColor}; --lightgray: ${lightBorder};${isDark ? ' --dark: #f2f2f5; --darkgray: #dcdce2; --gray: #a3a3b0;' : ''} }`,
+    `:root { --light: ${backgroundColor}; --lightgray: ${lightBorder}; --obs-sidebar-bg: ${sidebarBg}; --obs-surface-alt: ${surfaceAlt}; --obs-border: ${lightBorder};${isDark ? ' --dark: #f0f0f0; --darkgray: #dadada; --gray: #999999;' : ''} }`,
     `html, body { background-color: var(--light); background-image: none; }`,
   ];
   if (isDark) {
-    rules.push(`:root[saved-theme="dark"] { --light: ${backgroundColor}; --lightgray: ${lightBorder}; }`);
+    rules.push(`:root[saved-theme="dark"] { --light: ${backgroundColor}; --lightgray: ${lightBorder}; --obs-sidebar-bg: ${sidebarBg}; --obs-surface-alt: ${surfaceAlt}; --obs-border: ${lightBorder}; }`);
   } else {
-    const darkBg = toHex(...mixRgb([18, 19, 23], rgb, 0.14));
-    const darkBorder = toHex(...mixRgb([48, 50, 58], rgb, 0.12));
-    rules.push(`:root[saved-theme="dark"] { --light: ${darkBg}; --lightgray: ${darkBorder}; }`);
+    const darkBg = toHex(...mixRgb([30, 30, 30], rgb, 0.12));
+    const darkBorder = toHex(...mixRgb([54, 54, 54], rgb, 0.1));
+    const darkSidebar = toHex(...mixRgb([38, 38, 38], rgb, 0.12));
+    const darkSurface = toHex(...mixRgb([36, 36, 36], rgb, 0.1));
+    rules.push(`:root[saved-theme="dark"] { --light: ${darkBg}; --lightgray: ${darkBorder}; --obs-sidebar-bg: ${darkSidebar}; --obs-surface-alt: ${darkSurface}; --obs-border: ${darkBorder}; }`);
   }
   return rules.join('\n');
 }
@@ -214,6 +220,8 @@ export function buildThemeCss(theme, preset, bgFilename = '') {
   const parts = [];
   if (preset?.css) {
     parts.push(`/* Langscape theme preset: ${preset.id} */\n${preset.css}`);
+  } else {
+    parts.push(OBSIDIAN_DEFAULT_CSS.trim());
   }
   if (theme?.accentColor) {
     const accentCss = buildAccentOverrides(theme.accentColor);

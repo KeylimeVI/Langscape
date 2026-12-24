@@ -409,6 +409,7 @@ describe("Compact Publish panel in Obsidian", () => {
           backgroundImage: "Assets/backdrop.png",
           customCss: "h1 { letter-spacing: 0.04em; }",
           hideWatermark: true,
+          defaultMode: "dark",
         },
       };
 
@@ -466,6 +467,10 @@ describe("Compact Publish panel in Obsidian", () => {
       expect(files["content/Language/Hidden/Draft.md"]).toBeUndefined();
       expect(files["content/Private.md"]).toBeUndefined();
       expect(files["langscape-theme/bg.png"]).toBeDefined();
+      expect(JSON.parse(new TextDecoder().decode(files["langscape-theme.json"]))).toMatchObject({
+        preset: "atreides",
+        defaultMode: "dark",
+      });
       expect(JSON.parse(new TextDecoder().decode(files["langscape.json"]))).toMatchObject({
         homepage: "Home.md",
         showProperties: false,

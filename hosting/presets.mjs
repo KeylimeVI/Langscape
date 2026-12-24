@@ -108,7 +108,7 @@ export function normalizeStoredTheme(raw) {
     try { obj = JSON.parse(raw); } catch { obj = null; }
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return { preset: '', accentColor: '', backgroundColor: '', backgroundImage: '', customCss: '', hideWatermark: false };
+    return { preset: '', accentColor: '', backgroundColor: '', backgroundImage: '', customCss: '', hideWatermark: false, defaultMode: '' };
   }
   const preset = typeof obj.preset === 'string' && PRESET_IDS.has(obj.preset) ? obj.preset : '';
   const accentColor = typeof obj.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(obj.accentColor) ? obj.accentColor : '';
@@ -118,5 +118,30 @@ export function normalizeStoredTheme(raw) {
     ? obj.customCss.slice(0, 16_384)
     : '';
   const hideWatermark = obj.hideWatermark === true;
-  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark };
+  const defaultMode = obj.defaultMode === 'light' || obj.defaultMode === 'dark' ? obj.defaultMode : '';
+  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark, defaultMode };
+}
+
+export function filterThemeForPlan(raw, plan = 'free') {
+  const normalized = normalizeStoredTheme(raw);
+  if (plan === 'paid') return normalized;
+  return {
+    preset: '',
+    accentColor: normalized.accentColor,
+    backgroundColor: normalized.backgroundColor,
+    backgroundImage: '',
+    customCss: '',
+    hideWatermark: false,
+    defaultMode: normalized.defaultMode,
+  };
+}
+
+export function hasPaidOnlyThemeOptions(raw) {
+  const normalized = normalizeStoredTheme(raw);
+  return Boolean(
+    normalized.preset ||
+    normalized.backgroundImage ||
+    normalized.customCss.trim() ||
+    normalized.hideWatermark,
+  );
 }

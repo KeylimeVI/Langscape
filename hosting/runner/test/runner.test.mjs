@@ -304,11 +304,15 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(strFromU8(files['stats.phonstats.html']).includes('langscape-ps-root'));
     assert(strFromU8(files['run.lash.html']).includes('langscape-lash-pipeline'));
     assert(files['map.png']);
-    // Free-tier default: watermark is shown below vault title, and darkmode toggle is hoisted out of sidebars.
+    // Free-tier default: watermark is shown below vault title, darkmode toggle is hoisted, and Obsidian Default theme is emitted.
     assert(html.includes('class="langscape-watermark"'));
     assert(html.includes('href="https://keylimevi.github.io/Langscape/"'));
     assert(html.includes('<button class="darkmode"'));
-    assert(!files['static/theme.css']);
+    assert(files['static/theme.css']);
+    const defaultCss = strFromU8(files['static/theme.css']);
+    assert(defaultCss.includes('/* Langscape default theme: obsidian */'));
+    assert(defaultCss.includes('#1e1e1e'));
+    assert(defaultCss.includes('#a882ff'));
   }
 });
 
@@ -575,27 +579,41 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
     'langscape-theme.json': strToU8(JSON.stringify({
       preset: 'celestial-observatory',
       accentColor: '#c9a227',
-      backgroundColor: '',
+      backgroundColor: '#14171c',
       backgroundImage: 'langscape-theme/bg.png',
       customCss: '@import url("https://evil.example/x.css");\narticle h1 { letter-spacing: 0.06em; }\n.x { background: url(https://evil.example/p.png); }',
       hideWatermark: true,
+      defaultMode: 'light',
     })),
     'langscape-theme/bg.png': pixel,
   });
 
-  // 1. Free plan ignores paid theme & forces watermark ON
-  const freeRes = await postWithTitle(themedBody, 'demo.example.com', 'Free Vault', 'free');
+  // 1. Free plan uses Obsidian Default + allows accentColor, backgroundColor, and defaultMode,
+  //    while ignoring Pro-only preset, backgroundImage, customCss, and forcing watermark ON.
+  const freeRes = await postWithTitle(themedBody, 'demo.example.com/sites/free-vault', 'Free Vault', 'free');
   assert.equal(freeRes.status, 200);
   const freeFiles = unzipSync(Buffer.from(await freeRes.arrayBuffer()));
-  assert.equal(freeFiles['static/theme.css'], undefined);
+  assert(freeFiles['static/theme.css']);
   assert.equal(freeFiles['static/theme-bg.png'], undefined);
   assert(!Object.keys(freeFiles).some(k => k.startsWith('static/theme-assets/')));
+  const freeThemeCss = strFromU8(freeFiles['static/theme.css']);
+  assert(freeThemeCss.includes('/* Langscape default theme: obsidian */'));
+  assert(freeThemeCss.includes('#c9a227'));
+  assert(freeThemeCss.includes('#14171c'));
+  assert(!freeThemeCss.includes('celestial-observatory'));
+  assert(!freeThemeCss.includes('letter-spacing: 0.06em'));
   const freeHtml = strFromU8(freeFiles['index.html']);
+  assert(freeHtml.includes('saved-theme="light"'));
   assert(freeHtml.includes('class="langscape-watermark"'));
   assert(freeHtml.includes('class="langscape-watermark-mark"'));
   assert(freeHtml.includes('Made with Langscape'));
+  const prescriptName = Object.keys(freeFiles).find(k => k.startsWith('prescript-'));
+  assert(prescriptName);
+  const prescriptCode = strFromU8(freeFiles[prescriptName]);
+  assert(prescriptCode.includes('var r="light"'));
+  assert(prescriptCode.includes('theme:/sites/free-vault'));
 
-  // 2. Paid plan renders preset assets, custom background image, sanitized custom CSS, and hides watermark
+  // 2. Paid plan renders preset assets, custom background image, sanitized custom CSS, defaultMode, and hides watermark
   const paidRes = await postWithTitle(themedBody, 'demo.example.com', 'Paid Vault', 'paid');
   assert.equal(paidRes.status, 200, paidRes.ok ? '' : await paidRes.text());
   const paidFiles = unzipSync(Buffer.from(await paidRes.arrayBuffer()));
@@ -609,13 +627,14 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(themeCss.includes('letter-spacing: 0.06em'));
   assert.doesNotMatch(themeCss, /evil\.example|@import/i);
   const paidHtml = strFromU8(paidFiles['index.html']);
+  assert(paidHtml.includes('saved-theme="light"'));
   assert(paidHtml.includes('href="/static/theme.css"'));
   assert(!paidHtml.includes('langscape-watermark'));
   assert(paidHtml.includes('<button class="darkmode"'));
 
-  // 3. Paid Atreides preset emits its charcoal/teal/gold CSS and bundled fonts
+  // 3. Paid Atreides preset emits its charcoal/teal/gold CSS, centered left-panel banner, and bundled fonts
   const atreidesBody = archive({
-    'langscape-theme.json': strToU8(JSON.stringify({ preset: 'atreides' })),
+    'langscape-theme.json': strToU8(JSON.stringify({ preset: 'atreides', defaultMode: 'dark' })),
   });
   const atreidesRes = await postWithTitle(atreidesBody, 'demo.example.com', 'Atreides Vault', 'paid');
   assert.equal(atreidesRes.status, 200, atreidesRes.ok ? '' : await atreidesRes.text());
@@ -624,12 +643,15 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(atreidesFiles['static/theme-assets/a-marcellus.woff2']);
   assert(atreidesFiles['static/theme-assets/a-inter.woff2']);
   assert(atreidesFiles['static/theme-assets/a-ibm-plex-mono.woff2']);
+  const atreidesHtml = strFromU8(atreidesFiles['index.html']);
+  assert(atreidesHtml.includes('saved-theme="dark"'));
   const atreidesCss = strFromU8(atreidesFiles['static/theme.css']);
   assert(atreidesCss.includes('/* Langscape theme preset: atreides */'));
   assert(atreidesCss.includes('#050607'));
   assert(atreidesCss.includes('#c4b08b'));
   assert(!atreidesCss.includes('#7a342c') && !atreidesCss.includes('122, 52, 44'));
-  assert(atreidesCss.includes('--at-banner-left'));
+  assert(atreidesCss.includes('.page > #quartz-body::before'));
+  assert(atreidesCss.includes('width: 376px;'));
   assert(atreidesCss.includes('at-banner-fall-near'));
   assert(atreidesCss.includes('at-banner-fall-far'));
 });

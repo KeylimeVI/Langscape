@@ -286,13 +286,46 @@ a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
 }
 
 .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
-.btn-icon {
-  padding: 5px 9px;
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+
+/* Published-vault Darkmode toggle button (exact Quartz icon & Atreides turn) */
+@keyframes at-seal-turn {
+  from { opacity: 0; transform: rotate(-48deg) scale(0.78); }
+  to { opacity: 1; transform: rotate(0deg) scale(1); }
 }
+button.darkmode {
+  cursor: pointer;
+  padding: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+button.darkmode:hover {
+  border-color: var(--gold-bright);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+}
+button.darkmode svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--muted);
+  transition: fill 0.25s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+button.darkmode:hover svg {
+  fill: var(--gold-bright);
+  transform: rotate(24deg) scale(1.1);
+}
+button.darkmode > .dayIcon { display: none; }
+button.darkmode > .nightIcon { display: inline; animation: at-seal-turn 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-theme="light"] button.darkmode > .dayIcon { display: inline; animation: at-seal-turn 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-theme="light"] button.darkmode > .nightIcon { display: none; }
 
 .badge {
   display: inline-flex;
@@ -532,7 +565,12 @@ a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
   grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
   gap: 8px;
 }
+.preset-item {
+  position: relative;
+  display: flex;
+}
 .preset-btn {
+  flex: 1;
   text-align: left;
   padding: 9px 10px;
   border-radius: 2px;
@@ -545,13 +583,29 @@ a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
   gap: 6px;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.preset-btn:hover:not(:disabled) { border-color: var(--gold); }
+.preset-btn:hover { border-color: var(--gold); }
 .preset-btn.selected {
   border-color: var(--gold-bright);
   background: var(--teal-tint);
   box-shadow: inset 2px 0 0 var(--gold-bright);
 }
-.preset-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.preset-btn.locked { opacity: 0.62; cursor: not-allowed; }
+.preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.preset-pro {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+  border: 1px solid var(--line);
+  padding: 0 4px;
+  border-radius: 2px;
+}
 .preset-name { font-size: 0.83rem; font-weight: 500; color: var(--ink); }
 .swatches { display: inline-flex; gap: 4px; }
 .swatch {
@@ -559,6 +613,209 @@ a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
   height: 12px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.mode-group {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-input);
+}
+.mode-btn {
+  padding: 7px 14px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.mode-btn:last-child { border-right: none; }
+.mode-btn:hover { color: var(--ink); background: var(--surface-alt); }
+.mode-btn.active {
+  background: var(--teal);
+  color: #f3efe6;
+}
+
+/* Miniature theme screenshot hover preview popover */
+.theme-preview-pop {
+  position: fixed;
+  z-index: 95;
+  width: 292px;
+  border-radius: 3px;
+  border: 1px solid var(--gold);
+  background: var(--surface);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+.theme-preview-pop.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.tp-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #0b0c0e;
+  border-bottom: 1px solid rgba(196, 176, 139, 0.22);
+  font-family: var(--mono);
+  font-size: 9px;
+  color: #9fa4a0;
+}
+.tp-dots { display: inline-flex; gap: 3px; }
+.tp-dots span { width: 5px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.24); }
+.tp-url {
+  flex: 1;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+.tp-stage {
+  position: relative;
+  height: 162px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 8px;
+  padding: 9px 10px 8px;
+  font-size: 8px;
+  line-height: 1.35;
+}
+.tp-topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  z-index: 4;
+}
+.tp-banner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 88px;
+  z-index: 0;
+}
+.tp-sidebar {
+  position: relative;
+  z-index: 2;
+  padding: 6px 5px;
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tp-site-title {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-search {
+  height: 11px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 6.5px;
+  opacity: 0.78;
+}
+.tp-nav { display: flex; flex-direction: column; gap: 2.5px; margin-top: 2px; }
+.tp-nav-item {
+  font-size: 7px;
+  padding: 1.5px 4px;
+  border-radius: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-sheet {
+  position: relative;
+  z-index: 2;
+  padding: 7px 9px;
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+}
+.tp-crumb {
+  font-size: 6px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+.tp-h1 {
+  font-size: 12px;
+  line-height: 1.1;
+  padding-bottom: 4px;
+  margin: 0;
+}
+.tp-tags { display: flex; gap: 4px; }
+.tp-tag {
+  font-size: 6.2px;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+.tp-lines { display: flex; flex-direction: column; gap: 3px; }
+.tp-line { height: 4px; border-radius: 1px; opacity: 0.65; }
+.tp-line-row { display: flex; gap: 4px; align-items: center; }
+.tp-link { height: 4px; width: 34px; border-radius: 1px; }
+.tp-callout {
+  margin-top: 2px;
+  padding: 4px 6px;
+  border-radius: 2px;
+  border-left: 2px solid;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+.tp-callout-title { font-size: 6.5px; font-weight: 600; letter-spacing: 0.04em; }
+.tp-caption {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tp-cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tp-cap-name {
+  font-family: var(--serif);
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+.tp-cap-mode {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.tp-cap-tag {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .color-input-row { display: flex; align-items: center; gap: 7px; }
@@ -688,7 +945,11 @@ const APP_SCRIPT = `
   function applyUiTheme(mode) {
     if (mode === 'light') document.documentElement.setAttribute('data-theme', 'light');
     else document.documentElement.removeAttribute('data-theme');
-    if (themeBtn) themeBtn.textContent = mode === 'light' ? 'Dark' : 'Light';
+    if (themeBtn) {
+      const label = mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+      themeBtn.setAttribute('aria-label', label);
+      themeBtn.setAttribute('title', label);
+    }
   }
   try { applyUiTheme(localStorage.getItem('langscape_publish_ui_theme') || 'dark'); }
   catch { applyUiTheme('dark'); }
@@ -747,7 +1008,6 @@ const APP_SCRIPT = `
     return node;
   }
 
-  let orbitUid = 0;
   function makeOrbitBtn(node) {
     node.classList.add('at-orbit-btn');
     const ns = 'http://www.w3.org/2000/svg';
@@ -757,47 +1017,21 @@ const APP_SCRIPT = `
       for (const kid of kids) n.appendChild(kid);
       return n;
     };
-    const uid = 'pub-' + (++orbitUid);
-    const maskId = 'orbit-mask-' + uid;
-    const gradId = 'orbit-fade-' + uid;
-    const innerAngles = [12, 42, 72, 102, 132, 162, 192, 222, 252, 282, 312, 342];
-    const outerAngles = [6, 28.5, 51, 73.5, 96, 118.5, 141, 163.5, 186, 208.5, 231, 253.5, 276, 298.5, 321, 343.5];
-    const makeRays = (angles, r1, r2a, r2b) => angles.map((deg, idx) => {
-      const rad = (deg * Math.PI) / 180;
-      const r2 = idx % 2 === 0 ? r2a : r2b;
-      return s('line', {
-        pathLength: 100,
-        x1: (Math.cos(rad) * r1).toFixed(1),
-        y1: (Math.sin(rad) * r1).toFixed(1),
-        x2: (Math.cos(rad) * r2).toFixed(1),
-        y2: (Math.sin(rad) * r2).toFixed(1),
-      });
-    });
-    const svg = s('svg', { class: 'at-orbit-svg', viewBox: '-150 -92 300 184', 'aria-hidden': 'true' }, [
-      s('defs', {}, [
-        s('radialGradient', { id: gradId }, [
-          s('stop', { offset: '0%', 'stop-color': '#000' }),
-          s('stop', { offset: '52%', 'stop-color': '#000' }),
-          s('stop', { offset: '100%', 'stop-color': '#fff' }),
-        ]),
-        s('mask', { id: maskId, maskUnits: 'userSpaceOnUse', x: -150, y: -92, width: 300, height: 184 }, [
-          s('rect', { x: -150, y: -92, width: 300, height: 184, fill: '#fff' }),
-          s('circle', { cx: 36, cy: -42, r: 13, fill: 'url(#' + gradId + ')' }),
-          s('circle', { cx: -36, cy: 42, r: 13, fill: 'url(#' + gradId + ')' }),
-          s('circle', { cx: -54, cy: -46, r: 15, fill: 'url(#' + gradId + ')' }),
-          s('circle', { cx: 54, cy: 46, r: 15, fill: 'url(#' + gradId + ')' }),
-        ]),
-      ]),
-      s('g', { mask: 'url(#' + maskId + ')' }, [
-        s('g', { class: 'orbit-spin-inner' }, [s('g', { class: 'orbit-lines-inner' }, makeRays(innerAngles, 26, 61, 55))]),
-        s('g', { class: 'orbit-spin-outer' }, [s('g', { class: 'orbit-lines-outer' }, makeRays(outerAngles, 55, 82, 76))]),
-      ]),
-      s('path', { class: 'orbit-arc', pathLength: 100, d: 'M28.3,-38.4 A8.5,8.5 0 1,1 39.6,-34.3' }),
-      s('path', { class: 'orbit-arc', pathLength: 100, d: 'M-28.3,38.4 A8.5,8.5 0 1,1 -39.6,34.3' }),
-      s('path', { class: 'orbit-arc orbit-arc-outer', pathLength: 100, d: 'M-56.6,-36.3 A10,10 0 1,1 -44.3,-43.4' }),
-      s('path', { class: 'orbit-arc orbit-arc-outer', pathLength: 100, d: 'M56.6,36.3 A10,10 0 1,1 44.3,43.4' }),
+    const trackRect = (cls) => s('svg', { class: 'at-orbit-track ' + cls, viewBox: '0 0 100 100', preserveAspectRatio: 'none' }, [
+      s('rect', { x: 0.5, y: 0.5, width: 99, height: 99, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
     ]);
-    node.appendChild(svg);
+    const cornerArc = (cls) => s('svg', { class: 'at-orbit-corner ' + cls, viewBox: '-20 -20 40 40' }, [
+      s('circle', { class: 'at-orbit-arc', cx: 0, cy: 0, r: 15, pathLength: 100 }),
+    ]);
+    const fx = el('span', { class: 'at-orbit-fx', 'aria-hidden': 'true' }, [
+      el('span', { class: 'at-orbit-tracks' }, [
+        trackRect('at-orbit-track-inner'),
+        trackRect('at-orbit-track-outer'),
+      ]),
+      cornerArc('at-orbit-corner-tl'),
+      cornerArc('at-orbit-corner-br'),
+    ]);
+    node.appendChild(fx);
     return node;
   }
 
@@ -844,6 +1078,7 @@ const APP_SCRIPT = `
         backgroundImage: theme.backgroundImage || '',
         customCss: theme.customCss || '',
         hideWatermark: Boolean(theme.hideWatermark),
+        defaultMode: theme.defaultMode === 'light' || theme.defaultMode === 'dark' ? theme.defaultMode : '',
       },
     };
     dirty = false;
@@ -965,7 +1200,19 @@ const APP_SCRIPT = `
         showProperties: draft.showProperties,
         exclude: draft.exclude,
       };
-      if (isPro) body.theme = draft.theme;
+      if (isPro) {
+        body.theme = draft.theme;
+      } else {
+        body.theme = {
+          preset: '',
+          accentColor: draft.theme.accentColor || '',
+          backgroundColor: draft.theme.backgroundColor || '',
+          backgroundImage: '',
+          customCss: '',
+          hideWatermark: false,
+          defaultMode: draft.theme.defaultMode || '',
+        };
+      }
       const updated = await api('/api/site', {
         method: 'PATCH',
         headers: { 'X-Langscape-Site': site.slug },
@@ -1313,20 +1560,238 @@ const APP_SCRIPT = `
     ]);
   }
 
+  const PREVIEW_THEMES = {
+    '': {
+      defaultVariant: 'dark',
+      font: 'sans',
+      light: { bg: '#ffffff', sidebar: '#f6f6f6', sheet: '#ffffff', border: '#e0e0e0', ink: '#111111', body: '#333333', muted: '#666666', accent: '#7a52e5', tagBg: 'rgba(122,82,229,0.12)', callout: '#fafafa' },
+      dark: { bg: '#1e1e1e', sidebar: '#262626', sheet: '#1e1e1e', border: '#363636', ink: '#f0f0f0', body: '#d4d4d4', muted: '#999999', accent: '#a882ff', tagBg: 'rgba(138,92,245,0.2)', callout: '#242424' },
+    },
+    'atreides': {
+      defaultVariant: 'dark',
+      font: 'serif',
+      topTrim: 'linear-gradient(90deg, #1a3129, #c4b08b, #e4d7bc, #c4b08b, #1a3129)',
+      banner: true,
+      light: { bg: '#f3efe6', sidebar: 'rgba(243,239,230,0.88)', sheet: '#faf7f0', border: 'rgba(135,109,63,0.34)', ink: '#141716', body: '#252b28', muted: '#5f6661', accent: '#876d3f', bannerBg: 'rgba(29,69,56,0.12)', tagBg: 'rgba(29,69,56,0.1)', callout: '#ece6d9' },
+      dark: { bg: '#050607', sidebar: 'rgba(8,9,10,0.88)', sheet: '#0a0b0c', border: 'rgba(196,176,139,0.26)', ink: '#e5ded0', body: '#d3cec3', muted: '#9fa4a0', accent: '#c4b08b', bannerBg: 'rgba(21,41,34,0.68)', tagBg: 'rgba(26,49,41,0.52)', callout: '#0f1112' },
+    },
+    'vellum-codex': {
+      defaultVariant: 'light',
+      font: 'serif',
+      doubleRule: true,
+      light: { bg: '#f6f0e1', sidebar: '#efe6d1', sheet: '#fbf6ea', border: '#c9b794', ink: '#2c221a', body: '#3a2d22', muted: '#6b5c49', accent: '#9b2c2c', tagBg: 'rgba(155,44,44,0.1)', callout: '#efe6d1' },
+      dark: { bg: '#18130f', sidebar: '#211a14', sheet: '#211a14', border: '#4a3a2d', ink: '#f7efe0', body: '#e5dac6', muted: '#a89882', accent: '#e4726b', tagBg: 'rgba(228,114,107,0.16)', callout: '#292018' },
+    },
+    'atlas-cartography': {
+      defaultVariant: 'light',
+      font: 'serif',
+      grid: true,
+      light: { bg: '#f7f5ed', sidebar: '#efece0', sheet: 'rgba(252,250,244,0.92)', border: '#c8c4b0', ink: '#132230', body: '#273847', muted: '#5c6c78', accent: '#116672', tagBg: 'rgba(17,102,114,0.12)', callout: '#edf2f0' },
+      dark: { bg: '#0f1b26', sidebar: '#152432', sheet: 'rgba(19,34,48,0.92)', border: '#2a4358', ink: '#edf3f7', body: '#c8d6e0', muted: '#859db0', accent: '#4bc0cc', tagBg: 'rgba(75,192,204,0.16)', callout: '#182b3a' },
+    },
+    'botanical-herbarium': {
+      defaultVariant: 'light',
+      font: 'serif',
+      bgWash: 'linear-gradient(135deg, #172e1e 0%, #24452d 50%, #16291c 100%)',
+      light: { bg: '#1d3624', sidebar: 'rgba(243,246,239,0.92)', sheet: 'rgba(250,252,247,0.95)', border: '#b8cbb8', ink: '#17261b', body: '#293b2d', muted: '#5a6e5e', accent: '#286442', tagBg: 'rgba(40,100,66,0.12)', callout: '#eaf2ea' },
+      dark: { bg: '#0d1a11', sidebar: 'rgba(19,32,23,0.9)', sheet: 'rgba(22,36,26,0.92)', border: '#314d38', ink: '#e9f2ea', body: '#c7d9ca', muted: '#88a38d', accent: '#6ec490', tagBg: 'rgba(110,196,144,0.16)', callout: '#1a2d20' },
+    },
+    'desert-astrolabe': {
+      defaultVariant: 'light',
+      font: 'serif',
+      bgWash: 'linear-gradient(155deg, #d7b686 0%, #c1945f 55%, #8a5f32 100%)',
+      light: { bg: '#c8a16d', sidebar: 'rgba(248,240,226,0.92)', sheet: 'rgba(253,248,239,0.95)', border: '#d8be92', ink: '#22180f', body: '#3b2b1c', muted: '#765e46', accent: '#8c5712', tagBg: 'rgba(140,87,18,0.12)', callout: '#f2e5ce' },
+      dark: { bg: '#17110b', sidebar: 'rgba(28,21,14,0.9)', sheet: 'rgba(34,25,16,0.92)', border: '#543f26', ink: '#f7ebd8', body: '#dfd0b8', muted: '#a99375', accent: '#e0a952', tagBg: 'rgba(224,169,82,0.18)', callout: '#2a1f14' },
+    },
+    'nordic-slate': {
+      defaultVariant: 'light',
+      font: 'sans',
+      light: { bg: '#eef3f8', sidebar: 'rgba(244,247,250,0.9)', sheet: '#ffffff', border: '#cdd9e5', ink: '#111c29', body: '#2c3d4f', muted: '#60748a', accent: '#1a5f91', tagBg: 'rgba(26,95,145,0.1)', callout: '#f2f6fa' },
+      dark: { bg: '#0f1722', sidebar: 'rgba(18,28,41,0.9)', sheet: '#15202e', border: '#273a50', ink: '#eef4fa', body: '#cbd8e6', muted: '#859bb3', accent: '#6db5e8', tagBg: 'rgba(109,181,232,0.16)', callout: '#1b293b' },
+    },
+    'celestial-observatory': {
+      defaultVariant: 'dark',
+      font: 'serif',
+      stars: true,
+      bgWash: 'radial-gradient(circle at 22% 18%, rgba(70,108,214,0.45), transparent 55%), radial-gradient(circle at 82% 84%, rgba(236,196,108,0.28), transparent 50%), #090e1d',
+      light: { bg: '#dfe4f6', sidebar: 'rgba(244,246,253,0.9)', sheet: 'rgba(250,251,255,0.94)', border: 'rgba(51,78,168,0.24)', ink: '#141a33', body: '#242c49', muted: '#596386', accent: '#334ea8', tagBg: 'rgba(51,78,168,0.12)', callout: '#eef1fb' },
+      dark: { bg: '#0b1020', sidebar: 'rgba(10,15,31,0.84)', sheet: 'rgba(14,20,40,0.88)', border: 'rgba(143,176,255,0.26)', ink: '#f4f7ff', body: '#dce4f7', muted: '#9aa7cd', accent: '#8fb0ff', tagBg: 'rgba(143,176,255,0.18)', callout: 'rgba(22,32,62,0.9)' },
+    },
+    'kyoto-ink': {
+      defaultVariant: 'light',
+      font: 'serif',
+      light: { bg: '#f7f4ec', sidebar: '#efeae0', sheet: '#fbf9f3', border: '#d8d0c0', ink: '#161411', body: '#2f2b25', muted: '#6e675d', accent: '#c23b22', tagBg: 'rgba(194,59,34,0.1)', callout: '#f1ebe0' },
+      dark: { bg: '#141210', sidebar: '#1c1916', sheet: '#1a1714', border: '#352f29', ink: '#f4efe6', body: '#d8d1c5', muted: '#9a9184', accent: '#e86850', tagBg: 'rgba(232,104,80,0.18)', callout: '#231f1b' },
+    },
+    'solarpunk-atelier': {
+      defaultVariant: 'light',
+      font: 'sans',
+      bgWash: 'linear-gradient(145deg, #dff5e7 0%, #f1faf4 52%, #e6f4ea 100%)',
+      light: { bg: '#e6f7ec', sidebar: 'rgba(255,255,255,0.74)', sheet: 'rgba(255,255,255,0.88)', border: 'rgba(23,120,86,0.24)', ink: '#0f261e', body: '#1f3f33', muted: '#4f7365', accent: '#177856', tagBg: 'rgba(23,120,86,0.12)', callout: '#eef9f2' },
+      dark: { bg: '#0c1f18', sidebar: 'rgba(15,38,30,0.86)', sheet: 'rgba(18,44,35,0.9)', border: 'rgba(94,214,168,0.24)', ink: '#eafaf2', body: '#c8e8d8', muted: '#80b09c', accent: '#5ed6a8', tagBg: 'rgba(94,214,168,0.16)', callout: '#153328' },
+    },
+    'linguist-terminal': {
+      defaultVariant: 'dark',
+      font: 'mono',
+      dots: true,
+      light: { bg: '#f4f7f9', sidebar: '#eaf0f4', sheet: '#ffffff', border: '#c5d4de', ink: '#0d1820', body: '#223440', muted: '#5a7282', accent: '#0b6e78', tagBg: 'rgba(11,110,120,0.12)', callout: '#eef5f7' },
+      dark: { bg: '#0b141b', sidebar: '#0f1c25', sheet: '#111f29', border: '#1f394a', ink: '#e5f4f8', body: '#bdd6e0', muted: '#7596a6', accent: '#36c9c6', tagBg: 'rgba(54,201,198,0.16)', callout: '#152733' },
+    },
+    'terracotta-folio': {
+      defaultVariant: 'light',
+      font: 'serif',
+      bgWash: 'linear-gradient(140deg, #d8c3a5 0%, #c6a584 55%, #b58d6b 100%)',
+      light: { bg: '#c9ad8e', sidebar: 'rgba(247,240,228,0.92)', sheet: 'rgba(252,247,239,0.95)', border: '#d6bea1', ink: '#1f140f', body: '#3b2920', muted: '#745a4c', accent: '#b54724', tagBg: 'rgba(181,71,36,0.12)', callout: '#f3e7d6' },
+      dark: { bg: '#1b120e', sidebar: 'rgba(31,20,15,0.9)', sheet: 'rgba(37,25,19,0.92)', border: '#573b2d', ink: '#f8eee3', body: '#e0cfc0', muted: '#ab9180', accent: '#e57b55', tagBg: 'rgba(229,123,85,0.18)', callout: '#2d1e17' },
+    },
+  };
+
+  let previewPop = null;
+  function ensurePreviewPop() {
+    if (previewPop) return previewPop;
+    previewPop = el('div', { class: 'theme-preview-pop', 'aria-hidden': 'true' });
+    document.body.appendChild(previewPop);
+    return previewPop;
+  }
+
+  function hideThemePreview() {
+    if (previewPop) previewPop.classList.remove('visible');
+  }
+
+  function showThemePreview(preset, anchorEl, locked) {
+    const pop = ensurePreviewPop();
+    const spec = PREVIEW_THEMES[preset.id] || PREVIEW_THEMES[''];
+    const mode = draft?.theme?.defaultMode === 'light' || draft?.theme?.defaultMode === 'dark'
+      ? draft.theme.defaultMode
+      : spec.defaultVariant;
+    const base = { ...(spec[mode] || spec.dark) };
+    if (preset.id === '' && draft?.theme?.accentColor && /^#[0-9a-f]{6}$/i.test(draft.theme.accentColor)) {
+      base.accent = draft.theme.accentColor;
+    }
+    if (preset.id === '' && draft?.theme?.backgroundColor && /^#[0-9a-f]{6}$/i.test(draft.theme.backgroundColor)) {
+      base.bg = draft.theme.backgroundColor;
+      base.sheet = draft.theme.backgroundColor;
+    }
+
+    const headFont = spec.font === 'serif' ? 'var(--serif)' : spec.font === 'mono' ? 'var(--mono)' : 'var(--sans)';
+    const stageStyles = ['background:' + base.bg, 'color:' + base.body];
+    if (spec.bgWash && (mode === 'dark' || preset.id !== 'celestial-observatory')) {
+      stageStyles.push('background:' + spec.bgWash);
+    }
+    if (spec.grid) {
+      const gridLine = mode === 'dark' ? 'rgba(75,192,204,0.08)' : 'rgba(17,102,114,0.08)';
+      stageStyles.push('background-image:linear-gradient(' + gridLine + ' 1px,transparent 1px),linear-gradient(90deg,' + gridLine + ' 1px,transparent 1px);background-size:14px 14px');
+    } else if (spec.dots) {
+      const dotColor = mode === 'dark' ? 'rgba(54,201,198,0.16)' : 'rgba(11,110,120,0.14)';
+      stageStyles.push('background-image:radial-gradient(' + dotColor + ' 1px,transparent 1px);background-size:10px 10px');
+    }
+
+    const stageChildren = [];
+    if (spec.topTrim) {
+      stageChildren.push(el('div', { class: 'tp-topbar', style: 'background:' + spec.topTrim }));
+    }
+    if (spec.banner) {
+      stageChildren.push(el('div', {
+        class: 'tp-banner',
+        style: 'background:' + base.bannerBg + ';border-left:1px solid ' + base.border + ';border-right:1px solid ' + base.border,
+      }));
+    }
+
+    const siteTitle = (draft?.title || state?.activeSite?.slug || 'Conlang Vault').slice(0, 14);
+    const sidebar = el('div', {
+      class: 'tp-sidebar',
+      style: 'background:' + base.sidebar + ';border:1px solid ' + base.border + ';color:' + base.body,
+    }, [
+      el('div', { class: 'tp-site-title', style: 'color:' + base.ink + ';font-family:' + headFont, text: siteTitle }),
+      el('div', { class: 'tp-search', style: 'background:' + base.sheet + ';border:1px solid ' + base.border + ';color:' + base.muted, text: 'Search…' }),
+      el('div', { class: 'tp-nav' }, [
+        el('div', { class: 'tp-nav-item', style: 'color:' + base.muted, text: '▾ Phonology' }),
+        el('div', { class: 'tp-nav-item', style: 'background:' + base.tagBg + ';color:' + base.accent + ';border-left:2px solid ' + base.accent, text: 'Consonants' }),
+        el('div', { class: 'tp-nav-item', style: 'color:' + base.body, text: 'Vowels' }),
+        el('div', { class: 'tp-nav-item', style: 'color:' + base.muted, text: '▸ Grammar' }),
+        el('div', { class: 'tp-nav-item', style: 'color:' + base.muted, text: '▸ Lexicon' }),
+      ]),
+    ]);
+
+    const h1Border = spec.doubleRule
+      ? 'border-bottom:3px double ' + base.border
+      : 'border-bottom:1px solid ' + base.border;
+    const sheet = el('div', {
+      class: 'tp-sheet',
+      style: 'background:' + base.sheet + ';border:1px solid ' + base.border + ';color:' + base.body,
+    }, [
+      el('div', { class: 'tp-crumb', style: 'color:' + base.muted + ';font-family:var(--mono)', text: 'HOME › PHONOLOGY' }),
+      el('div', { class: 'tp-h1', style: 'color:' + base.ink + ';font-family:' + headFont + ';' + h1Border, text: 'Consonants' }),
+      el('div', { class: 'tp-tags' }, [
+        el('span', { class: 'tp-tag', style: 'background:' + base.tagBg + ';color:' + base.accent, text: '#phonology' }),
+        el('span', { class: 'tp-tag', style: 'background:' + base.tagBg + ';color:' + base.accent, text: '#ipa' }),
+      ]),
+      el('div', { class: 'tp-lines' }, [
+        el('div', { class: 'tp-line-row' }, [
+          el('span', { class: 'tp-line', style: 'width:56%;background:' + base.body }),
+          el('span', { class: 'tp-link', style: 'background:' + base.accent }),
+        ]),
+        el('div', { class: 'tp-line', style: 'width:88%;background:' + base.body }),
+        el('div', { class: 'tp-line', style: 'width:70%;background:' + base.muted }),
+      ]),
+      el('div', {
+        class: 'tp-callout',
+        style: 'background:' + base.callout + ';border-left-color:' + base.accent,
+      }, [
+        el('div', { class: 'tp-callout-title', style: 'color:' + base.accent, text: 'Sound Change · Lenition' }),
+        el('div', { class: 'tp-line', style: 'width:78%;background:' + base.body }),
+        el('div', { class: 'tp-line', style: 'width:52%;background:' + base.muted }),
+      ]),
+    ]);
+
+    stageChildren.push(sidebar, sheet);
+
+    pop.replaceChildren(
+      el('div', { class: 'tp-chrome' }, [
+        el('span', { class: 'tp-dots' }, [el('span'), el('span'), el('span')]),
+        el('span', { class: 'tp-url', text: 'langscape.dev/sites/' + (state?.activeSite?.slug || 'demo') }),
+        el('span', { text: mode === 'light' ? '☀' : '☾' }),
+      ]),
+      el('div', { class: 'tp-stage', style: stageStyles.join(';') }, stageChildren),
+      el('div', { class: 'tp-caption' }, [
+        el('div', { class: 'tp-cap-row' }, [
+          el('span', { class: 'tp-cap-name', text: preset.name }),
+          el('span', { class: 'tp-cap-mode', text: (locked ? 'Pro · ' : '') + (mode === 'light' ? 'Light' : 'Dark') }),
+        ]),
+        el('div', { class: 'tp-cap-tag', text: preset.tagline || '' }),
+      ]),
+    );
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 292;
+    const popH = 248;
+    let left = rect.left + (rect.width - popW) / 2;
+    left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
+    let top = rect.top - popH - 10;
+    if (top < 12) top = Math.min(window.innerHeight - popH - 12, rect.bottom + 10);
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+    pop.classList.add('visible');
+  }
+
   function renderAppearanceTab() {
     const site = state.activeSite;
     const isPro = site.plan === 'paid';
     const manifest = site.vaultManifest || { images: [] };
     const manifestImages = Array.isArray(manifest.images) ? manifest.images : [];
     const presets = state.presets || site.presets || [];
-    const allPresets = [{ id: '', name: 'Default', swatches: ['#faf8f8', '#284b63', '#84a59d'] }, ...presets];
+    const allPresets = [{
+      id: '',
+      name: 'Obsidian Default',
+      tagline: 'Obsidian’s clean built-in workspace theme in dark & light modes, customizable with your own accent and background colors.',
+      swatches: ['#1e1e1e', '#262626', '#8a5cf5'],
+    }, ...presets];
 
     function colorField(labelText, key, fallbackHex) {
       const hexVal = draft.theme[key] || '';
       const picker = el('input', {
         type: 'color',
         value: /^#[0-9a-f]{6}$/i.test(hexVal) ? hexVal : fallbackHex,
-        disabled: !isPro,
         oninput: (e) => {
           draft.theme[key] = e.target.value;
           textIn.value = e.target.value;
@@ -1338,7 +1803,6 @@ const APP_SCRIPT = `
         value: hexVal,
         placeholder: 'Auto',
         maxlength: 7,
-        disabled: !isPro,
         oninput: (e) => {
           draft.theme[key] = e.target.value.trim();
           if (/^#[0-9a-f]{6}$/i.test(draft.theme[key])) picker.value = draft.theme[key];
@@ -1353,7 +1817,6 @@ const APP_SCRIPT = `
           hexVal ? el('button', {
             class: 'btn btn-ghost btn-sm',
             type: 'button',
-            disabled: !isPro,
             text: 'Clear',
             onclick: () => { draft.theme[key] = ''; dirty = true; render(); },
           }) : null,
@@ -1367,11 +1830,17 @@ const APP_SCRIPT = `
     }
 
     const cssCounter = el('span', { class: 'help', text: new TextEncoder().encode(draft.theme.customCss || '').length + ' / 16,384 bytes' });
-    const hasAdvanced = Boolean(draft.theme.accentColor || draft.theme.backgroundColor || draft.theme.backgroundImage || draft.theme.customCss);
+    const hasProAdvanced = Boolean(draft.theme.backgroundImage || draft.theme.customCss);
+
+    const modeOptions = [
+      { value: '', label: 'System' },
+      { value: 'dark', label: 'Dark' },
+      { value: 'light', label: 'Light' },
+    ];
 
     return el('section', { class: 'card' }, [
       !isPro ? el('div', { class: 'banner banner-info', style: 'margin-bottom:16px' }, [
-        el('span', { text: 'Themes, custom CSS, and watermark removal require Pro.' }),
+        el('span', { text: 'Free sites include Obsidian Default, custom accent & background colors, and default light/dark mode. Hover any theme to preview; upgrade to Pro to unlock all 11 themes.' }),
         el('button', {
           class: 'btn btn-gold btn-sm',
           type: 'button',
@@ -1379,55 +1848,92 @@ const APP_SCRIPT = `
           onclick: () => { activeTab = 'account'; render(); },
         }),
       ]) : null,
-      el('div', { class: 'field' }, [
-        el('label', { text: 'Theme Preset' }),
-        el('div', { class: 'preset-grid' }, allPresets.map(p => el('button', {
-          type: 'button',
-          class: 'preset-btn' + (draft.theme.preset === p.id ? ' selected' : ''),
-          disabled: !isPro,
-          title: p.tagline || p.name,
-          onclick: () => { draft.theme.preset = p.id; dirty = true; render(); },
-        }, [
-          el('span', { class: 'swatches' }, (p.swatches || []).map(c => el('span', { class: 'swatch', style: 'background:' + c }))),
-          el('span', { class: 'preset-name', text: p.name }),
-        ]))),
-      ]),
-      el('label', { class: 'check-row', style: 'margin-top:14px' }, [
-        el('input', {
-          type: 'checkbox',
-          checked: draft.theme.hideWatermark,
-          disabled: !isPro,
-          onchange: (e) => { draft.theme.hideWatermark = e.target.checked; markDirty(); },
-        }),
-        el('span', { text: 'Hide “Made with Langscape” watermark' }),
-      ]),
-      el('details', { class: 'subtle', open: hasAdvanced ? 'open' : null }, [
-        el('summary', { text: 'Advanced styling (colors, background, CSS)' }),
-        el('div', { class: 'field-grid' }, [
-          colorField('Accent Color', 'accentColor', '#c4b08b'),
-          colorField('Background Color', 'backgroundColor', '#050607'),
-        ]),
-        el('div', { class: 'field', style: 'margin-top:14px' }, [
-          el('label', { text: 'Background Image (from vault)' }),
-          el('select', {
-            disabled: !isPro,
-            onchange: (e) => { draft.theme.backgroundImage = e.target.value; markDirty(); },
-          }, bgOptions),
-        ]),
+      el('div', { class: 'section-block' }, [
         el('div', { class: 'field' }, [
-          el('label', { text: 'Custom CSS' }),
-          el('textarea', {
-            class: 'mono',
+          el('label', { text: 'Default Color Mode' }),
+          el('div', { class: 'mode-group', role: 'group', 'aria-label': 'Default site color mode' }, modeOptions.map(opt => el('button', {
+            type: 'button',
+            class: 'mode-btn' + ((draft.theme.defaultMode || '') === opt.value ? ' active' : ''),
+            'aria-pressed': (draft.theme.defaultMode || '') === opt.value ? 'true' : 'false',
+            text: opt.label,
+            onclick: () => { draft.theme.defaultMode = opt.value; dirty = true; render(); },
+          }))),
+          el('p', { class: 'help', text: 'Sets whether first-time visitors see Light mode, Dark mode, or their device preference.' }),
+        ]),
+        el('div', { class: 'field-grid', style: 'margin-top:14px' }, [
+          colorField('Accent Color', 'accentColor', '#8a5cf5'),
+          colorField('Background Color', 'backgroundColor', '#1e1e1e'),
+        ]),
+      ]),
+      el('div', { class: 'section-block' }, [
+        el('div', { class: 'field' }, [
+          el('label', { text: 'Theme Preset (hover to preview)' }),
+          el('div', { class: 'preset-grid' }, allPresets.map(p => {
+            const locked = !isPro && p.id !== '';
+            const btn = el('button', {
+              type: 'button',
+              class: 'preset-btn' + (draft.theme.preset === p.id ? ' selected' : '') + (locked ? ' locked' : ''),
+              'aria-disabled': locked ? 'true' : null,
+              onclick: () => {
+                if (locked) {
+                  setBanner('info', p.name + ' requires Pro. Upgrade in the Account tab to unlock all 11 designer themes.');
+                  return;
+                }
+                draft.theme.preset = p.id;
+                dirty = true;
+                render();
+              },
+              onfocus: (e) => showThemePreview(p, e.currentTarget, locked),
+              onblur: hideThemePreview,
+            }, [
+              el('div', { class: 'preset-head' }, [
+                el('span', { class: 'swatches' }, (p.swatches || []).map(c => el('span', { class: 'swatch', style: 'background:' + c }))),
+                locked ? el('span', { class: 'preset-pro', text: 'Pro' }) : null,
+              ]),
+              el('span', { class: 'preset-name', text: p.name }),
+            ]);
+            return el('div', {
+              class: 'preset-item',
+              onmouseenter: () => showThemePreview(p, btn, locked),
+              onmouseleave: hideThemePreview,
+            }, [btn]);
+          })),
+        ]),
+      ]),
+      el('div', { class: 'section-block' }, [
+        el('label', { class: 'check-row', style: 'margin:0' }, [
+          el('input', {
+            type: 'checkbox',
+            checked: draft.theme.hideWatermark,
             disabled: !isPro,
-            value: draft.theme.customCss,
-            placeholder: '/* Optional custom CSS rules */',
-            oninput: (e) => {
-              draft.theme.customCss = e.target.value;
-              cssCounter.textContent = new TextEncoder().encode(draft.theme.customCss).length + ' / 16,384 bytes';
-              markDirty();
-            },
+            onchange: (e) => { draft.theme.hideWatermark = e.target.checked; markDirty(); },
           }),
-          cssCounter,
+          el('span', { text: isPro ? 'Hide “Made with Langscape” watermark' : 'Hide “Made with Langscape” watermark (Pro)' }),
+        ]),
+        el('details', { class: 'subtle', open: hasProAdvanced ? 'open' : null }, [
+          el('summary', { text: isPro ? 'Advanced Pro styling (background image, custom CSS)' : 'Advanced Pro styling (background image, custom CSS — Pro)' }),
+          el('div', { class: 'field' }, [
+            el('label', { text: 'Background Image (from vault)' }),
+            el('select', {
+              disabled: !isPro,
+              onchange: (e) => { draft.theme.backgroundImage = e.target.value; markDirty(); },
+            }, bgOptions),
+          ]),
+          el('div', { class: 'field' }, [
+            el('label', { text: 'Custom CSS' }),
+            el('textarea', {
+              class: 'mono',
+              disabled: !isPro,
+              value: draft.theme.customCss,
+              placeholder: '/* Optional custom CSS rules */',
+              oninput: (e) => {
+                draft.theme.customCss = e.target.value;
+                cssCounter.textContent = new TextEncoder().encode(draft.theme.customCss).length + ' / 16,384 bytes';
+                markDirty();
+              },
+            }),
+            cssCounter,
+          ]),
         ]),
       ]),
     ]);
@@ -1777,7 +2283,10 @@ ${ATREIDES_FONT_PRELOADS}
     </a>
     <div class="topbar-right">
       <span id="topbar-user"></span>
-      <button id="theme-toggle" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme">Light</button>
+      <button id="theme-toggle" class="darkmode" type="button" aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="dayIcon" viewBox="0 0 35 35" aria-hidden="true"><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5 S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5 C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6 C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9 c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44 l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5 c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06 L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2 C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29 c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7 C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5 c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"/></svg>
+        <svg class="nightIcon" viewBox="0 0 100 100" aria-hidden="true"><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571 C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23 c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369 c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65 c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"/></svg>
+      </button>
     </div>
   </header>
   <div id="app"></div>

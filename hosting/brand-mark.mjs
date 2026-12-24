@@ -57,152 +57,158 @@ export const ATREIDES_LINK_HOVER_CSS = `
 }
 `;
 
-// Shared large-button orbital gold-line & clockwise 3/4-circle hover animation.
-// Unhovered: completely invisible. Hovered: inner & outer lines sprout outward and
-// rotate clockwise at two speeds, fading smoothly as they pass through each 3/4 circle
-// via an SVG radial mask; 3/4 circles draw clockwise without touching the button.
+// Shared large-button orbital gold-line & corner loading-spinner 3/4-circle hover animation.
+// Unhovered: completely invisible. Hovered: inner & outer rectangular gold tracks emerge
+// and orbit clockwise at two speeds around the button perimeter, smoothly fading out/in
+// through the top-left & bottom-right 3/4 corner circles via dual radial masks; corner arcs
+// sweep clockwise into place like a loading spinner with ends hovering clear of button edges.
 export const ATREIDES_ORBIT_BTN_CSS = `
 .at-orbit-btn {
   position: relative;
   isolation: isolate;
   overflow: visible;
 }
-.at-orbit-svg {
+.at-orbit-fx {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 300px;
-  height: 184px;
-  transform: translate(-50%, -50%);
+  inset: 0;
   pointer-events: none;
-  overflow: visible;
   z-index: -1;
+  overflow: visible;
 }
-.at-orbit-svg .orbit-arc {
+.at-orbit-tracks {
+  position: absolute;
+  inset: -24px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.95, 0.86);
+  transition:
+    opacity 0.28s ease,
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  mask-image:
+    radial-gradient(circle 22px at 24px 24px, transparent 0%, transparent 56%, #000 100%),
+    radial-gradient(circle 22px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 56%, #000 100%);
+  mask-composite: intersect;
+  -webkit-mask-image:
+    radial-gradient(circle 22px at 24px 24px, transparent 0%, transparent 56%, #000 100%),
+    radial-gradient(circle 22px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 56%, #000 100%);
+  -webkit-mask-composite: source-in;
+}
+.at-orbit-track {
+  position: absolute;
+  fill: none;
+  overflow: visible;
+}
+.at-orbit-track-inner {
+  inset: 17px;
+  width: calc(100% - 34px);
+  height: calc(100% - 34px);
+}
+.at-orbit-track-outer {
+  inset: 11px;
+  width: calc(100% - 22px);
+  height: calc(100% - 22px);
+}
+.at-orbit-track-inner rect {
+  stroke: var(--gold-bright, #e4d7bc);
+  stroke-width: 1px;
+  stroke-linecap: round;
+  stroke-dasharray: 26 24;
+  stroke-dashoffset: 0;
+  opacity: 0.84;
+}
+.at-orbit-track-outer rect {
+  stroke: var(--gold, #c4b08b);
+  stroke-width: 0.85px;
+  stroke-linecap: round;
+  stroke-dasharray: 12 38;
+  stroke-dashoffset: -14;
+  opacity: 0.6;
+}
+.at-orbit-corner {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  overflow: visible;
+  pointer-events: none;
+}
+.at-orbit-corner-tl {
+  top: -20px;
+  left: -20px;
+}
+.at-orbit-corner-br {
+  bottom: -20px;
+  right: -20px;
+}
+.at-orbit-arc {
   fill: none;
   stroke: var(--gold-bright, #e4d7bc);
-  stroke-width: 1;
+  stroke-width: 1.05;
   stroke-linecap: round;
-  stroke-dasharray: 100 104;
-  stroke-dashoffset: 100;
+  stroke-dasharray: 64 100;
+  stroke-dashoffset: 64;
   opacity: 0;
+  filter: drop-shadow(0 0 1.5px rgba(228, 215, 188, 0.35));
   transition:
-    stroke-dashoffset 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.26s ease;
+    stroke-dashoffset 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.72s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
 }
-.at-orbit-svg .orbit-arc-outer {
-  stroke: var(--gold, #c4b08b);
-  stroke-width: 0.9;
-  transition-delay: 0.06s;
+.at-orbit-corner-tl .at-orbit-arc {
+  transform: rotate(-100deg);
 }
-.at-orbit-svg .orbit-spin-inner,
-.at-orbit-svg .orbit-spin-outer {
-  transform-origin: 0px 0px;
+.at-orbit-corner-br .at-orbit-arc {
+  transform: rotate(80deg);
 }
-.at-orbit-svg .orbit-lines-inner line {
-  stroke: var(--gold-bright, #e4d7bc);
-  stroke-width: 0.85;
-  stroke-linecap: round;
-  stroke-dasharray: 100 104;
-  stroke-dashoffset: 100;
-  opacity: 0;
-  transition:
-    stroke-dashoffset 0.44s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.25s ease;
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-tracks {
+  opacity: 1;
+  transform: scale(1);
 }
-.at-orbit-svg .orbit-lines-outer line {
-  stroke: var(--gold, #c4b08b);
-  stroke-width: 0.72;
-  stroke-linecap: round;
-  stroke-dasharray: 100 104;
-  stroke-dashoffset: 100;
-  opacity: 0;
-  transition:
-    stroke-dashoffset 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.08s,
-    opacity 0.3s ease 0.08s;
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner rect {
+  animation: at-orbit-rect-cw 11s linear infinite;
 }
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-arc {
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer rect {
+  animation: at-orbit-rect-cw-outer 21s linear infinite;
+}
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-arc {
   stroke-dashoffset: 0;
-  opacity: 0.88;
+  opacity: 0.92;
 }
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-arc-outer {
-  opacity: 0.72;
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-corner-tl .at-orbit-arc {
+  transform: rotate(110deg);
 }
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-lines-inner line {
-  stroke-dashoffset: 0;
-  opacity: 0.76;
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-corner-br .at-orbit-arc {
+  transform: rotate(290deg);
 }
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-lines-outer line {
-  stroke-dashoffset: 0;
-  opacity: 0.56;
+@keyframes at-orbit-rect-cw {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
 }
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-spin-inner {
-  animation: at-btn-orbit-cw 22s linear infinite;
-}
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .orbit-spin-outer {
-  animation: at-btn-orbit-cw 44s linear infinite;
-}
-@keyframes at-btn-orbit-cw {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+@keyframes at-orbit-rect-cw-outer {
+  from { stroke-dashoffset: -14; }
+  to { stroke-dashoffset: -114; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .at-orbit-svg { display: none; }
+  .at-orbit-fx { display: none; }
 }
 `;
 
-export function orbitButtonSvg(uid = 'atbtn1') {
-  const maskId = `orbit-mask-${uid}`;
-  const gradId = `orbit-fade-${uid}`;
-  // 12 inner rays (r: 28 -> 62) crossing inner 3/4 circles at r ≈ 55.3
-  const innerAngles = [12, 42, 72, 102, 132, 162, 192, 222, 252, 282, 312, 342];
-  const innerLines = innerAngles.map((deg, idx) => {
-    const rad = (deg * Math.PI) / 180;
-    const r1 = 26;
-    const r2 = idx % 2 === 0 ? 61 : 55;
-    const x1 = (Math.cos(rad) * r1).toFixed(1);
-    const y1 = (Math.sin(rad) * r1).toFixed(1);
-    const x2 = (Math.cos(rad) * r2).toFixed(1);
-    const y2 = (Math.sin(rad) * r2).toFixed(1);
-    return `<line pathLength="100" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
-  }).join('');
-  // 16 outer rays (r: 56 -> 82) crossing outer 3/4 circles at r ≈ 70.9
-  const outerAngles = [6, 28.5, 51, 73.5, 96, 118.5, 141, 163.5, 186, 208.5, 231, 253.5, 276, 298.5, 321, 343.5];
-  const outerLines = outerAngles.map((deg, idx) => {
-    const rad = (deg * Math.PI) / 180;
-    const r1 = 55;
-    const r2 = idx % 2 === 0 ? 82 : 76;
-    const x1 = (Math.cos(rad) * r1).toFixed(1);
-    const y1 = (Math.sin(rad) * r1).toFixed(1);
-    const x2 = (Math.cos(rad) * r2).toFixed(1);
-    const y2 = (Math.sin(rad) * r2).toFixed(1);
-    return `<line pathLength="100" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
-  }).join('');
-
+export function orbitButtonSvg(_uid = 'atbtn1') {
   return (
-    `<svg class="at-orbit-svg" viewBox="-150 -92 300 184" aria-hidden="true">` +
-    `<defs>` +
-      `<radialGradient id="${gradId}">` +
-        `<stop offset="0%" stop-color="#000"/>` +
-        `<stop offset="52%" stop-color="#000"/>` +
-        `<stop offset="100%" stop-color="#fff"/>` +
-      `</radialGradient>` +
-      `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="-150" y="-92" width="300" height="184">` +
-        `<rect x="-150" y="-92" width="300" height="184" fill="#fff"/>` +
-        `<circle cx="36" cy="-42" r="13" fill="url(#${gradId})"/>` +
-        `<circle cx="-36" cy="42" r="13" fill="url(#${gradId})"/>` +
-        `<circle cx="-54" cy="-46" r="15" fill="url(#${gradId})"/>` +
-        `<circle cx="54" cy="46" r="15" fill="url(#${gradId})"/>` +
-      `</mask>` +
-    `</defs>` +
-    `<g mask="url(#${maskId})">` +
-      `<g class="orbit-spin-inner"><g class="orbit-lines-inner">${innerLines}</g></g>` +
-      `<g class="orbit-spin-outer"><g class="orbit-lines-outer">${outerLines}</g></g>` +
-    `</g>` +
-    `<path class="orbit-arc" pathLength="100" d="M28.3,-38.4 A8.5,8.5 0 1,1 39.6,-34.3"/>` +
-    `<path class="orbit-arc" pathLength="100" d="M-28.3,38.4 A8.5,8.5 0 1,1 -39.6,34.3"/>` +
-    `<path class="orbit-arc orbit-arc-outer" pathLength="100" d="M-56.6,-36.3 A10,10 0 1,1 -44.3,-43.4"/>` +
-    `<path class="orbit-arc orbit-arc-outer" pathLength="100" d="M56.6,36.3 A10,10 0 1,1 44.3,43.4"/>` +
-    `</svg>`
+    `<span class="at-orbit-fx" aria-hidden="true">` +
+      `<span class="at-orbit-tracks">` +
+        `<svg class="at-orbit-track at-orbit-track-inner" viewBox="0 0 100 100" preserveAspectRatio="none">` +
+          `<rect x="0.5" y="0.5" width="99" height="99" pathLength="100" vector-effect="non-scaling-stroke"/>` +
+        `</svg>` +
+        `<svg class="at-orbit-track at-orbit-track-outer" viewBox="0 0 100 100" preserveAspectRatio="none">` +
+          `<rect x="0.5" y="0.5" width="99" height="99" pathLength="100" vector-effect="non-scaling-stroke"/>` +
+        `</svg>` +
+      `</span>` +
+      `<svg class="at-orbit-corner at-orbit-corner-tl" viewBox="-20 -20 40 40">` +
+        `<circle class="at-orbit-arc" cx="0" cy="0" r="15" pathLength="100"/>` +
+      `</svg>` +
+      `<svg class="at-orbit-corner at-orbit-corner-br" viewBox="-20 -20 40 40">` +
+        `<circle class="at-orbit-arc" cx="0" cy="0" r="15" pathLength="100"/>` +
+      `</svg>` +
+    `</span>`
   );
 }

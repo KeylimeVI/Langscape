@@ -296,13 +296,16 @@ function glossRenderer() {
   return defaultGlossRenderer;
 }
 
-export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true, renderGloss, fontCatalog } = {}) {
+export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true, renderGloss, fontCatalog, defaultMode = '' } = {}) {
   const doc = parse(html);
   const root = doc.childNodes.find(node => node.tagName === 'html');
   const head = root.childNodes.find(node => node.tagName === 'head');
   const body = root.childNodes.find(node => node.tagName === 'body');
   const title = head.childNodes.find(node => node.tagName === 'title');
   root.attrs = [{ name: 'lang', value: 'en' }];
+  if (defaultMode === 'dark' || defaultMode === 'light') {
+    root.attrs.push({ name: 'saved-theme', value: defaultMode });
+  }
   head.attrs = [];
   body.attrs = body.attrs.filter(a => ['data-slug', 'data-basepath'].includes(a.name));
   // Replace trusted gloss fences (including nested and transcluded blocks)
@@ -375,13 +378,49 @@ async function homepageSlug(homepage) {
   return targetSlug && counts.get(targetSlug) === 1 ? targetSlug : null;
 }
 
+function patchDarkmodePrescript(buf, defaultMode, prefix) {
+  let code = buf.toString('utf8');
+  const storageKey = JSON.stringify(prefix ? `theme:${prefix}` : 'theme');
+  if (prefix) {
+    code = code
+      .replace('localStorage.getItem("theme")', `localStorage.getItem(${storageKey})`)
+      .replaceAll('localStorage.setItem("theme",', `localStorage.setItem(${storageKey},`);
+  }
+  if (defaultMode === 'dark' || defaultMode === 'light') {
+    code = code.replace(
+      'window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"',
+      JSON.stringify(defaultMode),
+    );
+  }
+  return Buffer.from(code, 'utf8');
+}
+
 async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile = null, homepage = null } = {}) {
   const limits = limitsForPlan(plan);
   const prefix = new URL(`https://${baseUrl}`).pathname.replace(/\/$/, '');
   const isPaid = plan === 'paid';
-  const activeTheme = isPaid && theme ? theme : null;
+  const defaultMode = theme?.defaultMode === 'dark' || theme?.defaultMode === 'light' ? theme.defaultMode : '';
+  const activeTheme = isPaid
+    ? {
+        preset: theme?.preset || '',
+        accentColor: theme?.accentColor || '',
+        backgroundColor: theme?.backgroundColor || '',
+        backgroundImage: theme?.backgroundImage || '',
+        customCss: theme?.customCss || '',
+        hideWatermark: theme?.hideWatermark === true,
+        defaultMode,
+      }
+    : {
+        preset: '',
+        accentColor: theme?.accentColor || '',
+        backgroundColor: theme?.backgroundColor || '',
+        backgroundImage: '',
+        customCss: '',
+        hideWatermark: false,
+        defaultMode,
+      };
   const activeBgFile = isPaid && bgFile ? bgFile : null;
-  const showWatermark = !(isPaid && activeTheme?.hideWatermark === true);
+  const showWatermark = !(isPaid && activeTheme.hideWatermark === true);
   const memoryFiles = Object.create(null);
 
   // Copy ONLY trusted executable scripts compiled during the offline image build.
@@ -396,7 +435,10 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   };
 
   for (const [name, data] of Object.entries(scripts.files)) {
-    addMemory(name, data);
+    const outBuf = name.startsWith('prescript-')
+      ? patchDarkmodePrescript(data, defaultMode, prefix)
+      : data;
+    addMemory(name, outBuf);
   }
   addMemory('static/fetch-data.js', Buffer.from(
     `window.fetchData=fetch(${JSON.stringify(`${prefix}/static/contentIndex.json`)}).then(r=>r.ok?r.json():{}).catch(()=>({}));var fetchData=window.fetchData;\n`,
@@ -404,20 +446,18 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   addMemory('static/hosted.css', HOSTED_CSS);
 
   let hasThemeStylesheet = false;
-  if (activeTheme) {
-    const preset = activeTheme.preset ? getThemePreset(activeTheme.preset) : null;
-    for (const assetName of preset?.assets ?? []) {
-      if (!THEME_ASSET_NAME.test(assetName)) throw new Error('Invalid theme asset name');
-      addMemory(`static/theme-assets/${assetName}`, await readFile(join(THEME_ASSETS_DIR, assetName)));
-    }
-    if (activeBgFile) {
-      addMemory(`static/${activeBgFile.filename}`, Buffer.from(activeBgFile.bytes));
-    }
-    const themeCss = buildThemeCss(activeTheme, preset, activeBgFile?.filename ?? '');
-    if (themeCss) {
-      addMemory('static/theme.css', Buffer.from(themeCss, 'utf8'));
-      hasThemeStylesheet = true;
-    }
+  const preset = activeTheme.preset ? getThemePreset(activeTheme.preset) : null;
+  for (const assetName of preset?.assets ?? []) {
+    if (!THEME_ASSET_NAME.test(assetName)) throw new Error('Invalid theme asset name');
+    addMemory(`static/theme-assets/${assetName}`, await readFile(join(THEME_ASSETS_DIR, assetName)));
+  }
+  if (activeBgFile) {
+    addMemory(`static/${activeBgFile.filename}`, Buffer.from(activeBgFile.bytes));
+  }
+  const themeCss = buildThemeCss(activeTheme, preset, activeBgFile?.filename ?? '');
+  if (themeCss) {
+    addMemory('static/theme.css', Buffer.from(themeCss, 'utf8'));
+    hasThemeStylesheet = true;
   }
 
   const styles = [];
@@ -467,11 +507,11 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
 
   const fontCatalog = loadGlossFontCatalog();
   const renderGloss = createGlossRenderer(fontCatalog);
-  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect, renderGloss, fontCatalog };
+  return { prefix, showWatermark, defaultMode, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect, renderGloss, fontCatalog };
 }
 
 export async function siteZip(baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect, renderGloss, fontCatalog } =
+  const { prefix, showWatermark, defaultMode, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect, renderGloss, fontCatalog } =
     await prepareSiteAssets(baseUrl, opts);
   const files = Object.assign(Object.create(null), memoryFiles);
   let size = initialSize;
@@ -482,7 +522,7 @@ export async function siteZip(baseUrl, opts = {}) {
     const raw = await readFile(`public/${page}`, 'utf8');
     const cleaned = page === 'index.html' && homepageRedirect
       ? homepageRedirect
-      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog }));
+      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog, defaultMode }));
     size += cleaned.length;
     if (size > limits.outputLimit) throw new SiteTooLarge();
     files[page] = cleaned;
@@ -530,7 +570,7 @@ function buildCentralRecord(nameBuf, flags, crc, size, localOffset) {
 }
 
 export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect, renderGloss, fontCatalog } =
+  const { prefix, showWatermark, defaultMode, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect, renderGloss, fontCatalog } =
     await prepareSiteAssets(baseUrl, opts);
   const fh = await open(outPath, 'wx');
   try {
@@ -610,7 +650,7 @@ export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
       const raw = await readFile(`public/${page}`, 'utf8');
       const cleaned = page === 'index.html' && homepageRedirect
         ? homepageRedirect
-        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog }));
+        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog, defaultMode }));
       await addBufferEntry(page, cleaned);
     }
     for (const item of diskFiles) {

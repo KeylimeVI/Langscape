@@ -410,6 +410,9 @@ export async function quartzArchive(
       backgroundImage,
       customCss: themeBundle.theme.customCss.slice(0, CUSTOM_CSS_LIMIT),
       hideWatermark: Boolean(themeBundle.theme.hideWatermark),
+      defaultMode: themeBundle.theme.defaultMode === "light" || themeBundle.theme.defaultMode === "dark"
+        ? themeBundle.theme.defaultMode
+        : "",
     };
     if (hasCustomTheme(payload)) {
       archive["langscape-theme.json"] = strToU8(JSON.stringify(payload, null, 2) + "\n");

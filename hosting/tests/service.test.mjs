@@ -144,10 +144,11 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
       backgroundImage: '',
       customCss: 'article h1 { letter-spacing: 0.04em; }',
       hideWatermark: true,
+      defaultMode: 'light',
     }),
   });
 
-  // Free plan sends plan=free to runner and does not persist paid theme.
+  // Free plan sends plan=free to runner, keeps free accent/background/defaultMode, and strips paid-only fields.
   let seenPlan = '';
   const freePub = await upload('publish', listing, async req => {
     seenPlan = new URL(req.url).searchParams.get('plan');
@@ -158,6 +159,10 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   const afterFree = await (await request('/api/site', { headers: auth })).json();
   assert.equal(afterFree.theme.preset, '');
   assert.equal(afterFree.theme.hideWatermark, false);
+  assert.equal(afterFree.theme.customCss, '');
+  assert.equal(afterFree.theme.accentColor, '#7c2d12');
+  assert.equal(afterFree.theme.backgroundColor, '#f5efe2');
+  assert.equal(afterFree.theme.defaultMode, 'light');
 
   // Upgrade to paid plan: sends plan=paid, returns paid limits, and persists sanitized theme.
   await env.DB.prepare("UPDATE sites SET plan='paid' WHERE slug='alpha'").run();

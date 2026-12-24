@@ -91,6 +91,13 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
   assert.match(html, /@font-face/);
   assert.match(html, /\/assets\/fonts\/marcellus\.woff2/);
   assert.match(html, /class="brand-mark"/);
+  assert.match(html, /class="darkmode"/);
+  assert.match(html, /class="dayIcon"/);
+  assert.match(html, /class="nightIcon"/);
+  assert.match(html, /at-orbit-fx/);
+  assert.match(html, /theme-preview-pop/);
+  assert.match(html, /Obsidian Default/);
+  assert.match(html, /Default Color Mode/);
   assert.match(html, /pub-banner-fall-near/);
   assert.match(html, /pub-banner-fall-far/);
   assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
@@ -159,7 +166,7 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
   assert.equal(createdRes.status, 201);
   const { site } = await createdRes.json();
 
-  // Save site settings (free plan blocks theme, allows content/catalogue settings)
+  // Save site settings (free plan blocks Pro-only preset/CSS/watermark, allows accent/background/defaultMode)
   const badTheme = await request('/api/site', {
     method: 'PATCH',
     headers: webHeaders(webCookie, { 'Content-Type': 'application/json', 'X-Langscape-Site': site.slug }),
@@ -179,6 +186,12 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
       homepage: 'Start.md',
       showProperties: false,
       exclude: ['Private/', 'Draft.md'],
+      theme: {
+        preset: '',
+        accentColor: '#2563eb',
+        backgroundColor: '#12151c',
+        defaultMode: 'light',
+      },
     }),
   });
   assert.equal(patchFree.status, 200);
@@ -187,6 +200,10 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
   assert.equal(freeUpdated.homepage, 'Start.md');
   assert.equal(freeUpdated.showProperties, false);
   assert.deepEqual(freeUpdated.exclude, ['Draft.md', 'Private/']);
+  assert.equal(freeUpdated.theme.preset, '');
+  assert.equal(freeUpdated.theme.accentColor, '#2563eb');
+  assert.equal(freeUpdated.theme.backgroundColor, '#12151c');
+  assert.equal(freeUpdated.theme.defaultMode, 'light');
   assert(freeUpdated.settingsUpdated > 0);
 
   // Upgrade account to Pro and save Atreides theme + vault background path + rename slug

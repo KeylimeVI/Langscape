@@ -65,11 +65,11 @@
     <circle cx="228" cy="-222" r="2" fill="#e6dac0" stroke="none"/>
     <circle cx="244" cy="-196" r="2" fill="#e6dac0" stroke="none"/>
     <circle cx="276" cy="-152" r="2.2" fill="#e6dac0" stroke="none"/>
-    <!-- Lower-left intersecting geometric arc and chord -->
+    <!-- Lower-left intersecting geometric arc and radial pointer -->
     <path d="M-276 164V274H-168"/>
-    <path d="M-246 218A28 28 0 1 1-212 248"/>
-    <path d="M-266 236l34-34"/>
-    <circle cx="-232" cy="202" r="1.8" fill="#e6dac0" stroke="none"/>
+    <path d="M-247.1 228.7A26 26 0 1 1-228.7 247.1"/>
+    <path d="M-222 222L-258 258"/>
+    <circle cx="-222" cy="222" r="2" fill="#e6dac0" stroke="none"/>
     <circle cx="-276" cy="164" r="2.2" fill="#e6dac0" stroke="none"/>
     <circle cx="-276" cy="274" r="2.4" fill="#e6dac0" stroke="none"/>
     <circle cx="-168" cy="274" r="2.2" fill="#e6dac0" stroke="none"/>

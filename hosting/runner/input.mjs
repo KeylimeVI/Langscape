@@ -192,7 +192,7 @@ function validateViewFile(path, bytes) {
 function validateThemeConfig(rawBytes, bgPaths) {
   requireValid(rawBytes.byteLength <= 32_768);
   const raw = JSON.parse(utf8.decode(rawBytes));
-  requireValid(exactKeys(raw, ['preset', 'accentColor', 'backgroundColor', 'backgroundImage', 'customCss', 'hideWatermark']));
+  requireValid(exactKeys(raw, ['preset', 'accentColor', 'backgroundColor', 'backgroundImage', 'customCss', 'hideWatermark', 'defaultMode']));
 
   const preset = raw.preset === undefined ? '' : raw.preset;
   requireValid(typeof preset === 'string' && (preset === '' || /^[a-z][a-z0-9-]{1,40}$/.test(preset)));
@@ -212,12 +212,15 @@ function validateThemeConfig(rawBytes, bgPaths) {
   const hideWatermark = raw.hideWatermark === undefined ? false : raw.hideWatermark;
   requireValid(typeof hideWatermark === 'boolean');
 
+  const defaultMode = raw.defaultMode === undefined ? '' : raw.defaultMode;
+  requireValid(defaultMode === '' || defaultMode === 'light' || defaultMode === 'dark');
+
   if (backgroundImage) {
     requireValid(bgPaths.length === 1 && bgPaths[0] === backgroundImage);
   } else {
     requireValid(bgPaths.length === 0);
   }
-  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark };
+  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark, defaultMode };
 }
 
 function parseTheme(files) {

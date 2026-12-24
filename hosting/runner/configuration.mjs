@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { OBSIDIAN_DEFAULT_COLORS } from './themes/obsidian-default.mjs';
 
 // Quartz treats a Git plugin with no subdirectory as installed only when its
 // checkout still has a .git directory (it resolves HEAD). The desktop preview
@@ -31,6 +32,7 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
   });
   config.theme.fontOrigin = 'local';
   config.theme.typography = { header: 'system-ui', body: 'system-ui', code: 'monospace' };
+  config.theme.colors = OBSIDIAN_DEFAULT_COLORS;
   const enabled = [
     'github-flavored-markdown',
     'obsidian-flavored-markdown',

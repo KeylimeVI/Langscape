@@ -9,6 +9,8 @@ export interface ThemePresetSummary {
   hasAnimation?: boolean;
 }
 
+export type DefaultColorMode = "" | "light" | "dark";
+
 export interface SiteTheme {
   preset: string;
   accentColor: string;
@@ -16,6 +18,7 @@ export interface SiteTheme {
   backgroundImage: string;
   customCss: string;
   hideWatermark: boolean;
+  defaultMode: DefaultColorMode;
 }
 
 export const CUSTOM_CSS_LIMIT = 16_384;
@@ -28,6 +31,7 @@ export const EMPTY_THEME: SiteTheme = {
   backgroundImage: "",
   customCss: "",
   hideWatermark: false,
+  defaultMode: "",
 };
 
 export const DEFAULT_THEME_PRESETS: ThemePresetSummary[] = [
@@ -134,7 +138,8 @@ export function normalizeTheme(raw: unknown): SiteTheme {
   const backgroundImage = typeof input.backgroundImage === "string" ? input.backgroundImage : "";
   const customCss = typeof input.customCss === "string" ? input.customCss.slice(0, CUSTOM_CSS_LIMIT) : "";
   const hideWatermark = input.hideWatermark === true;
-  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark };
+  const defaultMode: DefaultColorMode = input.defaultMode === "light" || input.defaultMode === "dark" ? input.defaultMode : "";
+  return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark, defaultMode };
 }
 
 export function hasCustomTheme(theme: SiteTheme): boolean {
@@ -144,6 +149,7 @@ export function hasCustomTheme(theme: SiteTheme): boolean {
     theme.backgroundColor ||
     theme.backgroundImage ||
     theme.customCss.trim() ||
-    theme.hideWatermark
+    theme.hideWatermark ||
+    theme.defaultMode
   );
 }

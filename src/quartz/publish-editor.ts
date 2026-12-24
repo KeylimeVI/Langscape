@@ -276,10 +276,18 @@ export function renderPublishPanel(
         }
 
         let themeBundle: ThemeArchiveOptions | undefined;
-        if (site.plan === "paid" && site.theme) {
-          const theme = { ...EMPTY_THEME, ...site.theme };
+        if (site.theme) {
+          const rawTheme = { ...EMPTY_THEME, ...site.theme };
+          const theme = site.plan === "paid"
+            ? rawTheme
+            : {
+                ...EMPTY_THEME,
+                accentColor: rawTheme.accentColor,
+                backgroundColor: rawTheme.backgroundColor,
+                defaultMode: rawTheme.defaultMode,
+              };
           let backgroundFile: TFile | undefined;
-          if (theme.backgroundImage && !/^langscape-theme\/bg\./i.test(theme.backgroundImage)) {
+          if (site.plan === "paid" && theme.backgroundImage && !/^langscape-theme\/bg\./i.test(theme.backgroundImage)) {
             const abstract = app.vault.getAbstractFileByPath(theme.backgroundImage);
             if (abstract instanceof TFile) backgroundFile = abstract;
           }
