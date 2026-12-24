@@ -83,9 +83,10 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
   assert.match(page.headers.get('Content-Security-Policy') || '', /script-src 'nonce-/);
   const html = await page.text();
   assert.match(html, /Publish Settings/);
-  assert.match(html, /#0b0c0d/);
+  assert.match(html, /#050607/);
   assert.match(html, /#c4b08b/);
   assert.match(html, /Marcellus/);
+  assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
 
   const unauthState = await (await request('/api/web/state')).json();
   assert.equal(unauthState.authenticated, false);

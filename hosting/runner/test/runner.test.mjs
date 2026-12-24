@@ -285,6 +285,7 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(html.includes('Velari Demo'));
     assert(html.includes('class="explorer"'));
     assert(!html.includes('class="backlinks"'));
+    assert(!/class="[^"]*\bright\b[^"]*\bsidebar\b|class="[^"]*\bsidebar\b[^"]*\bright\b/.test(html));
     assert(html.includes('data-persist="true"'));
     assert(jsFiles.some(p => {
       const code = strFromU8(files[p]);
@@ -343,6 +344,7 @@ test('hosted pages show safe properties by default, hide them on opt-out, collap
   assert(shownHtml.includes('data-collapsed="collapsed"'));
   assert(shownHtml.includes('data-savestate="true"'));
   assert(!shownHtml.includes('class="backlinks"'));
+  assert(!/class="[^"]*\bright\b[^"]*\bsidebar\b|class="[^"]*\bsidebar\b[^"]*\bright\b/.test(shownHtml));
   assert(shownHtml.includes('class="note-properties'));
   assert(shownHtml.includes('data-property-key="word"'));
   assert(shownHtml.includes('>elen<'));
@@ -614,6 +616,7 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(atreidesFiles['static/theme-assets/a-ibm-plex-mono.woff2']);
   const atreidesCss = strFromU8(atreidesFiles['static/theme.css']);
   assert(atreidesCss.includes('/* Langscape theme preset: atreides */'));
-  assert(atreidesCss.includes('#0b0c0d'));
+  assert(atreidesCss.includes('#050607'));
   assert(atreidesCss.includes('#c4b08b'));
+  assert(!atreidesCss.includes('#7a342c') && !atreidesCss.includes('122, 52, 44'));
 });

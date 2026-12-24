@@ -256,10 +256,10 @@ export function billingLandingPage(pathname) {
 <style>
 :root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0b0c0d;color:#d3cec3;
-background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#161819,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:linear-gradient(90deg,#1b342b 0%,rgba(122,52,44,.6) 18%,#c4b08b 50%,rgba(122,52,44,.6) 82%,#1b342b 100%)}
-main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#050607;color:#d3cec3;
+background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#0c0e0f,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
 .kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0;line-height:1.65;color:#9fa4a0}

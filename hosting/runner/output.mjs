@@ -23,8 +23,11 @@ const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.ur
 const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
 const STREAM_CHUNK_SIZE = 1024 * 1024;
 const HOSTED_CSS = Buffer.from([
+  '.page{max-width:1340px}',
+  '.page > #quartz-body{grid-template-columns:320px minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-footer";column-gap:1.5rem;padding-right:4rem}',
+  '@media all and (min-width:801px) and (max-width:1200px){.page > #quartz-body{grid-template-columns:320px minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-footer";padding:0 4rem 0 1rem}}',
   '.page > #quartz-body .sidebar{padding-top:1.5rem}',
-  '.page > #quartz-body .sidebar.right{padding-top:3.75rem!important}',
+  '.page > #quartz-body .sidebar.right{display:none!important}',
   '.page > #quartz-body .page-header{margin-top:1.5rem}',
   '.page > #quartz-body .page-header .article-title{margin-top:0.4rem}',
   '.page table{border-collapse:collapse;border:1px solid var(--gray)}',
@@ -38,7 +41,7 @@ const HOSTED_CSS = Buffer.from([
   '.page > button.darkmode:hover{border-color:var(--secondary);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,0.14)}',
   '.page > button.darkmode svg{position:static;width:18px;height:18px;top:auto}',
   '@media all and (min-width:801px){.page > #quartz-body .sidebar.left .flex-component{width:100%}.page > #quartz-body .sidebar.left .flex-component > div:has(> .search){flex:1 1 auto;min-width:0}.page > #quartz-body .sidebar.left .search{width:100%;max-width:none}}',
-  '@media all and (max-width:800px){.page > #quartz-body .sidebar.left{padding-top:0.75rem;padding-right:3.5rem!important;box-sizing:border-box}.page > #quartz-body .sidebar.right{padding-top:0!important}.page > #quartz-body .page-header{margin-top:0}.page > button.darkmode{top:0.75rem;right:0.75rem}}',
+  '@media all and (max-width:800px){.page > #quartz-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto;grid-template-areas:"grid-sidebar-left" "grid-header" "grid-center" "grid-footer";padding:0 1rem}.page > #quartz-body .sidebar.left{padding-top:0.75rem;padding-right:3.5rem!important;box-sizing:border-box}.page > #quartz-body .page-header{margin-top:0}.page > button.darkmode{top:0.75rem;right:0.75rem}}',
 ].join('') + '\n' + GLOSS_CSS);
 const elements = new Set(('div span main article header section nav footer aside details summary ' +
   'h1 h2 h3 h4 h5 h6 a abbr b bdi bdo blockquote br cite code dd del dfn dl dt em figcaption ' +
@@ -147,6 +150,15 @@ function hoistDarkmodeButton(body) {
   pageContainer.childNodes.push(found.node);
 }
 
+function removeRightSidebar(body) {
+  while (true) {
+    const found = findNodeWithParent(body, node =>
+      Boolean(node.tagName) && hasClass(node, 'sidebar') && hasClass(node, 'right'));
+    if (!found) break;
+    found.parent.childNodes.splice(found.index, 1);
+  }
+}
+
 function injectWatermark(body) {
   const found = findNodeWithParent(body, node => node.tagName === 'h2' && hasClass(node, 'page-title'));
   if (!found) return;
@@ -177,6 +189,7 @@ export function cleanPage(html, page, prefix, styles, scripts, { showWatermark =
   renderGlossBlocks(body, renderGloss ?? glossRenderer());
   cleanChildren(body, page, prefix);
   hoistDarkmodeButton(body);
+  removeRightSidebar(body);
   if (showWatermark) injectWatermark(body);
   // Both prefix and filenames come from narrow allowlists, never authored HTML.
   head.childNodes = parseFragment('<meta charset="utf-8" data-persist="true"><meta name="viewport" content="width=device-width,initial-scale=1" data-persist="true">' +

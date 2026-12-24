@@ -9,7 +9,7 @@ export const ATREIDES_PRESET = {
   id: 'atreides',
   name: 'Atreides',
   tagline: 'Charcoal slate, deep House Atreides pine-teal, burnished champagne-gold foil, and imperial charter hairlines.',
-  swatches: ['#0b0c0d', '#1a3129', '#c4b08b'],
+  swatches: ['#050607', '#1a3129', '#c4b08b'],
   assets: ['a-marcellus.woff2', 'a-inter.woff2', 'a-ibm-plex-mono.woff2'],
   sources: [
     {
@@ -79,25 +79,24 @@ export const ATREIDES_PRESET = {
   --at-teal: #1d4538;
   --at-teal-tint: rgba(29, 69, 56, 0.08);
   --at-teal-banner: rgba(29, 69, 56, 0.075);
-  --at-crimson: #7a342c;
-  --at-crimson-pin: rgba(122, 52, 44, 0.22);
   --at-gold: #876d3f;
   --at-gold-bright: #a68852;
+  --at-gold-pin: rgba(135, 109, 63, 0.3);
   --at-line: rgba(135, 109, 63, 0.26);
   --at-line-strong: rgba(135, 109, 63, 0.5);
   --at-shadow: 0 8px 28px rgba(20, 23, 22, 0.07);
   --at-glow: 0 0 0 1px rgba(135, 109, 63, 0.35), 0 10px 26px rgba(29, 69, 56, 0.1);
   --at-source: #1d4538;
   --at-step: #876d3f;
-  --at-stage: #7a342c;
+  --at-stage: #a68852;
   --at-dest: #2c624e;
 }
 
 :root[saved-theme="dark"] {
   color-scheme: dark;
   /* House Atreides — very dark charcoal grey, deep Atreides pine-teal & burnished champagne gold */
-  --light: #0b0c0d;
-  --lightgray: #252826;
+  --light: #050607;
+  --lightgray: #1b1e1d;
   --gray: #9fa4a0;
   --darkgray: #d3cec3;
   --dark: #e5ded0;
@@ -106,25 +105,24 @@ export const ATREIDES_PRESET = {
   --highlight: rgba(196, 176, 139, 0.13);
   --textHighlight: rgba(196, 176, 139, 0.24);
 
-  --at-bg-lift: #161819;
-  --at-sheet: rgba(17, 19, 20, 0.92);
-  --at-sidebar: rgba(15, 17, 18, 0.9);
-  --at-surface: #111314;
-  --at-surface-alt: #171a1b;
+  --at-bg-lift: #0c0e0f;
+  --at-sheet: rgba(10, 11, 12, 0.94);
+  --at-sidebar: rgba(8, 9, 10, 0.92);
+  --at-surface: #0a0b0c;
+  --at-surface-alt: #0f1112;
   --at-teal: #1a3129;
   --at-teal-tint: rgba(26, 49, 41, 0.44);
   --at-teal-banner: rgba(21, 41, 34, 0.58);
-  --at-crimson: #7a342c;
-  --at-crimson-pin: rgba(122, 52, 44, 0.26);
   --at-gold: #c4b08b;
   --at-gold-bright: #e4d7bc;
+  --at-gold-pin: rgba(196, 176, 139, 0.34);
   --at-line: rgba(196, 176, 139, 0.21);
   --at-line-strong: rgba(196, 176, 139, 0.42);
   --at-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
   --at-glow: 0 0 0 1px rgba(228, 215, 188, 0.38), 0 12px 30px rgba(0, 0, 0, 0.5);
   --at-source: #7ea394;
   --at-step: #c4b08b;
-  --at-stage: #b9695e;
+  --at-stage: #e4d7bc;
   --at-dest: #5f9e85;
 }
 
@@ -138,7 +136,7 @@ body {
   font-size: 1rem;
   line-height: 1.72;
   -webkit-font-smoothing: antialiased;
-  /* Subdued Atreides charcoal field with ceremonial pine-teal banner & faint oxblood/gold pinstripes */
+  /* Deep Atreides charcoal field with ceremonial pine-teal banner & burnished gold pinstripes */
   background-image:
     radial-gradient(ellipse 72% 44rem at 22% 0%, var(--at-bg-lift), transparent 72%),
     radial-gradient(ellipse 46% 36rem at 82% 10%, var(--at-teal-banner), transparent 74%),
@@ -146,8 +144,8 @@ body {
       90deg,
       transparent 0%,
       transparent 66%,
-      var(--at-crimson-pin) 66%,
-      var(--at-crimson-pin) calc(66% + 1.5px),
+      var(--at-gold-pin) 66%,
+      var(--at-gold-pin) calc(66% + 1.5px),
       transparent calc(66% + 1.5px),
       transparent calc(66% + 9px),
       var(--at-line) calc(66% + 9px),
@@ -158,8 +156,8 @@ body {
       var(--at-line) calc(92% - 9px),
       transparent calc(92% - 9px),
       transparent calc(92% - 1.5px),
-      var(--at-crimson-pin) calc(92% - 1.5px),
-      var(--at-crimson-pin) 92%,
+      var(--at-gold-pin) calc(92% - 1.5px),
+      var(--at-gold-pin) 92%,
       transparent 92%
     );
   background-attachment: fixed;
@@ -175,11 +173,11 @@ body::before {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    #1b342b 0%,
-    rgba(122, 52, 44, 0.58) 18%,
-    var(--at-gold) 50%,
-    rgba(122, 52, 44, 0.58) 82%,
-    #1b342b 100%
+    var(--at-teal) 0%,
+    var(--at-gold) 22%,
+    var(--at-gold-bright) 50%,
+    var(--at-gold) 78%,
+    var(--at-teal) 100%
   );
 }
 
@@ -249,33 +247,6 @@ body::before {
     top: 1.1rem;
     height: calc(100vh - 2.2rem);
     box-shadow: var(--at-shadow);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-  }
-}
-
-@media all and (min-width: 1201px) {
-  .page > #quartz-body .sidebar.right {
-    background: var(--at-sidebar);
-    border: 1px solid var(--at-line);
-    border-radius: 2px;
-    margin-block: 1.1rem;
-    top: 1.1rem;
-    height: calc(100vh - 2.2rem);
-    box-shadow: var(--at-shadow);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-  }
-}
-
-@media all and (max-width: 1200px) {
-  .page > #quartz-body .sidebar.right {
-    background: var(--at-sidebar);
-    border: 1px solid var(--at-line);
-    border-radius: 2px;
-    padding: 1rem 1.25rem;
-    margin-bottom: 1rem;
-    box-sizing: border-box;
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
   }

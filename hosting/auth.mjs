@@ -22,12 +22,12 @@ const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '
 const ATREIDES_BASE_CSS = `
 :root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:#0b0c0d;color:#d3cec3;line-height:1.65;-webkit-font-smoothing:antialiased;
-background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#161819,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(122,52,44,.6) 18%,#c4b08b 50%,rgba(122,52,44,.6) 82%,#1b342b 100%)}
+body{margin:0;min-height:100vh;background:#050607;color:#d3cec3;line-height:1.65;-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#0c0e0f,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
 a{color:#c4b08b;text-decoration:none}
 a:hover{color:#e4d7bc;text-decoration:underline}
-code{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#171a1b;border:1px solid rgba(196,176,139,.18);padding:1px 5px;border-radius:2px;color:#e4d7bc}
+code{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#0f1112;border:1px solid rgba(196,176,139,.18);padding:1px 5px;border-radius:2px;color:#e4d7bc}
 `;
 
 function escapeHtml(value) {
@@ -691,7 +691,7 @@ function htmlNoticePage(heading, body, status = 200, setCookie = '') {
 <style>
 ${ATREIDES_BASE_CSS}
 body{display:grid;place-items:center;padding:24px}
-main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
 .kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0;line-height:1.65;color:#9fa4a0}
@@ -737,7 +737,7 @@ function authCompletePage({ providerLabel, displayName, deepLink, authCode, link
 <style>
 ${ATREIDES_BASE_CSS}
 body{display:grid;place-items:center;padding:24px}
-main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
 .kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 h1{margin:0 0 10px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0 0 16px;line-height:1.6;color:#9fa4a0}
@@ -746,8 +746,8 @@ p{margin:0 0 16px;line-height:1.6;color:#9fa4a0}
 details{margin-top:20px;border-top:1px solid rgba(196,176,139,.2);padding-top:14px}
 summary{cursor:pointer;font-size:.9rem;color:#c4b08b}
 .code-row{display:flex;gap:8px;margin-top:10px}
-input{flex:1;min-width:0;padding:8px 10px;border-radius:2px;border:1px solid rgba(196,176,139,.28);background:#0b0c0d;color:#e5ded0;font:13px "IBM Plex Mono",ui-monospace,SFMono-Regular,monospace}
-button{padding:8px 14px;border-radius:2px;border:1px solid rgba(196,176,139,.35);background:#161819;color:#e5ded0;cursor:pointer;font-weight:500}
+input{flex:1;min-width:0;padding:8px 10px;border-radius:2px;border:1px solid rgba(196,176,139,.28);background:#050607;color:#e5ded0;font:13px "IBM Plex Mono",ui-monospace,SFMono-Regular,monospace}
+button{padding:8px 14px;border-radius:2px;border:1px solid rgba(196,176,139,.35);background:#0f1112;color:#e5ded0;cursor:pointer;font-weight:500}
 button:hover{border-color:#c4b08b;color:#e4d7bc}
 .note{margin-top:8px;font-size:.84rem;color:#9fa4a0}
 </style>
@@ -852,7 +852,7 @@ ${contact ? `<h2>Contact</h2><p>Support or abuse reports: <a href="mailto:${esca
 <style>
 ${ATREIDES_BASE_CSS}
 body{padding:36px 20px}
-main{max-width:720px;margin:0 auto;padding:34px 36px;border-radius:3px;background:rgba(17,19,20,.94);border:1px solid rgba(196,176,139,.22);box-shadow:0 14px 36px rgba(0,0,0,.5)}
+main{max-width:720px;margin:0 auto;padding:34px 36px;border-radius:3px;background:rgba(10,11,12,.95);border:1px solid rgba(196,176,139,.22);box-shadow:0 14px 36px rgba(0,0,0,.6)}
 .kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 h1{margin:0 0 14px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.85rem;line-height:1.25;color:#e5ded0}
 h2{margin:26px 0 8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:#c4b08b;font-weight:400}

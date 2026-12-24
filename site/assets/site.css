@@ -5,13 +5,12 @@
 :root {
   color-scheme: dark;
   /* House Atreides & Caladan Imperial Charter palette: very dark charcoal grey, deep Atreides teal, soft burnished gold */
-  --bg: #0b0c0d;
-  --vellum: #121315;
-  --panel: #111314;
+  --bg: #050607;
+  --vellum: #0b0d0e;
+  --panel: #0a0b0c;
   --atreides: #1a3129;
   --atreides-mid: #3a5d4f;
   --atreides-sage: #7ea394;
-  --crimson: #7a342c;
   --fg: #e5ded0;
   --muted: #a4a8a5;
   --gold: #c4b08b;
@@ -30,7 +29,7 @@ body, p, h1, h2, h3 { margin: 0; }
 body {
   color: var(--muted);
   background:
-    radial-gradient(ellipse 72% 46rem at 24% 0%, #161819, #0e1011 52%, transparent 86%),
+    radial-gradient(ellipse 72% 46rem at 24% 0%, #0d0f10, #08090a 52%, transparent 86%),
     radial-gradient(ellipse 52% 38rem at 82% 8%, #14262080, transparent 74%),
     var(--bg);
   font: 400 1rem/1.7 Inter, sans-serif;
@@ -43,7 +42,7 @@ body::before {
 /* Quiet House Atreides heraldic top trim */
 body::after {
   content: ''; position: fixed; inset: 0 0 auto; height: 2px; z-index: 5; pointer-events: none;
-  background: linear-gradient(90deg, #1b342b 0%, #7a342c88 18%, #c4b08b55 50%, #7a342c88 82%, #1b342b 100%);
+  background: linear-gradient(90deg, #1b342b 0%, #c4b08b88 22%, #e4d7bc99 50%, #c4b08b88 78%, #1b342b 100%);
 }
 ::selection { color: var(--bg); background: var(--gold); }
 h1, h2, h3 { font: 400 1em/1.12 var(--display); color: var(--fg); }
@@ -118,20 +117,20 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 .hero::before {
   content: ''; position: absolute; inset: 0; z-index: -2;
   background:
-    linear-gradient(180deg, transparent 74%, #0b0c0dcc 91%, var(--bg) 100%),
+    linear-gradient(180deg, transparent 74%, #050607cc 91%, var(--bg) 100%),
     linear-gradient(90deg,
       transparent 0%,
       transparent 56.5%,
-      #7a342c24 56.5%, #7a342c24 calc(56.5% + 2px),
+      #c4b08b44 56.5%, #c4b08b44 calc(56.5% + 2px),
       transparent calc(56.5% + 2px), transparent calc(56.5% + 10px),
       #c4b08b22 calc(56.5% + 10px), #c4b08b22 calc(56.5% + 11px),
       #152922b8 calc(56.5% + 11px), #152922b8 calc(87.5% - 11px),
       #c4b08b22 calc(87.5% - 11px), #c4b08b22 calc(87.5% - 10px),
       transparent calc(87.5% - 10px), transparent calc(87.5% - 2px),
-      #7a342c24 calc(87.5% - 2px), #7a342c24 87.5%,
+      #c4b08b44 calc(87.5% - 2px), #c4b08b44 87.5%,
       transparent 87.5%
     ),
-    radial-gradient(ellipse 68% 72% at 22% 28%, #17191a 0%, #101213 46%, #0a0b0c 100%);
+    radial-gradient(ellipse 68% 72% at 22% 28%, #0d0f10 0%, #08090a 46%, #050607 100%);
 }
 /* Subtle bottom charter horizon rule */
 .hero::after {
@@ -169,7 +168,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   font-size: .79rem; letter-spacing: .12em; transition: color .3s ease, background-color .3s ease;
 }
 .button-primary { --light: #e5dac2; --stroke: #c8b48e; --tint: #172b24b8; --sweep: #c8b48e29; }
-.button-secondary { --light: #c9bfab; --stroke: #9c917d; --tint: #111314b8; --sweep: #c4b08b1f; }
+.button-secondary { --light: #c9bfab; --stroke: #9c917d; --tint: #0a0b0cb8; --sweep: #c4b08b1f; }
 .button::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
   background:
@@ -285,7 +284,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 }
 .deck-card { background: var(--panel); height: auto; }
 .swiper:not(.swiper-initialized) .deck-card:not(:first-child) { display: none; }
-.deck-video, .trailer video { width: 100%; height: auto; display: block; background: #08090a; }
+.deck-video, .trailer video { width: 100%; height: auto; display: block; background: #040506; }
 .card-copy { padding: 1.25rem 1rem .9rem; border-top: 1px solid var(--line); }
 .card-copy h3 { font-size: clamp(1.3rem, 1.95vw, 1.65rem); margin-bottom: .35rem; color: var(--fg); }
 .card-copy p { font-size: .93rem; }
@@ -318,7 +317,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 }
 .deck-play {
   grid-area: 2 / 1; width: 44px; height: 44px; display: grid; place-items: center;
-  border: 1px solid var(--line); color: var(--gold); background: #101213;
+  border: 1px solid var(--line); color: var(--gold); background: #090a0b;
   transition: border-color .25s, color .25s, background-color .25s;
 }
 .deck-play:hover { border-color: var(--gold); color: var(--gold-bright); background: var(--atreides); }
@@ -330,7 +329,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   max-width: min(100%, 64rem, 123svh); margin: auto; padding: .5rem;
   background: var(--panel); border: 1px solid var(--line);
 }
-.site-footer { border-top: 1px solid var(--line); background: #08090a; }
+.site-footer { border-top: 1px solid var(--line); background: #040506; }
 .footer-inner { gap: 1rem; flex-wrap: wrap; padding-block: 2rem; font-size: .88rem; }
 .footer-inner .brand { font-size: .98rem; }
 .footer-inner .brand-mark { width: 1.18rem; height: 1.75rem; }
@@ -379,7 +378,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 .docs-content dd { margin-left: 0; }
 .docs-content pre {
   border: 1px solid var(--line); border-top-color: var(--line-strong);
-  background: #090a0b; color: var(--fg); padding: 1rem 1.15rem; overflow-x: auto;
+  background: #060708; color: var(--fg); padding: 1rem 1.15rem; overflow-x: auto;
   font-size: clamp(.78rem, 2vw, .92rem); line-height: 1.55;
 }
 .docs-content code { font-family: var(--mono); }
@@ -390,7 +389,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 .callout {
   margin-block: 1rem; padding: .85rem 1.1rem;
   border: 1px solid var(--line); border-left: 2px solid var(--gold);
-  background: linear-gradient(90deg, #15282266, #111314cc);
+  background: linear-gradient(90deg, #15282266, #0a0b0ccc);
 }
 .callout p:last-child { margin-bottom: .2rem; }
 
@@ -415,7 +414,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   .hero::before {
     background:
       linear-gradient(180deg, transparent 78%, var(--bg) 100%),
-      radial-gradient(ellipse 78% 42% at 50% 18%, #152822 0%, #101213 54%, #0b0c0d 100%);
+      radial-gradient(ellipse 78% 42% at 50% 18%, #13251f 0%, #090a0b 54%, #050607 100%);
   }
   .hero-inner { grid-template-columns: 1fr; gap: 1.4rem; justify-items: center; text-align: center; }
   .hero h1 { font-size: clamp(2.85rem, 12.6vw, 4.9rem); }
