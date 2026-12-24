@@ -4,6 +4,7 @@ WORKDIR /runner
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY setup.mjs configuration.mjs ./
+COPY themes/obsidian-default.mjs ./themes/
 RUN npm run setup
 
 FROM node:24-bookworm-slim
