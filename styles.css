@@ -4562,6 +4562,47 @@ body.langscape-v-dragging * {
   min-width: 0;
 }
 
+.langscape-publish-compact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  padding: var(--size-4-3) var(--size-4-4);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.langscape-publish-compact-site {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  min-width: 0;
+}
+
+.langscape-publish-compact-link {
+  font-weight: var(--font-medium);
+  word-break: break-all;
+}
+
+.langscape-publish-compact-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.langscape-publish-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.langscape-publish-compact-status {
+  margin: 0;
+}
+
+.langscape-publish-compact-status.is-error {
+  color: var(--text-error);
+}
+
 .langscape-publish-card {
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);

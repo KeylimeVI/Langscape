@@ -11,6 +11,6 @@ export function createHomepageRedirect(homepage, prefix, pages) {
   const href = `${prefix}/${segments.map(encodeURIComponent).join('/')}`;
   return Buffer.from('<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    `<title>Home</title><meta http-equiv="refresh" content="0; url=${href}"></head>` +
+    `<title>Home</title><link rel="canonical" href="${href}"><meta http-equiv="refresh" content="0; url=${href}"></head>` +
     `<body><p><a href="${href}">Open the homepage</a></p></body></html>`);
 }

@@ -179,13 +179,13 @@ export function cleanPage(html, page, prefix, styles, scripts, { showWatermark =
   hoistDarkmodeButton(body);
   if (showWatermark) injectWatermark(body);
   // Both prefix and filenames come from narrow allowlists, never authored HTML.
-  head.childNodes = parseFragment('<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    styles.map(file => `<link rel="stylesheet" href="${prefix}/${file}">`).join('') +
-    scripts.prescripts.map(file => `<script src="${prefix}/${file}"></script>`).join('') +
-    scripts.beforeResources.map(file => `<script src="${prefix}/${file}"></script>`).join('') +
-    `<script src="${prefix}/static/fetch-data.js"></script>` +
-    scripts.afterResources.map(file => `<script defer src="${prefix}/${file}"></script>`).join('') +
-    scripts.postscripts.map(file => `<script type="module" src="${prefix}/${file}"></script>`).join('')).childNodes;
+  head.childNodes = parseFragment('<meta charset="utf-8" data-persist="true"><meta name="viewport" content="width=device-width,initial-scale=1" data-persist="true">' +
+    styles.map(file => `<link rel="stylesheet" href="${prefix}/${file}" data-persist="true">`).join('') +
+    scripts.prescripts.map(file => `<script src="${prefix}/${file}" data-persist="true"></script>`).join('') +
+    scripts.beforeResources.map(file => `<script src="${prefix}/${file}" data-persist="true"></script>`).join('') +
+    `<script src="${prefix}/static/fetch-data.js" data-persist="true"></script>` +
+    scripts.afterResources.map(file => `<script defer src="${prefix}/${file}" data-persist="true"></script>`).join('') +
+    scripts.postscripts.map(file => `<script type="module" src="${prefix}/${file}" data-persist="true"></script>`).join('')).childNodes;
   if (title) {
     title.attrs = [];
     head.childNodes.push(title);

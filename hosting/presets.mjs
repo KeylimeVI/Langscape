@@ -93,6 +93,15 @@ export const THEME_PRESET_SUMMARIES = [
 
 const PRESET_IDS = new Set(THEME_PRESET_SUMMARIES.map(p => p.id));
 
+function normalizeBackgroundImage(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!trimmed || trimmed.length > 256 || /[\x00-\x1f\x7f?#<>:"|*]/.test(trimmed)) return '';
+  if (trimmed.split('/').some(seg => !seg || seg === '.' || seg === '..')) return '';
+  if (!/\.(?:png|jpe?g|webp|avif|gif)$/i.test(trimmed)) return '';
+  return trimmed;
+}
+
 export function normalizeStoredTheme(raw) {
   let obj = raw;
   if (typeof raw === 'string') {
@@ -104,9 +113,7 @@ export function normalizeStoredTheme(raw) {
   const preset = typeof obj.preset === 'string' && PRESET_IDS.has(obj.preset) ? obj.preset : '';
   const accentColor = typeof obj.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(obj.accentColor) ? obj.accentColor : '';
   const backgroundColor = typeof obj.backgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(obj.backgroundColor) ? obj.backgroundColor : '';
-  const backgroundImage = typeof obj.backgroundImage === 'string' && /^langscape-theme\/bg\.(?:png|jpe?g|webp|avif|gif)$/i.test(obj.backgroundImage)
-    ? obj.backgroundImage
-    : '';
+  const backgroundImage = normalizeBackgroundImage(obj.backgroundImage);
   const customCss = typeof obj.customCss === 'string' && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(obj.customCss)
     ? obj.customCss.slice(0, 16_384)
     : '';

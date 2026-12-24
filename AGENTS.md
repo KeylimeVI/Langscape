@@ -23,6 +23,12 @@
 
 - Before sharing, verify the served homepage matches the new build (`curl -fsS --noproxy '*' http://100.124.248.85:4173/ | cmp - site-dist/index.html`) and check the changed pages or assets. If unavailable, report the blocker rather than giving an unverified link.
 
+## Web UI Design Standard (Atreides Theme)
+
+- **Every web page, dashboard, landing page, or web app created for Langscape must follow the Atreides visual theme** (matching `hosting/runner/themes/atreides.mjs` and the main Langscape website):
+  - **Palette (dark-first):** deep charcoal canvas (`#0b0c0d`), elevated slate surfaces (`#111314` / `#161819`), deep House Atreides pine-teal (`#1a3129` / `#234237`), burnished champagne gold (`#c4b08b` / `#e4d7bc`), subtle oxblood heraldic trim (`#7a342c`), warm ivory ink (`#e5ded0` / `#d3cec3`), muted stone secondary text (`#9fa4a0`), and crisp gold hairline borders (`rgba(196, 176, 139, 0.21)`). When providing a light mode toggle, use the Caladan parchment counterpart (`#f3efe6`, `#faf7f0`, `#1d4538`, `#876d3f`).
+  - **Typography & geometry:** classic serif display headings (`Marcellus` / `Georgia`, serif), clean sans body (`Inter` / system sans), and uppercase tracked monospace (`IBM Plex Mono` / monospace) for section registers, badges, and metadata; crisp architectural corners (`2px–4px` radius), restrained motion, and top heraldic gold/teal/oxblood accent trim.
+
 ## Vault Safety
 
 - **Never call `app.vault.getFiles()` directly or walk `TFolder.children` without symlink and nested-vault guards.** Use the shared helpers in `src/utils/vault.ts`.

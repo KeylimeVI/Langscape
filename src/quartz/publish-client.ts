@@ -64,6 +64,13 @@ export interface AccountState {
   sites: AccountSiteSummary[];
 }
 
+export interface VaultManifest {
+  notes: string[];
+  folders: string[];
+  images: string[];
+  updated?: number;
+}
+
 export interface Site extends SiteMetadata {
   slug: string;
   url: string;
@@ -79,6 +86,11 @@ export interface Site extends SiteMetadata {
   authProviders?: AuthProvidersInfo;
   linkedAccount?: boolean;
   account?: AccountSummary;
+  homepage?: string;
+  showProperties?: boolean;
+  exclude?: string[];
+  settingsUpdated?: number;
+  vaultManifest?: VaultManifest;
 }
 
 export interface UploadProgress {
@@ -213,6 +225,11 @@ export function authStartUrl(endpoint: string, provider: AuthProvider): string {
   return `${origin}/auth/${provider}/start`;
 }
 
+export function publishSettingsUrl(endpoint = DEFAULT_PUBLISH_ORIGIN): string {
+  const origin = publishingOrigin(endpoint);
+  return `${origin}/publish`;
+}
+
 export function metadataHeader(metadata: SiteMetadata): string {
   const { title, description, tags, listed, folders } = metadata;
   if (!title.trim() || title.length > 80) throw new Error(t("publish.invalidTitle"));
@@ -315,6 +332,10 @@ function validateSite(raw: unknown): Site {
       }
     : undefined;
   const account = validateAccountSummary((candidate as { account?: unknown }).account);
+  const rawHomepage = (candidate as { homepage?: unknown }).homepage;
+  const rawShowProperties = (candidate as { showProperties?: unknown }).showProperties;
+  const rawExclude = (candidate as { exclude?: unknown }).exclude;
+  const rawSettingsUpdated = (candidate as { settingsUpdated?: unknown }).settingsUpdated;
   return {
     ...candidate,
     url: publicUrl(candidate.url),
@@ -327,6 +348,12 @@ function validateSite(raw: unknown): Site {
     canCustomSlug: typeof candidate.canCustomSlug === "boolean" ? candidate.canCustomSlug : plan === "paid",
     theme: plan === "paid" ? normalizeTheme(candidate.theme) : normalizeTheme(null),
     presets,
+    homepage: typeof rawHomepage === "string" ? rawHomepage : "",
+    showProperties: rawShowProperties !== false,
+    exclude: Array.isArray(rawExclude) ? rawExclude.filter((v): v is string => typeof v === "string") : [],
+    settingsUpdated: Number.isSafeInteger(rawSettingsUpdated) && (rawSettingsUpdated as number) > 0
+      ? (rawSettingsUpdated as number)
+      : 0,
     ...(billing ? { billing } : {}),
     ...(authProviders ? { authProviders } : {}),
     ...(typeof candidate.linkedAccount === "boolean" ? { linkedAccount: candidate.linkedAccount } : {}),
@@ -502,6 +529,15 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
         contentType: "application/json",
       });
       return publicUrl(complete?.url);
+    },
+    async syncManifest(manifest: VaultManifest): Promise<void> {
+      await apiRequest(origin, bearerToken, {
+        path: "site/manifest",
+        method: "PUT",
+        headers: siteHeaders(),
+        body: JSON.stringify(manifest),
+        contentType: "application/json",
+      });
     },
     async unpublish(): Promise<void> {
       const result = await apiRequest(origin, bearerToken, {
@@ -707,6 +743,81 @@ export async function startAccountProviderLink(
     contentType: "application/json",
   });
   return publicUrl(result?.url);
+}
+
+export async function createWebHandoffUrl(
+  app: App,
+  endpoint: string,
+  vaultManifest?: VaultManifest
+): Promise<string> {
+  const origin = publishingOrigin(endpoint);
+  const sessionToken = savedAccountSession(app, origin);
+  const accountSlug = savedAccountSiteSlug(app, origin);
+  const inviteToken = savedInvite(app, origin);
+
+  const bearerToken = sessionToken || inviteToken;
+  if (!bearerToken) return publishSettingsUrl(origin);
+
+  const headers: Record<string, string> = {};
+  if (sessionToken && accountSlug) headers["X-Langscape-Site"] = accountSlug;
+
+  const result = await apiRequest(origin, bearerToken, {
+    path: "web/handoff",
+    method: "POST",
+    headers,
+    ...(vaultManifest
+      ? { body: JSON.stringify({ vaultManifest }), contentType: "application/json" }
+      : {}),
+  });
+  return publicUrl(result?.url);
+}
+
+export type WebHandoffResult =
+  | { mode: "account"; slug: string; state: AccountState }
+  | { mode: "site"; slug: string; site: Site };
+
+export async function exchangeWebHandoffCode(
+  app: App,
+  endpoint: string,
+  code: string
+): Promise<WebHandoffResult> {
+  const origin = publishingOrigin(endpoint);
+  const cleaned = code.trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(cleaned)) throw new Error(t("publish.authInvalidCode"));
+  const result = await apiRequest(origin, null, {
+    path: "web/handoff/exchange",
+    method: "POST",
+    body: JSON.stringify({ code: cleaned }),
+    contentType: "application/json",
+  });
+  if (result?.mode === "account") {
+    const sessionToken = result?.sessionToken;
+    if (typeof sessionToken !== "string" || !/^lsa_[a-f0-9]{64}$/.test(sessionToken)) {
+      throw new Error(t("publish.invalidResponse"));
+    }
+    const state = validateAccountState(result);
+    saveAccountSession(app, origin, sessionToken);
+    const chosenSlug = typeof result.slug === "string" && result.slug
+      ? result.slug
+      : (state.sites.length === 1 ? state.sites[0].slug : "");
+    if (chosenSlug) {
+      app.secretStorage?.setSecret?.(
+        SECRET_ID,
+        JSON.stringify({ endpoint: origin, slug: chosenSlug, mode: "account" }),
+      );
+    }
+    return { mode: "account", slug: chosenSlug, state };
+  }
+  if (result?.mode === "site") {
+    const siteToken = result?.siteToken;
+    if (typeof siteToken !== "string" || !/^[a-f0-9]{64}$/.test(siteToken)) {
+      throw new Error(t("publish.invalidResponse"));
+    }
+    const site = validateSite(result?.site);
+    app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, token: siteToken }));
+    return { mode: "site", slug: site.slug, site };
+  }
+  throw new Error(t("publish.invalidResponse"));
 }
 
 export type Publisher = ReturnType<typeof buildPublisher>;

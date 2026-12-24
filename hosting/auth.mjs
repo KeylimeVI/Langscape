@@ -5,15 +5,30 @@ import { billingPayload } from './stripe.mjs';
 export const MAX_FREE_SITES = 1;
 export const MAX_PRO_SITES = 10;
 export const SESSION_PREFIX = 'lsa_';
+export const WEB_SESSION_PREFIX = 'lsw_';
+export const WEB_SESSION_COOKIE = 'langscape_web_session';
 
 const STATE_TTL_MS = 15 * 60 * 1000;
 const AUTH_CODE_TTL_MS = 10 * 60 * 1000;
 const LINK_TOKEN_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const WEB_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const OAUTH_COOKIE_NAME = 'langscape_oauth_state';
 const PROVIDERS = new Set(['google', 'discord']);
 const HEX_64_RE = /^[a-f0-9]{64}$/;
+const WEB_TOKEN_RE = /^lsw_[a-f0-9]{64}$/;
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+const ATREIDES_BASE_CSS = `
+:root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0b0c0d;color:#d3cec3;line-height:1.65;-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#161819,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(122,52,44,.6) 18%,#c4b08b 50%,rgba(122,52,44,.6) 82%,#1b342b 100%)}
+a{color:#c4b08b;text-decoration:none}
+a:hover{color:#e4d7bc;text-decoration:underline}
+code{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#171a1b;border:1px solid rgba(196,176,139,.18);padding:1px 5px;border-radius:2px;color:#e4d7bc}
+`;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ENTITIES[ch]);
@@ -120,6 +135,98 @@ export function extractSessionToken(request) {
   return match ? match[1] : null;
 }
 
+function webSessionCookieHeader(origin, value, maxAgeSeconds) {
+  const secure = String(origin || '').startsWith('https://') ? '; Secure' : '';
+  return `${WEB_SESSION_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+export function clearWebSessionCookie(env) {
+  const origin = String(env?.CATALOGUE_ORIGIN || '').replace(/\/$/, '');
+  return webSessionCookieHeader(origin, '', 0);
+}
+
+export async function createWebSession(env, { accountId = null, siteSlug = null } = {}) {
+  const token = `${WEB_SESSION_PREFIX}${randomHex(32)}`;
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  await env.DB.prepare(
+    'INSERT INTO web_sessions(token_hash, account_id, site_slug, created, last_used, expires) VALUES (?, ?, ?, ?, ?, ?)'
+  ).bind(tokenHash, accountId, siteSlug, now, now, now + WEB_SESSION_TTL_MS).run();
+  const origin = String(env?.CATALOGUE_ORIGIN || '').replace(/\/$/, '');
+  return {
+    token,
+    cookie: webSessionCookieHeader(origin, token, Math.floor(WEB_SESSION_TTL_MS / 1000)),
+  };
+}
+
+export async function authenticateWebSession(request, env) {
+  const cookies = parseCookies(request.headers.get('Cookie') || '');
+  const raw = cookies[WEB_SESSION_COOKIE] || '';
+  if (!WEB_TOKEN_RE.test(raw)) return null;
+  const tokenHash = await sha256Hex(raw);
+  const now = Date.now();
+  const session = await env.DB.prepare('SELECT * FROM web_sessions WHERE token_hash = ?')
+    .bind(tokenHash).first();
+  if (!session || Number(session.expires) <= now) {
+    if (session) {
+      await env.DB.prepare('DELETE FROM web_sessions WHERE token_hash = ?').bind(tokenHash).run().catch(() => {});
+    }
+    return null;
+  }
+  await env.DB.prepare('UPDATE web_sessions SET last_used = ?, expires = ? WHERE token_hash = ?')
+    .bind(now, now + WEB_SESSION_TTL_MS, tokenHash).run();
+  if (session.account_id) {
+    const account = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?')
+      .bind(session.account_id).first();
+    if (!account) return null;
+    return { kind: 'account', account, siteSlug: session.site_slug || '', tokenHash };
+  }
+  if (session.site_slug) {
+    const site = await env.DB.prepare('SELECT * FROM sites WHERE slug = ?')
+      .bind(session.site_slug).first();
+    if (!site || site.suspended) return null;
+    return { kind: 'site', site, siteSlug: site.slug, tokenHash };
+  }
+  return null;
+}
+
+export async function revokeWebSession(request, env) {
+  const cookies = parseCookies(request.headers.get('Cookie') || '');
+  const raw = cookies[WEB_SESSION_COOKIE] || '';
+  if (WEB_TOKEN_RE.test(raw)) {
+    const tokenHash = await sha256Hex(raw);
+    await env.DB.prepare('DELETE FROM web_sessions WHERE token_hash = ?').bind(tokenHash).run().catch(() => {});
+  }
+  return clearWebSessionCookie(env);
+}
+
+export function assertWebCsrf(request, env) {
+  if (request.headers.get('X-Langscape-Web') !== '1') {
+    throw new Problem(403, 'Missing web request verification header.');
+  }
+  const originHeader = request.headers.get('Origin') || '';
+  if (!originHeader) {
+    throw new Problem(403, 'Missing request origin.');
+  }
+  const allowed = [env?.CATALOGUE_ORIGIN, env?.LEGACY_CATALOGUE_ORIGIN]
+    .filter(Boolean)
+    .map(v => { try { return new URL(v).origin; } catch { return ''; } })
+    .filter(Boolean);
+  if (!allowed.includes(originHeader)) {
+    throw new Problem(403, 'Cross-origin request rejected.');
+  }
+}
+
+export async function createAuthCodeForAccount(env, accountId) {
+  const authCode = randomHex(32);
+  const authCodeHash = await sha256Hex(authCode);
+  const now = Date.now();
+  await env.DB.prepare(
+    'INSERT INTO auth_codes(code_hash, account_id, created, expires) VALUES (?, ?, ?, ?)'
+  ).bind(authCodeHash, accountId, now, now + AUTH_CODE_TTL_MS).run();
+  return authCode;
+}
+
 export async function authenticateAccount(request, env) {
   const token = extractSessionToken(request);
   if (!token) throw new Problem(401, 'Sign in to your Langscape account to continue.');
@@ -194,17 +301,19 @@ export async function accountPayload(env, account, { sites, providers } = {}) {
   };
 }
 
-export async function createProviderLinkToken(env, accountId, provider) {
+export async function createProviderLinkToken(env, accountId, provider, flow = 'obsidian') {
   if (!PROVIDERS.has(provider)) throw new Problem(400, 'Unsupported sign-in provider.');
   const cfg = providerConfig(env, provider);
   if (!cfg?.configured) throw new Problem(503, `${provider === 'google' ? 'Google' : 'Discord'} sign-in is not configured on this server yet.`);
   const linkToken = `link_${randomHex(24)}`;
   const now = Date.now();
+  const normalizedFlow = flow === 'web' ? 'web' : 'obsidian';
   await env.DB.prepare(
-    'INSERT INTO oauth_states(state, provider, code_verifier, account_id, created, expires) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(linkToken, provider, 'link-intent', accountId, now, now + LINK_TOKEN_TTL_MS).run();
+    'INSERT INTO oauth_states(state, provider, code_verifier, account_id, flow, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(linkToken, provider, 'link-intent', accountId, normalizedFlow, now, now + LINK_TOKEN_TTL_MS).run();
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
-  return { url: `${origin}/auth/${provider}/start?link=${encodeURIComponent(linkToken)}` };
+  const flowSuffix = normalizedFlow === 'web' ? '&flow=web' : '';
+  return { url: `${origin}/auth/${provider}/start?link=${encodeURIComponent(linkToken)}${flowSuffix}` };
 }
 
 function oauthCookieHeader(origin, value, maxAgeSeconds) {
@@ -223,11 +332,12 @@ export async function startOAuth(request, env, provider) {
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
   const url = new URL(request.url);
   const linkToken = url.searchParams.get('link') || '';
+  let flow = url.searchParams.get('flow') === 'web' ? 'web' : 'obsidian';
   let linkAccountId = null;
   if (linkToken) {
     const now = Date.now();
     const row = await env.DB.prepare(
-      "SELECT account_id, expires FROM oauth_states WHERE state = ? AND provider = ? AND code_verifier = 'link-intent'"
+      "SELECT account_id, flow, expires FROM oauth_states WHERE state = ? AND provider = ? AND code_verifier = 'link-intent'"
     ).bind(linkToken, provider).first();
     if (!row || Number(row.expires) <= now || !row.account_id) {
       return htmlNoticePage('Link expired', 'This account-linking link has expired. Return to Obsidian and try again.', 400);
@@ -237,6 +347,7 @@ export async function startOAuth(request, env, provider) {
       return htmlNoticePage('Link expired', 'This account-linking link has already been used. Return to Obsidian and try again.', 400);
     }
     linkAccountId = row.account_id;
+    if (row.flow === 'web') flow = 'web';
   }
 
   const state = randomHex(32);
@@ -245,8 +356,8 @@ export async function startOAuth(request, env, provider) {
   const now = Date.now();
 
   await env.DB.prepare(
-    'INSERT INTO oauth_states(state, provider, code_verifier, account_id, created, expires) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(state, provider, codeVerifier, linkAccountId, now, now + STATE_TTL_MS).run();
+    'INSERT INTO oauth_states(state, provider, code_verifier, account_id, flow, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(state, provider, codeVerifier, linkAccountId, flow, now, now + STATE_TTL_MS).run();
 
   const redirectUri = `${origin}/auth/${provider}/callback`;
   const authUrl = new URL(cfg.authorizeUrl);
@@ -496,6 +607,18 @@ export async function handleOAuthCallback(request, env, provider, fetchFn = fetc
     const identity = await fetchProviderIdentity(cfg, provider, code, stateRow.code_verifier, redirectUri, fetchFn);
     const accountId = await resolveOrCreateAccount(env, identity, stateRow.account_id || null);
 
+    if (stateRow.flow === 'web') {
+      const webSession = await createWebSession(env, { accountId });
+      const headers = new Headers({
+        Location: `${origin}/publish${stateRow.account_id ? `?linked=${encodeURIComponent(provider)}` : ''}`,
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+      });
+      headers.append('Set-Cookie', clearCookie);
+      headers.append('Set-Cookie', webSession.cookie);
+      return new Response(null, { status: 302, headers });
+    }
+
     const authCode = randomHex(32);
     const authCodeHash = await sha256Hex(authCode);
     await env.DB.prepare(
@@ -518,6 +641,22 @@ export async function handleOAuthCallback(request, env, provider, fetchFn = fetc
   }
 }
 
+export async function createAccountSessionForAccount(env, accountId) {
+  const account = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(accountId).first();
+  if (!account) throw new Problem(404, 'Account not found.');
+
+  const now = Date.now();
+  const sessionToken = `${SESSION_PREFIX}${randomHex(32)}`;
+  const sessionHash = await sha256Hex(sessionToken);
+  await env.DB.prepare(
+    'INSERT INTO account_sessions(token_hash, account_id, created, last_used, expires) VALUES (?, ?, ?, ?, ?)'
+  ).bind(sessionHash, account.id, now, now, now + SESSION_TTL_MS).run();
+
+  const sites = await listAccountSites(env, account.id);
+  const payload = await accountPayload(env, account, { sites });
+  return { sessionToken, account: payload, sites };
+}
+
 export async function exchangeAuthCode(codeRaw, env) {
   const code = typeof codeRaw === 'string' ? codeRaw.trim().toLowerCase() : '';
   if (!HEX_64_RE.test(code)) {
@@ -538,18 +677,7 @@ export async function exchangeAuthCode(codeRaw, env) {
     throw new Problem(400, 'Sign-in code was already used. Please sign in again.');
   }
 
-  const account = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(row.account_id).first();
-  if (!account) throw new Problem(404, 'Account not found.');
-
-  const sessionToken = `${SESSION_PREFIX}${randomHex(32)}`;
-  const sessionHash = await sha256Hex(sessionToken);
-  await env.DB.prepare(
-    'INSERT INTO account_sessions(token_hash, account_id, created, last_used, expires) VALUES (?, ?, ?, ?, ?)'
-  ).bind(sessionHash, account.id, now, now, now + SESSION_TTL_MS).run();
-
-  const sites = await listAccountSites(env, account.id);
-  const payload = await accountPayload(env, account, { sites });
-  return { sessionToken, account: payload, sites };
+  return await createAccountSessionForAccount(env, row.account_id);
 }
 
 function htmlNoticePage(heading, body, status = 200, setCookie = '') {
@@ -561,18 +689,23 @@ function htmlNoticePage(heading, body, status = 200, setCookie = '') {
 <meta name="robots" content="noindex">
 <title>${escapeHtml(heading)} · Langscape</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#faf8f8;color:#1b1b1f}
-main{max-width:480px;width:100%;padding:28px;border-radius:14px;border:1px solid rgba(128,128,128,.25);background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.06)}
-h1{margin:0 0 12px;font-size:1.35rem;line-height:1.3}
-p{margin:0;line-height:1.6;color:#4a4a55}
-@media (prefers-color-scheme:dark){body{background:#161618;color:#ececf1}main{background:#1e1e22;box-shadow:none}p{color:#b6b6c2}}
+${ATREIDES_BASE_CSS}
+body{display:grid;place-items:center;padding:24px}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+.kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
+p{margin:0;line-height:1.65;color:#9fa4a0}
+.actions{margin-top:20px}
+.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;font-size:.9rem;font-weight:500}
+.cta:hover{background:#234237;color:#e4d7bc;text-decoration:none}
 </style>
 </head>
 <body>
 <main>
+<p class="kicker">Langscape Publish</p>
 <h1>${escapeHtml(heading)}</h1>
 <p>${escapeHtml(body)}</p>
+<div class="actions"><a class="cta" href="/publish">Open Publish Settings</a></div>
 </main>
 </body>
 </html>`;
@@ -602,24 +735,26 @@ function authCompletePage({ providerLabel, displayName, deepLink, authCode, link
 <meta name="robots" content="noindex">
 <title>${escapeHtml(heading)} · Langscape</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#faf8f8;color:#1b1b1f}
-main{max-width:480px;width:100%;padding:28px;border-radius:14px;border:1px solid rgba(128,128,128,.25);background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.06)}
-h1{margin:0 0 10px;font-size:1.35rem;line-height:1.3}
-p{margin:0 0 16px;line-height:1.55;color:#4a4a55}
-.cta{display:inline-block;padding:10px 18px;border-radius:8px;background:#18564a;color:#fff;text-decoration:none;font-weight:600}
-.cta:hover{background:#123f37}
-details{margin-top:20px;border-top:1px solid rgba(128,128,128,.2);padding-top:14px}
-summary{cursor:pointer;font-size:.92rem;color:#4a4a55}
+${ATREIDES_BASE_CSS}
+body{display:grid;place-items:center;padding:24px}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+.kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+h1{margin:0 0 10px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
+p{margin:0 0 16px;line-height:1.6;color:#9fa4a0}
+.cta{display:inline-block;padding:10px 18px;border-radius:2px;border:1px solid rgba(196,176,139,.45);background:#1a3129;color:#e5ded0;text-decoration:none;font-weight:500}
+.cta:hover{background:#234237;color:#e4d7bc;text-decoration:none}
+details{margin-top:20px;border-top:1px solid rgba(196,176,139,.2);padding-top:14px}
+summary{cursor:pointer;font-size:.9rem;color:#c4b08b}
 .code-row{display:flex;gap:8px;margin-top:10px}
-input{flex:1;min-width:0;padding:8px 10px;border-radius:6px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:13px ui-monospace,SFMono-Regular,monospace}
-button{padding:8px 12px;border-radius:6px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;cursor:pointer;font-weight:500}
-.note{margin-top:8px;font-size:.85rem;color:#5f5f6b}
-@media (prefers-color-scheme:dark){body{background:#161618;color:#ececf1}main{background:#1e1e22;box-shadow:none}p,summary,.note{color:#b6b6c2}}
+input{flex:1;min-width:0;padding:8px 10px;border-radius:2px;border:1px solid rgba(196,176,139,.28);background:#0b0c0d;color:#e5ded0;font:13px "IBM Plex Mono",ui-monospace,SFMono-Regular,monospace}
+button{padding:8px 14px;border-radius:2px;border:1px solid rgba(196,176,139,.35);background:#161819;color:#e5ded0;cursor:pointer;font-weight:500}
+button:hover{border-color:#c4b08b;color:#e4d7bc}
+.note{margin-top:8px;font-size:.84rem;color:#9fa4a0}
 </style>
 </head>
 <body>
 <main>
+<p class="kicker">Langscape Publish</p>
 <h1>${escapeHtml(heading)}</h1>
 <p>${escapeHtml(greeting)}Returning you to Obsidian automatically. If Obsidian does not open, click the button below.</p>
 <a class="cta" id="open-obsidian" href="${escapeHtml(deepLink)}">Open in Obsidian</a>
@@ -715,24 +850,26 @@ ${contact ? `<h2>Contact</h2><p>Support or abuse reports: <a href="mailto:${esca
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
-body{margin:0;padding:32px 20px;background:#f8f5eb;color:#172e2b;line-height:1.6}
-main{max-width:680px;margin:0 auto;padding:32px;border-radius:12px;background:#fffdf6;border:1px solid #d9d8ca}
-h1{margin:0 0 12px;font-size:1.75rem;line-height:1.25}
-h2{margin:24px 0 8px;font-size:1.15rem}
-p,ul{margin:0 0 12px}
+${ATREIDES_BASE_CSS}
+body{padding:36px 20px}
+main{max-width:720px;margin:0 auto;padding:34px 36px;border-radius:3px;background:rgba(17,19,20,.94);border:1px solid rgba(196,176,139,.22);box-shadow:0 14px 36px rgba(0,0,0,.5)}
+.kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+h1{margin:0 0 14px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.85rem;line-height:1.25;color:#e5ded0}
+h2{margin:26px 0 8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:#c4b08b;font-weight:400}
+p,ul{margin:0 0 12px;color:#d3cec3}
 ul{padding-left:20px}
 li{margin-bottom:6px}
-a{color:#18564a}
-footer{margin-top:28px;padding-top:14px;border-top:1px solid rgba(128,128,128,.25);display:flex;gap:16px;font-size:.9rem}
-@media (prefers-color-scheme:dark){body{background:#161618;color:#ececf1}main{background:#1e1e22;border-color:#2e2e36}a{color:#6ec4b4}}
+strong{color:#e5ded0}
+footer{margin-top:28px;padding-top:14px;border-top:1px solid rgba(196,176,139,.2);display:flex;flex-wrap:wrap;gap:16px;font-size:.88rem}
 </style>
 </head>
 <body>
 <main>
+<p class="kicker">Langscape Charter</p>
 <h1>${escapeHtml(heading)}</h1>
 ${body}
 <footer>
+  <a href="/publish">Publish Settings</a>
   <a href="/">Catalogue</a>
   <a href="/privacy">Privacy Policy</a>
   <a href="/terms">Terms of Service</a>

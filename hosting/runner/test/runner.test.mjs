@@ -284,6 +284,12 @@ test('real Quartz renders isolated sites with Explorer, Bases, Phonstats, and La
     assert(!/invalid\.invalid|badCode|onclick|<form|<iframe|javascript:|<style|<base|data-data-fns/i.test(html));
     assert(html.includes('Velari Demo'));
     assert(html.includes('class="explorer"'));
+    assert(!html.includes('class="backlinks"'));
+    assert(html.includes('data-persist="true"'));
+    assert(jsFiles.some(p => {
+      const code = strFromU8(files[p]);
+      return code.includes('spaNavigate') && code.includes('popstate');
+    }));
     assert(html.includes('bases-table'));
     assert(html.includes('langscape-ps-root'));
     assert(html.includes('langscape-lash-root'));
@@ -335,7 +341,8 @@ test('hosted pages show safe properties by default, hide them on opt-out, collap
   const shownHtml = strFromU8(shownFiles['index.html']);
   assert(shownHtml.includes('data-behavior="collapse"'));
   assert(shownHtml.includes('data-collapsed="collapsed"'));
-  assert(shownHtml.includes('data-savestate="false"'));
+  assert(shownHtml.includes('data-savestate="true"'));
+  assert(!shownHtml.includes('class="backlinks"'));
   assert(shownHtml.includes('class="note-properties'));
   assert(shownHtml.includes('data-property-key="word"'));
   assert(shownHtml.includes('>elen<'));
@@ -387,6 +394,7 @@ test('an optional homepage redirects the root while preserving the target note a
   const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
   const index = strFromU8(files['index.html']);
   assert(index.includes('http-equiv="refresh"'));
+  assert(index.includes('<link rel="canonical" href="/sites/demo/content/start">'));
   assert(index.includes('content="0; url=/sites/demo/content/start"'));
   assert(index.includes('href="/sites/demo/content/start"'));
   assert(strFromU8(files['content/start.html']).includes('Start page'));

@@ -106,7 +106,7 @@ async function stripePost(env, path, params, fetchFn = fetch) {
   return data;
 }
 
-export async function createCheckoutSession(env, { accountId, slug, email, interval, customerId, fetchFn = fetch }) {
+export async function createCheckoutSession(env, { accountId, slug, email, interval, customerId, fromWeb = false, fetchFn = fetch }) {
   if (interval !== 'month' && interval !== 'year') {
     throw new Problem(400, 'Choose a monthly or yearly billing interval.');
   }
@@ -125,8 +125,8 @@ export async function createCheckoutSession(env, { accountId, slug, email, inter
     'metadata[interval]': interval,
     'subscription_data[metadata][interval]': interval,
     allow_promotion_codes: 'true',
-    success_url: `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/billing/cancel`,
+    success_url: fromWeb ? `${origin}/publish?billing=success` : `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: fromWeb ? `${origin}/publish?billing=cancel` : `${origin}/billing/cancel`,
   };
   if (accountId) {
     params['metadata[account_id]'] = accountId;
@@ -148,7 +148,7 @@ export async function createCheckoutSession(env, { accountId, slug, email, inter
   return { id: String(session.id || ''), url };
 }
 
-export async function createPortalSession(env, { customerId, fetchFn = fetch }) {
+export async function createPortalSession(env, { customerId, fromWeb = false, fetchFn = fetch }) {
   if (!env?.STRIPE_SECRET_KEY?.trim()) {
     throw new Problem(503, 'Billing is not configured on this server yet.');
   }
@@ -159,7 +159,7 @@ export async function createPortalSession(env, { customerId, fetchFn = fetch }) 
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
   const session = await stripePost(env, '/billing_portal/sessions', {
     customer: customerId,
-    return_url: `${origin}/billing/return`,
+    return_url: fromWeb ? `${origin}/publish?billing=return` : `${origin}/billing/return`,
   }, fetchFn);
   const url = safeHttpsUrl(session?.url);
   if (!url) throw new Problem(502, 'Stripe did not return a valid billing portal URL.');
@@ -254,18 +254,26 @@ export function billingLandingPage(pathname) {
 <meta name="robots" content="noindex">
 <title>${page.title}</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#faf8f8;color:#1b1b1f}
-main{max-width:460px;padding:28px;border-radius:14px;border:1px solid rgba(128,128,128,.25);background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.06)}
-h1{margin:0 0 12px;font-size:1.35rem;line-height:1.3}
-p{margin:0;line-height:1.6;color:#4a4a55}
-@media (prefers-color-scheme:dark){body{background:#161618;color:#ececf1}main{background:#1e1e22;box-shadow:none}p{color:#b6b6c2}}
+:root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0b0c0d;color:#d3cec3;
+background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#161819,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:linear-gradient(90deg,#1b342b 0%,rgba(122,52,44,.6) 18%,#c4b08b 50%,rgba(122,52,44,.6) 82%,#1b342b 100%)}
+main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(17,19,20,.94);box-shadow:0 14px 36px rgba(0,0,0,.55)}
+.kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
+p{margin:0;line-height:1.65;color:#9fa4a0}
+.actions{margin-top:20px}
+.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;text-decoration:none;font-size:.9rem;font-weight:500}
+.cta:hover{background:#234237;color:#e4d7bc}
 </style>
 </head>
 <body>
 <main>
+<p class="kicker">Langscape Publish</p>
 <h1>${page.heading}</h1>
 <p>${page.body}</p>
+<div class="actions"><a class="cta" href="/publish">Return to Publish Settings</a></div>
 </main>
 </body>
 </html>`;

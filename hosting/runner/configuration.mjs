@@ -22,7 +22,7 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
     baseUrl,
     pageTitle: pageTitle || 'Langscape',
     analytics: null,
-    enableSPA: false,
+    enableSPA: true,
     enablePopovers: false,
     prefetch: 'off',
     fonts: false,
@@ -43,7 +43,6 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
     'explorer',
     'search',
     'darkmode',
-    'backlinks',
     'article-title',
     'page-title',
     'breadcrumbs',
@@ -66,7 +65,7 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
         ...(plugin.options ?? {}),
         folderDefaultState: 'collapsed',
         folderClickBehavior: 'collapse',
-        useSavedState: false,
+        useSavedState: true,
       };
     } else if (name === 'note-properties') {
       plugin.options = {
@@ -110,7 +109,6 @@ export function configuration(baseUrl, treeAlignment, pageTitle = 'Langscape', {
       if (!Object.keys(pageType.positions).length) delete pageType.positions;
       const excludes = new Set(pageType.exclude ?? []);
       excludes.add('table-of-contents');
-      excludes.add('backlinks');
       pageType.exclude = [...excludes];
     }
   }
