@@ -81,7 +81,11 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 .nav::before { left: 0; }
 .nav::after { right: 0; }
 .brand, .nav a, .footer-inner a, .hero a { text-decoration: none; }
-.brand { gap: .9rem; color: var(--fg); font: 400 1.32rem var(--display); letter-spacing: .22em; text-transform: uppercase; }
+.brand {
+  position: relative; min-height: 44px; gap: .9rem; color: var(--fg);
+  font: 400 1.32rem var(--display); letter-spacing: .22em; text-transform: uppercase;
+  transition: color .3s ease;
+}
 .brand-mark {
   width: 1.6rem; height: 2.35rem; mask: url('lam-alif.svg') center / contain no-repeat;
   background: linear-gradient(125deg, #9d8966 32%, #efe4cc 47%, #c4ae86 54%, #8d7b5a 68%) 51% / 310% 100%;
@@ -90,7 +94,12 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 @keyframes glint { 0%, 48% { background-position: 100%; } 92%, 100% { background-position: 0%; } }
 .nav-actions { gap: clamp(1rem, 3vw, 3rem); color: var(--muted); }
 .nav-actions a { display: inline-flex; position: relative; align-items: center; min-height: 44px; color: inherit; transition: color .3s ease; }
-.nav-actions a::after {
+.brand::after,
+.nav-actions a::after,
+.footer-inner a::after,
+.explore::after,
+.docs-sidebar a::after,
+.docs-content a::after {
   content: ''; position: absolute; bottom: -1px; left: 0; right: 0; margin-inline: auto;
   width: 0; height: 3px; pointer-events: none;
   background:
@@ -98,8 +107,20 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
     radial-gradient(ellipse 48% 100% at 50% 50%, #e4d7bc52 0%, transparent 100%);
   transition: width .35s ease;
 }
-.nav-actions a:is(:hover, :focus-visible, [aria-current])::after { width: 100%; }
-.nav-actions a:hover, .nav-actions [aria-current] { color: var(--gold-bright); }
+.footer-inner a { position: relative; transition: color .3s ease; }
+.docs-content a { position: relative; display: inline-block; text-decoration: none; transition: color .3s ease; }
+.docs-content a::after { bottom: -2px; }
+.brand:is(:hover, :focus-visible)::after,
+.nav-actions a:is(:hover, :focus-visible, [aria-current])::after,
+.footer-inner a:is(:hover, :focus-visible)::after,
+.explore:is(:hover, :focus-visible)::after,
+.docs-sidebar a:is(:hover, :focus-visible)::after,
+.docs-content a:is(:hover, :focus-visible)::after { width: 100%; }
+.brand:is(:hover, :focus-visible),
+.nav-actions a:hover,
+.nav-actions [aria-current],
+.footer-inner a:is(:hover, :focus-visible),
+.docs-content a:is(:hover, :focus-visible) { color: var(--gold-bright); }
 .nav-docs span:first-child { display: none; }
 .social-links { position: relative; gap: .5rem; padding-left: clamp(.75rem, 2.25vw, 2.25rem); margin-right: -.65rem; }
 .social-links::before { content: ''; position: absolute; left: 0; height: 1.4rem; border-left: 1px solid var(--line); }
@@ -137,6 +158,43 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   content: ''; position: absolute; inset: auto 0 0; height: 1px; z-index: 0;
   background: linear-gradient(90deg, transparent 5%, var(--line) 22%, var(--line) 78%, transparent 95%);
 }
+/* Animated Atreides gold lines streaming down the outsides of the pine-teal banner at two distances & two speeds */
+.banner-streams {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 8%, #000 76%, transparent 98%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 8%, #000 76%, transparent 98%);
+}
+.banner-streams::before,
+.banner-streams::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none;
+  background-repeat: repeat-y;
+}
+.banner-streams::before {
+  top: -280px;
+  background-image:
+    linear-gradient(180deg, transparent 0%, #e4d7bc7a 18%, transparent 38%, transparent 62%, #e4d7bc7a 78%, transparent 94%),
+    linear-gradient(180deg, transparent 0%, #e4d7bc7a 16%, transparent 34%, transparent 58%, #e4d7bc7a 74%, transparent 92%);
+  background-size: 1px 280px, 1px 280px;
+  background-position: calc(56.5% - 9px) 0, calc(87.5% + 8px) 140px;
+  animation: hero-banner-fall-near 9s linear infinite;
+}
+.banner-streams::after {
+  top: -360px;
+  background-image:
+    linear-gradient(180deg, transparent 0%, #c4b08b46 14%, transparent 32%, transparent 66%, #c4b08b46 82%, transparent 96%),
+    linear-gradient(180deg, transparent 0%, #c4b08b46 18%, transparent 36%, transparent 64%, #c4b08b46 78%, transparent 94%);
+  background-size: 1px 360px, 1px 360px;
+  background-position: calc(56.5% - 19px) 90px, calc(87.5% + 18px) 240px;
+  animation: hero-banner-fall-far 17s linear infinite;
+}
+@keyframes hero-banner-fall-near {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 280px, 0); }
+}
+@keyframes hero-banner-fall-far {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 360px, 0); }
+}
 /* Quiet vertical document margin rule with pinpoint terminals on wide viewports */
 .charter-rule {
   position: absolute; inset: calc(var(--nav-height) + 2.5rem) auto 4.5rem max(2.2rem, calc(50% - 43.5rem));
@@ -161,14 +219,15 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 .hero .lede { max-width: 27em; color: #b7bab7; }
 .hero-actions { margin-top: 2.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1.6rem; }
 
-/* Translucent Imperial Charter buttons: hairline bezels, extended corner whiskers, exact pinpoint nodes */
+/* Imperial Charter buttons: clean at rest; sprouting orbiting gold lines & clockwise 3/4 circles on hover */
 .button {
   position: relative; isolation: isolate; min-height: 3.35rem; color: var(--light);
   padding: .82em 2.05em; display: inline-flex; align-items: center; justify-content: center; gap: .85em;
-  font-size: .79rem; letter-spacing: .12em; transition: color .3s ease, background-color .3s ease;
+  font-size: .79rem; letter-spacing: .12em; border: 1px solid var(--bezel); border-radius: 2px;
+  transition: color .3s ease, border-color .32s ease, background-color .3s ease;
 }
-.button-primary { --light: #e5dac2; --stroke: #c8b48e; --tint: #172b24b8; --sweep: #c8b48e29; }
-.button-secondary { --light: #c9bfab; --stroke: #9c917d; --tint: #0a0b0cb8; --sweep: #c4b08b1f; }
+.button-primary { --light: #e5dac2; --stroke: #c8b48e; --bezel: #c8b48e78; --tint: #11211bf5; --sweep: #c8b48e29; }
+.button-secondary { --light: #c9bfab; --stroke: #b5a380; --bezel: #9c917d72; --tint: #090a0bf5; --sweep: #c4b08b1f; }
 .button::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
   background:
@@ -176,60 +235,37 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
     repeating-linear-gradient(#ffffff05 0 1px, transparent 1px 4px),
     var(--tint);
 }
-/* Exact-pixel extended hairline whiskers & pinpoint corner nodes (Dune decree motif) */
-.button::after {
-  content: ''; position: absolute; inset: -9px; pointer-events: none;
-  background:
-    /* Top-left extended crosshairs + corner pinpoint node */
-    linear-gradient(var(--stroke), var(--stroke)) 0 9px / 9px 1px no-repeat,
-    linear-gradient(var(--stroke), var(--stroke)) 9px 0 / 1px 9px no-repeat,
-    radial-gradient(circle at 9.5px 9.5px, var(--gold-bright) 0 1.8px, transparent 2.2px),
-    /* Bottom-right extended crosshairs + corner pinpoint node */
-    linear-gradient(var(--stroke), var(--stroke)) 100% calc(100% - 9px) / 9px 1px no-repeat,
-    linear-gradient(var(--stroke), var(--stroke)) calc(100% - 9px) 100% / 1px 9px no-repeat,
-    radial-gradient(circle at calc(100% - 9.5px) calc(100% - 9.5px), var(--gold-bright) 0 1.8px, transparent 2.2px),
-    /* Subtle top-right & bottom-left outer ticks */
-    linear-gradient(var(--stroke), var(--stroke)) 100% 9px / 5px 1px no-repeat,
-    linear-gradient(var(--stroke), var(--stroke)) 0 calc(100% - 9px) / 5px 1px no-repeat;
-  opacity: .78; transition: opacity .35s ease, inset .35s ease;
+.button-orbit {
+  position: absolute; left: 50%; top: 50%; width: 300px; height: 184px;
+  transform: translate(-50%, -50%); overflow: visible; pointer-events: none; z-index: -2;
 }
-.button-frame {
-  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
-  stroke: var(--stroke); stroke-width: 1; fill: none;
+.button-orbit .orbit-arc {
+  fill: none; stroke: var(--gold-bright); stroke-width: 1; stroke-linecap: round;
+  stroke-dasharray: 100 104; stroke-dashoffset: 100; opacity: 0;
+  transition: stroke-dashoffset .56s cubic-bezier(.22, 1, .36, 1), opacity .26s ease;
 }
-.button-frame .trace { stroke-width: 1.3; stroke-dasharray: 10 40; stroke-dashoffset: -18; opacity: .7; }
-.button-frame :is(.rail-corners, .rail-top, .rail-bottom, .rail-sides) {
-  opacity: 0; stroke-dasharray: 100; stroke-dashoffset: 100;
-  transform-origin: 100px 27px;
-  transition: opacity .35s ease, transform .42s cubic-bezier(.22, 1, .36, 1), stroke-dashoffset .5s cubic-bezier(.22, 1, .36, 1);
+.button-orbit .orbit-arc-outer { stroke: var(--gold); stroke-width: .9; transition-delay: .06s; }
+.button-orbit :is(.orbit-spin-inner, .orbit-spin-outer) { transform-origin: 0 0; }
+.button-orbit .orbit-lines-inner line {
+  stroke: var(--gold-bright); stroke-width: .85; stroke-linecap: round;
+  stroke-dasharray: 100 104; stroke-dashoffset: 100; opacity: 0;
+  transition: stroke-dashoffset .44s cubic-bezier(.22, 1, .36, 1), opacity .25s ease;
 }
-.button-frame .rail-corners { stroke: var(--gold-bright); stroke-width: .85; transform: scale(.96); }
-.button-frame .rail-top { stroke-width: .75; transform: translateY(4px); }
-.button-frame .rail-bottom { stroke-width: .75; transform: translateY(-4px); }
-.button-frame .rail-sides { stroke-width: .75; transform: scaleX(.95); }
-.button:is(:hover, :focus-visible) { color: #f6efe0; }
+.button-orbit .orbit-lines-outer line {
+  stroke: var(--gold); stroke-width: .72; stroke-linecap: round;
+  stroke-dasharray: 100 104; stroke-dashoffset: 100; opacity: 0;
+  transition: stroke-dashoffset .54s cubic-bezier(.22, 1, .36, 1) .08s, opacity .3s ease .08s;
+}
+.button:is(:hover, :focus-visible) { color: #f6efe0; border-color: var(--gold-bright); }
 .button:is(:hover, :focus-visible)::before { background-position-x: 0%; transition: background-position-x .85s ease; }
-.button:is(:hover, :focus-visible)::after { opacity: 1; inset: -13px; }
-.button:is(:hover, :focus-visible) .trace { stroke: var(--gold-bright); opacity: 1; animation: trace 2.2s linear infinite; }
-.button:is(:hover, :focus-visible) .rail-corners { opacity: .8; stroke-dashoffset: 0; transform: scale(1); }
-.button:is(:hover, :focus-visible) .rail-top {
-  opacity: .72; stroke-dashoffset: 0; transform: translateY(0);
-  animation: rail-float-up 3.2s ease-in-out .35s infinite alternate;
-}
-.button:is(:hover, :focus-visible) .rail-bottom {
-  opacity: .72; stroke-dashoffset: 0; transform: translateY(0);
-  animation: rail-float-down 3.2s ease-in-out .35s infinite alternate;
-}
-.button:is(:hover, :focus-visible) .rail-sides {
-  opacity: .68; stroke-dashoffset: 0; transform: scaleX(1);
-  animation: rail-breathe-x 3.6s ease-in-out .35s infinite alternate;
-}
-@keyframes trace { to { stroke-dashoffset: -68; } }
-@keyframes rail-float-up { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
-@keyframes rail-float-down { from { transform: translateY(0); } to { transform: translateY(2.5px); } }
-@keyframes rail-breathe-x { from { transform: scaleX(1); } to { transform: scaleX(1.018); } }
+.button:is(:hover, :focus-visible) .orbit-arc { stroke-dashoffset: 0; opacity: .9; }
+.button:is(:hover, :focus-visible) .orbit-arc-outer { opacity: .72; }
+.button:is(:hover, :focus-visible) .orbit-lines-inner line { stroke-dashoffset: 0; opacity: .78; }
+.button:is(:hover, :focus-visible) .orbit-lines-outer line { stroke-dashoffset: 0; opacity: .56; }
+.button:is(:hover, :focus-visible) .orbit-spin-inner { animation: orbit 22s linear infinite; }
+.button:is(:hover, :focus-visible) .orbit-spin-outer { animation: orbit 44s linear infinite; }
 .obsidian-mark { background: currentColor; mask: url('obsidian.svg') center / contain no-repeat; width: 1.4em; height: 1.65em; }
-.button-secondary svg:not(.button-frame) { width: 1.3em; }
+.button-secondary svg:not(.button-orbit) { width: 1.3em; }
 
 .explore {
   position: absolute; bottom: 3%; justify-self: center; color: #b7a98d; font-size: .64rem; letter-spacing: .24em;
@@ -411,6 +447,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   .nav-docs span:first-child { display: inline; }
   .nav-docs span:last-child, .nav-actions .nav-features { display: none; }
   .hero { min-height: 100svh; padding: calc(var(--nav-height) + 1.65rem) 0 6.5rem; }
+  .banner-streams { display: none; }
   .hero::before {
     background:
       linear-gradient(180deg, transparent 78%, var(--bg) 100%),

@@ -1,5 +1,7 @@
 // Atreides-themed Publish Settings web dashboard served at GET /publish on api.langscape.dev.
 // Strict CSP: zero inline event handlers, nonce-protected module script, safe DOM construction.
+import { ATREIDES_ORBIT_BTN_CSS, lamAlifSvg } from './brand-mark.mjs';
+import { ATREIDES_FONT_FACES_CSS, ATREIDES_FONT_PRELOADS } from './ui-fonts.mjs';
 
 function base64Url(bytes) {
   let binary = '';
@@ -8,6 +10,7 @@ function base64Url(bytes) {
 }
 
 const CSS = `
+${ATREIDES_FONT_FACES_CSS}
 :root {
   color-scheme: dark;
   --bg: #050607;
@@ -21,6 +24,9 @@ const CSS = `
   --gold: #c4b08b;
   --gold-bright: #e4d7bc;
   --gold-pin: rgba(196, 176, 139, 0.34);
+  --gold-stream-near: rgba(228, 215, 188, 0.48);
+  --gold-stream-far: rgba(196, 176, 139, 0.26);
+  --link-glow: rgba(228, 215, 188, 0.34);
   --teal: #1a3129;
   --teal-hover: #234237;
   --teal-tint: rgba(26, 49, 41, 0.45);
@@ -49,6 +55,9 @@ const CSS = `
   --gold: #876d3f;
   --gold-bright: #6c552d;
   --gold-pin: rgba(135, 109, 63, 0.28);
+  --gold-stream-near: rgba(135, 109, 63, 0.4);
+  --gold-stream-far: rgba(135, 109, 63, 0.22);
+  --link-glow: rgba(135, 109, 63, 0.24);
   --teal: #1d4538;
   --teal-hover: #16362b;
   --teal-tint: rgba(29, 69, 56, 0.1);
@@ -112,10 +121,70 @@ body::before {
   background: linear-gradient(90deg, var(--teal) 0%, var(--gold) 22%, var(--gold-bright) 50%, var(--gold) 78%, var(--teal) 100%);
 }
 
-a { color: var(--gold); text-decoration: none; }
-a:hover { color: var(--gold-bright); text-decoration: underline; }
+@keyframes pub-banner-fall-near {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 280px, 0); }
+}
+@keyframes pub-banner-fall-far {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 360px, 0); }
+}
+html::after {
+  content: "";
+  position: fixed;
+  inset: -280px 0 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(180deg, transparent 0%, var(--gold-stream-near) 18%, transparent 38%, transparent 62%, var(--gold-stream-near) 78%, transparent 94%),
+    linear-gradient(180deg, transparent 0%, var(--gold-stream-near) 16%, transparent 34%, transparent 58%, var(--gold-stream-near) 74%, transparent 92%);
+  background-repeat: repeat-y;
+  background-size: 1px 280px, 1px 280px;
+  background-position: calc(68% - 9px) 0, calc(94% + 8px) 140px;
+  animation: pub-banner-fall-near 9.5s linear infinite;
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: -360px 0 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(180deg, transparent 0%, var(--gold-stream-far) 14%, transparent 32%, transparent 66%, var(--gold-stream-far) 82%, transparent 96%),
+    linear-gradient(180deg, transparent 0%, var(--gold-stream-far) 18%, transparent 36%, transparent 64%, var(--gold-stream-far) 78%, transparent 94%);
+  background-repeat: repeat-y;
+  background-size: 1px 360px, 1px 360px;
+  background-position: calc(68% - 19px) 90px, calc(94% + 18px) 240px;
+  animation: pub-banner-fall-far 17.5s linear infinite;
+}
+
+a:not(.btn) {
+  position: relative;
+  color: var(--gold);
+  text-decoration: none;
+  transition: color 0.28s ease;
+}
+a:not(.btn)::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: 0;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--gold-bright), transparent) center / 100% 1px no-repeat,
+    radial-gradient(ellipse 48% 100% at 50% 50%, var(--link-glow) 0%, transparent 100%);
+  transition: width 0.35s ease;
+}
+a:not(.btn):is(:hover, :focus-visible) { color: var(--gold-bright); text-decoration: none; }
+a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
 
 .shell {
+  position: relative;
+  z-index: 1;
   max-width: 760px;
   margin: 0 auto;
   padding: 20px 20px 76px;
@@ -133,18 +202,22 @@ a:hover { color: var(--gold-bright); text-decoration: underline; }
 
 .brand {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   color: var(--ink);
   text-decoration: none;
 }
 .brand:hover { text-decoration: none; color: var(--gold-bright); }
+.brand:hover .brand-title { color: var(--gold-bright); }
+.brand-mark { color: var(--gold); flex: 0 0 auto; }
+.brand-mark-sm { color: var(--gold); flex: 0 0 auto; }
 .brand-title {
   font-family: var(--serif);
   font-size: 1.2rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink);
+  transition: color 0.28s ease;
 }
 .brand-sub {
   font-family: var(--mono);
@@ -289,9 +362,9 @@ a:hover { color: var(--gold-bright); text-decoration: underline; }
 .auth-stack {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 12px;
 }
-.auth-stack .btn { width: 100%; padding: 10px 14px; }
+.auth-stack .btn { width: 100%; padding: 11px 16px; }
 
 .site-header {
   display: flex;
@@ -595,7 +668,15 @@ details.subtle[open] summary { margin-bottom: 12px; }
   font-size: 0.8rem;
   color: var(--muted);
 }
+.footer-brand { display: inline-flex; align-items: center; gap: 7px; }
 .footer-links { display: flex; gap: 14px; flex-wrap: wrap; }
+${ATREIDES_ORBIT_BTN_CSS}
+@media (max-width: 800px) {
+  html::after, body::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html::after, body::after { animation: none !important; }
+}
 `;
 
 const APP_SCRIPT = `
@@ -663,6 +744,60 @@ const APP_SCRIPT = `
       if (child === undefined || child === null || child === false) continue;
       node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
     }
+    return node;
+  }
+
+  let orbitUid = 0;
+  function makeOrbitBtn(node) {
+    node.classList.add('at-orbit-btn');
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = (tag, attrs = {}, kids = []) => {
+      const n = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      for (const kid of kids) n.appendChild(kid);
+      return n;
+    };
+    const uid = 'pub-' + (++orbitUid);
+    const maskId = 'orbit-mask-' + uid;
+    const gradId = 'orbit-fade-' + uid;
+    const innerAngles = [12, 42, 72, 102, 132, 162, 192, 222, 252, 282, 312, 342];
+    const outerAngles = [6, 28.5, 51, 73.5, 96, 118.5, 141, 163.5, 186, 208.5, 231, 253.5, 276, 298.5, 321, 343.5];
+    const makeRays = (angles, r1, r2a, r2b) => angles.map((deg, idx) => {
+      const rad = (deg * Math.PI) / 180;
+      const r2 = idx % 2 === 0 ? r2a : r2b;
+      return s('line', {
+        pathLength: 100,
+        x1: (Math.cos(rad) * r1).toFixed(1),
+        y1: (Math.sin(rad) * r1).toFixed(1),
+        x2: (Math.cos(rad) * r2).toFixed(1),
+        y2: (Math.sin(rad) * r2).toFixed(1),
+      });
+    });
+    const svg = s('svg', { class: 'at-orbit-svg', viewBox: '-150 -92 300 184', 'aria-hidden': 'true' }, [
+      s('defs', {}, [
+        s('radialGradient', { id: gradId }, [
+          s('stop', { offset: '0%', 'stop-color': '#000' }),
+          s('stop', { offset: '52%', 'stop-color': '#000' }),
+          s('stop', { offset: '100%', 'stop-color': '#fff' }),
+        ]),
+        s('mask', { id: maskId, maskUnits: 'userSpaceOnUse', x: -150, y: -92, width: 300, height: 184 }, [
+          s('rect', { x: -150, y: -92, width: 300, height: 184, fill: '#fff' }),
+          s('circle', { cx: 36, cy: -42, r: 13, fill: 'url(#' + gradId + ')' }),
+          s('circle', { cx: -36, cy: 42, r: 13, fill: 'url(#' + gradId + ')' }),
+          s('circle', { cx: -54, cy: -46, r: 15, fill: 'url(#' + gradId + ')' }),
+          s('circle', { cx: 54, cy: 46, r: 15, fill: 'url(#' + gradId + ')' }),
+        ]),
+      ]),
+      s('g', { mask: 'url(#' + maskId + ')' }, [
+        s('g', { class: 'orbit-spin-inner' }, [s('g', { class: 'orbit-lines-inner' }, makeRays(innerAngles, 26, 61, 55))]),
+        s('g', { class: 'orbit-spin-outer' }, [s('g', { class: 'orbit-lines-outer' }, makeRays(outerAngles, 55, 82, 76))]),
+      ]),
+      s('path', { class: 'orbit-arc', pathLength: 100, d: 'M28.3,-38.4 A8.5,8.5 0 1,1 39.6,-34.3' }),
+      s('path', { class: 'orbit-arc', pathLength: 100, d: 'M-28.3,38.4 A8.5,8.5 0 1,1 -39.6,34.3' }),
+      s('path', { class: 'orbit-arc orbit-arc-outer', pathLength: 100, d: 'M-56.6,-36.3 A10,10 0 1,1 -44.3,-43.4' }),
+      s('path', { class: 'orbit-arc orbit-arc-outer', pathLength: 100, d: 'M56.6,36.3 A10,10 0 1,1 44.3,43.4' }),
+    ]);
+    node.appendChild(svg);
     return node;
   }
 
@@ -763,12 +898,12 @@ const APP_SCRIPT = `
     const providers = state?.providers || { google: false, discord: false };
     const buttons = [];
     if (providers.google) {
-      buttons.push(el('a', { class: 'btn btn-primary', href: '/auth/google/start?flow=web', text: 'Sign in with Google' }));
+      buttons.push(makeOrbitBtn(el('a', { class: 'btn btn-primary', href: '/auth/google/start?flow=web', text: 'Sign in with Google' })));
     }
     if (providers.discord) {
-      buttons.push(el('a', { class: 'btn btn-primary', href: '/auth/discord/start?flow=web', text: 'Sign in with Discord' }));
+      buttons.push(makeOrbitBtn(el('a', { class: 'btn btn-primary', href: '/auth/discord/start?flow=web', text: 'Sign in with Discord' })));
     }
-    buttons.push(el('button', {
+    buttons.push(makeOrbitBtn(el('button', {
       class: 'btn btn-gold',
       type: 'button',
       text: 'Start free site without an account',
@@ -781,7 +916,7 @@ const APP_SCRIPT = `
           await loadState(true);
         } catch (err) { setBanner('err', err.message); }
       },
-    }));
+    })));
 
     const tokenInput = el('input', { type: 'password', placeholder: '64-character recovery token', autocomplete: 'off' });
     return el('div', {}, [
@@ -901,7 +1036,7 @@ const APP_SCRIPT = `
             el('h1', { text: 'Create your first site' }),
             el('p', { class: 'help', text: 'Create a site slot, then connect it to Obsidian.' }),
           ]),
-          el('button', {
+          makeOrbitBtn(el('button', {
             class: 'btn btn-primary',
             type: 'button',
             text: '+ New site',
@@ -913,7 +1048,7 @@ const APP_SCRIPT = `
                 await loadState();
               } catch (err) { setBanner('err', err.message); }
             },
-          }),
+          })),
         ]),
       ]);
     }
@@ -1629,12 +1764,14 @@ export function publishSettingsPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Publish Settings · Langscape</title>
+${ATREIDES_FONT_PRELOADS}
 <style>${CSS}</style>
 </head>
 <body>
 <div class="shell">
   <header class="topbar">
     <a class="brand" href="/publish">
+      ${lamAlifSvg({ className: 'brand-mark', width: 18, height: 26, strokeWidth: 2.5 })}
       <span class="brand-title">Langscape</span>
       <span class="brand-sub">Publish</span>
     </a>
@@ -1645,7 +1782,7 @@ export function publishSettingsPage() {
   </header>
   <div id="app"></div>
   <footer class="footer">
-    <span>Langscape Publish</span>
+    <span class="footer-brand">${lamAlifSvg({ className: 'brand-mark-sm', width: 12, height: 18, strokeWidth: 2.7 })}<span>Langscape Publish</span></span>
     <span class="footer-links">
       <a href="/catalogue">Catalogue</a>
       <a href="/privacy">Privacy</a>
@@ -1662,7 +1799,7 @@ export function publishSettingsPage() {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'`,
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'`,
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
       'X-Robots-Tag': 'noindex',

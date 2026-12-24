@@ -1,5 +1,8 @@
 import { Problem } from './archive.mjs';
 
+import { ATREIDES_ORBIT_BTN_CSS, lamAlifSvg, orbitButtonSvg } from './brand-mark.mjs';
+import { ATREIDES_FONT_FACES_CSS, ATREIDES_FONT_PRELOADS } from './ui-fonts.mjs';
+
 const STRIPE_API_BASE = 'https://api.stripe.com/v1';
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
@@ -253,27 +256,31 @@ export function billingLandingPage(pathname) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${page.title}</title>
+${ATREIDES_FONT_PRELOADS}
 <style>
+${ATREIDES_FONT_FACES_CSS}
 :root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#050607;color:#d3cec3;
 background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#0c0e0f,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
 main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
-.kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
+.kicker svg{color:#c4b08b;flex:0 0 auto}
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0;line-height:1.65;color:#9fa4a0}
 .actions{margin-top:20px}
-.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;text-decoration:none;font-size:.9rem;font-weight:500}
-.cta:hover{background:#234237;color:#e4d7bc}
+.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;text-decoration:none;font-size:.9rem;font-weight:500;transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+.cta:hover{background:#234237;border-color:#e4d7bc;color:#e4d7bc}
+${ATREIDES_ORBIT_BTN_CSS}
 </style>
 </head>
 <body>
 <main>
-<p class="kicker">Langscape Publish</p>
+<p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${page.heading}</h1>
 <p>${page.body}</p>
-<div class="actions"><a class="cta" href="/publish">Return to Publish Settings</a></div>
+<div class="actions"><a class="cta at-orbit-btn" href="/publish">${orbitButtonSvg('billing')}Return to Publish Settings</a></div>
 </main>
 </body>
 </html>`;
@@ -283,7 +290,7 @@ p{margin:0;line-height:1.65;color:#9fa4a0}
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
       'X-Robots-Tag': 'noindex',

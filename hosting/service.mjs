@@ -24,6 +24,7 @@ import {
 import { normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { publishSettingsPage } from './publish-page.mjs';
 import { readSite, siteURL } from './reader.mjs';
+import { handleUiFontRequest } from './ui-fonts.mjs';
 import {
   billingLandingPage,
   billingPayload,
@@ -375,7 +376,7 @@ async function directory(url, env) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -1554,6 +1555,10 @@ export async function serve(request, env, build, externalFetch = fetch) {
     if (!isServiceOrigin(url.origin, env)) return await readSite(request, env);
     const path = url.pathname;
     const primaryOrigin = parseOrigin(env.CATALOGUE_ORIGIN);
+    if (request.method === 'GET' && path.startsWith('/assets/fonts/')) {
+      const fontRes = handleUiFontRequest(path);
+      if (fontRes) return fontRes;
+    }
     if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(url, env);
     if (request.method === 'GET' && (path === '/privacy' || path === '/terms')) return legalPage(path, env);
     if (request.method === 'GET' && (path === '/billing/success' || path === '/billing/cancel' || path === '/billing/return')) {

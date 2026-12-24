@@ -11,6 +11,11 @@ import { buildThemeCss } from './themes/css-sanitize.mjs';
 import { getThemePreset } from './themes/registry.mjs';
 import { GLOSS_CSS } from './gloss/index.mjs';
 import { createGlossRenderer, loadGlossFontCatalog, renderGlossBlocks } from './gloss-page.mjs';
+import {
+  fontElementProperties,
+  hasFontMarkup,
+  parseFontSpanSegments,
+} from './.engine/.quartz/plugins/langscape-quartz/dist/index.js';
 
 export class SiteTooLarge extends Error {}
 // ZIP entries and URLs use `/` even if Node reports native Windows paths.
@@ -22,7 +27,24 @@ const LANGSCAPE_HOME_URL = 'https://keylimevi.github.io/Langscape/';
 const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.url));
 const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
 const STREAM_CHUNK_SIZE = 1024 * 1024;
+const LAM_ALIF_PATH =
+  'M35.591,46.901c1.368,5.273,1.982,9.894,1.846,13.856c-0.217,5.329-0.793,8.281-1.723,8.856' +
+  'c-1.2,0.792-5.794,1.585-13.773,2.376c-7.653,0.766-11.562,1.08-11.726,0.943l1.599-11.849' +
+  'c1.366-0.218,2.65-0.464,3.854-0.737c2.706-0.792,4.619-1.681,5.741-2.665' +
+  'c4.263-3.909,6.942-7.146,8.036-9.717c-2.214-4.264-4.812-7.995-7.79-11.19' +
+  'c-3.28-3.471-6.273-6.205-8.979-8.202l-1.926,2.337c-0.492,0-2.296-1.461-5.412-4.386' +
+  'c-3.5-3.252-5.275-5.589-5.33-7.011c-0.083-1.201,0.621-3.457,2.112-6.763' +
+  'c1.488-3.309,2.767-5.043,3.833-5.208c1.148-0.135,3.539,1.641,7.175,5.331' +
+  'c3.198,3.36,5.889,6.573,8.076,9.633c1.148,1.614,3.348,5.166,6.601,10.659' +
+  'c2.87,4.837,4.442,7.53,4.713,8.077c0.63-1.612,1.341-5.725,2.136-12.34' +
+  'c0.271-7.326-0.044-14.227-0.944-20.704l1.884-2.337c1.587-1.914,2.94-3.867,4.059-5.862' +
+  'l2.215,4.141l7.832,8.322l-7.257,9.264l-1.806-1.065c0,4.566-0.531,9.825-1.599,15.784' +
+  'C38.519,39.289,37.367,42.772,35.591,46.901z' +
+  ' M23.007,61.004l9.716-1.395l0.453-1.803c0.135-0.657,0.093-1.73-0.124-3.218' +
+  'c-0.221-1.491-0.536-2.236-0.944-2.236c-0.354,0-0.91,0.465-1.66,1.395' +
+  'c-0.751,0.93-1.236,1.491-1.455,1.68C27.844,56.576,25.848,58.436,23.007,61.004z';
 const HOSTED_CSS = Buffer.from([
+  '.navigation-progress{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important}',
   '.page{max-width:1340px}',
   '.page > #quartz-body{grid-template-columns:320px minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-footer";column-gap:1.5rem;padding-right:4rem}',
   '@media all and (min-width:801px) and (max-width:1200px){.page > #quartz-body{grid-template-columns:320px minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-footer";padding:0 4rem 0 1rem}}',
@@ -35,8 +57,12 @@ const HOSTED_CSS = Buffer.from([
   '.page table thead th{border-bottom:2px solid var(--darkgray)}',
   '.langscape-brand{display:flex;flex-direction:column;gap:0.2rem}',
   '.langscape-brand .page-title{margin:0}',
-  '.langscape-watermark{display:inline-flex;align-items:center;width:fit-content;font-size:0.74rem;line-height:1.25;letter-spacing:0.01em;color:var(--gray);opacity:0.82;text-decoration:none;background:none!important;padding:0;transition:color 0.16s ease,opacity 0.16s ease}',
+  '.langscape-watermark{display:inline-flex;align-items:center;gap:0.35rem;width:fit-content;font-size:0.74rem;line-height:1.25;letter-spacing:0.01em;color:var(--gray);opacity:0.82;text-decoration:none;background:none!important;padding:0;transition:color 0.16s ease,opacity 0.16s ease}',
+  '.langscape-watermark-mark{width:0.78rem;height:1.12rem;flex:0 0 auto}',
   '.langscape-watermark:hover{color:var(--secondary);opacity:1;text-decoration:underline}',
+  'body .langscape-font.langscape-font,body .langscape-font.langscape-font :is(h1,h2,h3,h4,h5,h6),body .langscape-note-font.langscape-note-font,body .langscape-note-font.langscape-note-font :is(h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th),body .article-title.langscape-note-font{font-family:var(--langscape-font-family,var(--bodyFont)),var(--bodyFont)!important}',
+  'body .langscape-note-font.langscape-note-font :is(code,pre),body .langscape-font.langscape-font :is(code,pre){font-family:var(--codeFont)!important}',
+  'body :is(h1,h2,h3,h4,h5,h6) .langscape-font[data-langscape-no-header-bold="true"],body .langscape-font[data-langscape-no-header-bold="true"] :is(h1,h2,h3,h4,h5,h6),body .langscape-note-font:is([data-langscape-no-header-bold="true"],.langscape-no-header-bold) :is(h1,h2,h3,h4,h5,h6),body .article-title.langscape-note-font.langscape-no-header-bold{font-weight:400!important;font-synthesis-weight:none!important}',
   '.page > button.darkmode{position:fixed;top:1rem;right:1.25rem;z-index:40;width:2.25rem;height:2.25rem;border-radius:999px;background:var(--light);border:1px solid var(--lightgray);box-shadow:0 2px 8px rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:border-color 0.2s ease,transform 0.2s ease,box-shadow 0.2s ease,background-color 0.2s ease}',
   '.page > button.darkmode:hover{border-color:var(--secondary);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,0.14)}',
   '.page > button.darkmode svg{position:static;width:18px;height:18px;top:auto}',
@@ -162,11 +188,106 @@ function removeRightSidebar(body) {
 function injectWatermark(body) {
   const found = findNodeWithParent(body, node => node.tagName === 'h2' && hasClass(node, 'page-title'));
   if (!found) return;
+  const mark =
+    `<svg class="langscape-watermark-mark" viewBox="-1.5 -1.5 52.696 75.965" width="12" height="18" ` +
+    `fill="none" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round" aria-hidden="true">` +
+    `<path d="${LAM_ALIF_PATH}"/></svg>`;
   const wrapper = parseFragment(
-    `<div class="langscape-brand"><a class="langscape-watermark" href="${LANGSCAPE_HOME_URL}" target="_blank" rel="noopener noreferrer">Made with Langscape</a></div>`,
+    `<div class="langscape-brand"><a class="langscape-watermark" href="${LANGSCAPE_HOME_URL}" target="_blank" rel="noopener noreferrer">${mark}<span>Made with Langscape</span></a></div>`,
   ).childNodes[0];
   wrapper.childNodes.unshift(found.node);
   found.parent.childNodes[found.index] = wrapper;
+}
+
+const CHROME_FONT_SKIP_TAGS = new Set(['code', 'pre', 'script', 'style', 'svg', 'textarea']);
+const CHROME_FONT_CONTAINERS = ['article-title', 'breadcrumb-container', 'note-properties', 'explorer'];
+
+function escapeHtmlText(value) {
+  return String(value).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+}
+
+function escapeHtmlAttr(value) {
+  return escapeHtmlText(value).replace(/"/g, '&quot;');
+}
+
+function buildFontSpanHtml(record, text) {
+  const props = fontElementProperties(record, false, text.includes('\n'));
+  const attrs = [];
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'style') continue;
+    const name = key === 'className' ? 'class'
+      : key === 'spellCheck' ? 'spellcheck'
+        : key.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`);
+    const serialized = Array.isArray(value) ? value.join(' ') : String(value);
+    attrs.push(`${name}="${escapeHtmlAttr(serialized)}"`);
+  }
+  return `<span ${attrs.join(' ')}>${escapeHtmlText(text)}</span>`;
+}
+
+function applyFontSpansToSubtree(node, catalog) {
+  if (!node?.childNodes?.length) return;
+  const next = [];
+  let changed = false;
+  for (const child of node.childNodes) {
+    if (child.nodeName === '#text' && hasFontMarkup(child.value)) {
+      const segments = parseFontSpanSegments(child.value, name => Boolean(catalog.find(name)));
+      if (segments.some(seg => seg.type === 'span')) {
+        changed = true;
+        for (const seg of segments) {
+          if (seg.type === 'text') {
+            if (seg.text) next.push({ nodeName: '#text', value: seg.text });
+          } else {
+            const record = seg.name ? catalog.find(seg.name) : undefined;
+            if (!record) {
+              next.push({ nodeName: '#text', value: seg.text });
+            } else {
+              const frag = parseFragment(buildFontSpanHtml(record, seg.text));
+              next.push(...frag.childNodes);
+            }
+          }
+        }
+        continue;
+      }
+    } else if (child.tagName && !CHROME_FONT_SKIP_TAGS.has(child.tagName.toLowerCase()) && !hasClass(child, 'langscape-font')) {
+      applyFontSpansToSubtree(child, catalog);
+    }
+    next.push(child);
+  }
+  if (changed) node.childNodes = next;
+}
+
+function renderFontHeadersAndChrome(body, catalog) {
+  const article = findNodeWithParent(body, node => node.tagName === 'article' && hasClass(node, 'langscape-note-font'))?.node;
+  const titleEl = findNodeWithParent(body, node => Boolean(node.tagName) && hasClass(node, 'article-title'))?.node;
+  if (article && titleEl) {
+    const articleClasses = (article.attrs.find(a => a.name === 'class')?.value ?? '').split(/\s+/).filter(Boolean);
+    const fontClasses = articleClasses.filter(cls =>
+      cls === 'langscape-note-font' ||
+      cls === 'langscape-no-header-bold' ||
+      cls.startsWith('langscape-font-') ||
+      cls.startsWith('langscape-dir-'),
+    );
+    if (fontClasses.length) {
+      const clsAttr = titleEl.attrs.find(a => a.name === 'class');
+      const merged = new Set((clsAttr?.value ?? '').split(/\s+/).filter(Boolean));
+      for (const cls of fontClasses) merged.add(cls);
+      if (clsAttr) clsAttr.value = [...merged].join(' ');
+      else titleEl.attrs.push({ name: 'class', value: [...merged].join(' ') });
+    }
+  }
+  if (!catalog?.records?.length) return;
+  const walkContainers = (node) => {
+    if (!node?.childNodes?.length) return;
+    for (const child of node.childNodes) {
+      if (!child.tagName) continue;
+      if (CHROME_FONT_CONTAINERS.some(cls => hasClass(child, cls))) {
+        applyFontSpansToSubtree(child, catalog);
+      } else {
+        walkContainers(child);
+      }
+    }
+  };
+  walkContainers(body);
 }
 
 let defaultGlossRenderer = null;
@@ -175,7 +296,7 @@ function glossRenderer() {
   return defaultGlossRenderer;
 }
 
-export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true, renderGloss } = {}) {
+export function cleanPage(html, page, prefix, styles, scripts, { showWatermark = true, renderGloss, fontCatalog } = {}) {
   const doc = parse(html);
   const root = doc.childNodes.find(node => node.tagName === 'html');
   const head = root.childNodes.find(node => node.tagName === 'head');
@@ -187,6 +308,7 @@ export function cleanPage(html, page, prefix, styles, scripts, { showWatermark =
   // Replace trusted gloss fences (including nested and transcluded blocks)
   // before the final sanitizer runs on the whole rendered DOM.
   renderGlossBlocks(body, renderGloss ?? glossRenderer());
+  renderFontHeadersAndChrome(body, fontCatalog);
   cleanChildren(body, page, prefix);
   hoistDarkmodeButton(body);
   removeRightSidebar(body);
@@ -343,12 +465,13 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   styles.push('static/hosted.css');
   if (hasThemeStylesheet) styles.push('static/theme.css');
 
-  const renderGloss = createGlossRenderer(loadGlossFontCatalog());
-  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect, renderGloss };
+  const fontCatalog = loadGlossFontCatalog();
+  const renderGloss = createGlossRenderer(fontCatalog);
+  return { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize: size, homepageRedirect, renderGloss, fontCatalog };
 }
 
 export async function siteZip(baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect, renderGloss } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, initialSize, homepageRedirect, renderGloss, fontCatalog } =
     await prepareSiteAssets(baseUrl, opts);
   const files = Object.assign(Object.create(null), memoryFiles);
   let size = initialSize;
@@ -359,7 +482,7 @@ export async function siteZip(baseUrl, opts = {}) {
     const raw = await readFile(`public/${page}`, 'utf8');
     const cleaned = page === 'index.html' && homepageRedirect
       ? homepageRedirect
-      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss }));
+      : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog }));
     size += cleaned.length;
     if (size > limits.outputLimit) throw new SiteTooLarge();
     files[page] = cleaned;
@@ -407,7 +530,7 @@ function buildCentralRecord(nameBuf, flags, crc, size, localOffset) {
 }
 
 export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
-  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect, renderGloss } =
+  const { prefix, showWatermark, limits, scripts, styles, memoryFiles, pages, diskFiles, homepageRedirect, renderGloss, fontCatalog } =
     await prepareSiteAssets(baseUrl, opts);
   const fh = await open(outPath, 'wx');
   try {
@@ -487,7 +610,7 @@ export async function writeSiteZipToFile(outPath, baseUrl, opts = {}) {
       const raw = await readFile(`public/${page}`, 'utf8');
       const cleaned = page === 'index.html' && homepageRedirect
         ? homepageRedirect
-        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss }));
+        : Buffer.from(cleanPage(raw, page, prefix, styles, scripts, { showWatermark, renderGloss, fontCatalog }));
       await addBufferEntry(page, cleaned);
     }
     for (const item of diskFiles) {

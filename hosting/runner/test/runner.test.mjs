@@ -458,14 +458,23 @@ test('hosted headings honor the vault font header-bold setting', async t => {
   const body = archive({
     'langscape.json': config([{ path, alias: 'Type', nickname: 'T', disableHeaderBold: true }]),
     [path]: font,
-    'content/index.md': strToU8('# {T: Sample}'),
+    'content/index.md': strToU8('---\ntitle: "{T: TitleSpan}"\n---\n\n# {T: Sample}\n\n{T:\n## BlockHeader\n\nBody\n}\n'),
+    'content/NoteFont.md': strToU8('---\ntitle: NoteFontTitle\nlangscape-font: T\n---\n\n# Note Heading\n'),
   });
   const response = await post(body);
   assert.equal(response.status, 200, response.ok ? '' : await response.text());
   const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
-  const heading = /<h1 id="sample"[^>]*>(.*?)<\/h1>/s.exec(strFromU8(files['index.html']));
+  const indexHtml = strFromU8(files['index.html']);
+  const hostedCss = strFromU8(files['static/hosted.css']);
+  const heading = /<h1 id="sample"[^>]*>(.*?)<\/h1>/s.exec(indexHtml);
   assert(heading, 'the custom-font heading was rendered');
   assert.match(heading[1], /<span[^>]*data-langscape-no-header-bold="true"[^>]*>Sample<\/span>/);
+  assert.match(indexHtml, /<h1 class="article-title[^"]*"[^>]*><span[^>]*class="[^"]*langscape-font[^"]*"[^>]*>TitleSpan<\/span><\/h1>/);
+  const noteFontHtml = strFromU8(files['notefont.html']);
+  assert.match(noteFontHtml, /<h1 class="[^"]*article-title[^"]*langscape-note-font[^"]*langscape-no-header-bold[^"]*"/);
+  assert(hostedCss.includes('.navigation-progress{display:none!important'));
+  assert(hostedCss.includes('body .langscape-font.langscape-font :is(h1,h2,h3,h4,h5,h6)'));
+  assert(hostedCss.includes('body .article-title.langscape-note-font'));
 });
 
 test('hosted pages render gloss and ngloss blocks with vault fonts, sanitize authored HTML, and leave other fences literal', async t => {
@@ -583,6 +592,7 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(!Object.keys(freeFiles).some(k => k.startsWith('static/theme-assets/')));
   const freeHtml = strFromU8(freeFiles['index.html']);
   assert(freeHtml.includes('class="langscape-watermark"'));
+  assert(freeHtml.includes('class="langscape-watermark-mark"'));
   assert(freeHtml.includes('Made with Langscape'));
 
   // 2. Paid plan renders preset assets, custom background image, sanitized custom CSS, and hides watermark
@@ -619,4 +629,7 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(atreidesCss.includes('#050607'));
   assert(atreidesCss.includes('#c4b08b'));
   assert(!atreidesCss.includes('#7a342c') && !atreidesCss.includes('122, 52, 44'));
+  assert(atreidesCss.includes('--at-banner-left'));
+  assert(atreidesCss.includes('at-banner-fall-near'));
+  assert(atreidesCss.includes('at-banner-fall-far'));
 });

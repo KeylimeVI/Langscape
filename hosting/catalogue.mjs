@@ -1,3 +1,6 @@
+import { lamAlifSvg } from './brand-mark.mjs';
+import { ATREIDES_FONT_FACES_CSS } from './ui-fonts.mjs';
+
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -74,10 +77,7 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
 </head><body id="top">
   <a href="#results" class="skip">Skip to vaults</a>
   <header>
-    <a class="brand" href="/catalogue"><svg aria-hidden="true" viewBox="0 0 40 40" width="35" height="35" fill="none" stroke="currentColor" stroke-width="1.5">
-      <circle cx="20" cy="20" r="15"/><path d="M1 20h38M20 1v38M5 35 35 5"/>
-      <path fill="var(--paper)" d="m20 7 3 10 10 3-10 3-3 10-3-10-10-3 10-3Z"/><circle cx="20" cy="20" r="2" fill="currentColor"/>
-    </svg>Langscape</a>
+    <a class="brand" href="/catalogue">${lamAlifSvg({ className: 'brand-mark', width: 22, height: 32, strokeWidth: 2.5 })}<span>Langscape</span></a>
     <details><summary>For publishers</summary>
       <p>In Langscape, choose the notes and folders to publish. Turn on catalogue listing and select any folders to feature here. To keep a folder private, exclude it from publishing. Hiding it here won’t remove it from your website.</p>
     </details>
@@ -101,7 +101,7 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
       ${pagination(query, page, more)}
     </section>
   </main>
-  <footer><span>Langscape Catalogue</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="#top">Back to top ↑</a></span></footer>
+  <footer><span class="footer-brand">${lamAlifSvg({ className: 'brand-mark-sm', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Catalogue</span></span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="#top">Back to top ↑</a></span></footer>
 </body></html>`;
 }
 
@@ -124,19 +124,24 @@ const illustration = `<svg class="plate" viewBox="0 0 320 204" aria-hidden="true
 </svg>`;
 
 const styles = `
+${ATREIDES_FONT_FACES_CSS}
 *{box-sizing:border-box}
-:root{--paper:#f8f5eb;--ink:#172e2b;--green:#18564a;--rust:#904321;--muted:#53625d;--line:#c6c7b8;--serif:Georgia,'Times New Roman',serif}
-body{margin:auto;padding:0 5%;max-width:83rem;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+:root{--paper:#f8f5eb;--ink:#172e2b;--green:#18564a;--rust:#876d3f;--gold-bright:#a68852;--muted:#53625d;--line:#c6c7b8;--serif:"Marcellus",Georgia,'Times New Roman',serif;--sans:"Inter",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+body{margin:auto;padding:0 5%;max-width:83rem;background:var(--paper);color:var(--ink);font:1rem/1.55 var(--sans);overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}h1,h2,h3,.brand{font:normal 1em/1.1 var(--serif)}
-a,summary{color:var(--green);text-underline-offset:.23em}summary,button{cursor:pointer}
-a:hover,summary:hover{color:var(--rust);text-decoration:underline}
+a,summary{color:var(--green);text-decoration:none;transition:color .28s ease}summary,button{cursor:pointer}
+.brand,footer a,.heading a,h3 a,.meta a,nav a,.folders a{position:relative}
+.brand::after,footer a::after,.heading a::after,h3 a::after,.meta a::after,nav a::after,.folders a::after{content:'';position:absolute;bottom:-2px;left:0;right:0;margin-inline:auto;width:0;height:3px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--gold-bright),transparent) center/100% 1px no-repeat,radial-gradient(ellipse 48% 100% at 50% 50%,rgba(166,136,82,.32) 0%,transparent 100%);transition:width .35s ease}
+a:hover,summary:hover,.brand:is(:hover,:focus-visible){color:var(--rust);text-decoration:none}
+.brand:is(:hover,:focus-visible)::after,footer a:is(:hover,:focus-visible)::after,.heading a:is(:hover,:focus-visible)::after,h3 a:is(:hover,:focus-visible)::after,.meta a:is(:hover,:focus-visible)::after,nav a:is(:hover,:focus-visible)::after,.folders a:is(:hover,:focus-visible)::after{width:100%}
 :focus-visible{outline:3px solid var(--rust);outline-offset:3px}
 .sr,.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-header,footer,.brand,form,.heading,h3 a,.meta,nav{display:flex;align-items:center;gap:.75rem}
+header,footer,.brand,.footer-brand,form,.heading,h3 a,.meta,nav{display:flex;align-items:center;gap:.75rem}
+.footer-brand{gap:.45rem}
 header,footer,.heading,h3 a,.meta{justify-content:space-between}
 header{padding:1.2rem 0;border-bottom:1px solid var(--line);align-items:baseline}
-.brand{color:var(--ink);text-decoration:none;font-size:1.7rem;letter-spacing:-.04em;gap:.5rem;align-items:baseline}
-.brand svg{align-self:center;color:var(--rust)}
+.brand{color:var(--ink);text-decoration:none;font-size:1.45rem;letter-spacing:.14em;text-transform:uppercase;gap:.65rem;align-items:center}
+.brand svg,.footer-brand svg{align-self:center;color:var(--rust);flex:0 0 auto}
 details{font-size:.91rem;max-width:35rem}summary{width:fit-content;margin-left:auto;font-weight:550}details p{margin-top:.8rem}
 .intro{display:grid;grid-template-columns:minmax(0,1fr) 29%;gap:1.8rem 2%;align-items:center;margin:clamp(2rem,4vw,3.5rem) 0}
 .plate{grid-column:2;grid-row:1/3;width:100%;color:var(--green)}

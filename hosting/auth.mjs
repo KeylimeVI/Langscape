@@ -1,6 +1,8 @@
 import { Problem } from './archive.mjs';
+import { ATREIDES_ORBIT_BTN_CSS, lamAlifSvg, orbitButtonSvg } from './brand-mark.mjs';
 import { siteURL } from './reader.mjs';
 import { billingPayload } from './stripe.mjs';
+import { ATREIDES_FONT_FACES_CSS, ATREIDES_FONT_PRELOADS } from './ui-fonts.mjs';
 
 export const MAX_FREE_SITES = 1;
 export const MAX_PRO_SITES = 10;
@@ -20,14 +22,20 @@ const WEB_TOKEN_RE = /^lsw_[a-f0-9]{64}$/;
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 const ATREIDES_BASE_CSS = `
+${ATREIDES_FONT_FACES_CSS}
 :root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:#050607;color:#d3cec3;line-height:1.65;-webkit-font-smoothing:antialiased;
 background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#0c0e0f,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
-a{color:#c4b08b;text-decoration:none}
-a:hover{color:#e4d7bc;text-decoration:underline}
+a:not(.cta){position:relative;color:#c4b08b;text-decoration:none;transition:color .28s ease}
+a:not(.cta)::after{content:"";position:absolute;bottom:-2px;left:0;right:0;margin-inline:auto;width:0;height:3px;pointer-events:none;background:linear-gradient(90deg,transparent,#e4d7bc,transparent) center/100% 1px no-repeat,radial-gradient(ellipse 48% 100% at 50% 50%,rgba(228,215,188,.34) 0%,transparent 100%);transition:width .35s ease}
+a:not(.cta):is(:hover,:focus-visible){color:#e4d7bc;text-decoration:none}
+a:not(.cta):is(:hover,:focus-visible)::after{width:100%}
+.kicker{display:inline-flex;align-items:center;gap:8px}
+.kicker svg{color:#c4b08b;flex:0 0 auto}
 code{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#0f1112;border:1px solid rgba(196,176,139,.18);padding:1px 5px;border-radius:2px;color:#e4d7bc}
+${ATREIDES_ORBIT_BTN_CSS}
 `;
 
 function escapeHtml(value) {
@@ -688,6 +696,7 @@ function htmlNoticePage(heading, body, status = 200, setCookie = '') {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(heading)} · Langscape</title>
+${ATREIDES_FONT_PRELOADS}
 <style>
 ${ATREIDES_BASE_CSS}
 body{display:grid;place-items:center;padding:24px}
@@ -696,23 +705,23 @@ main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px s
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0;line-height:1.65;color:#9fa4a0}
 .actions{margin-top:20px}
-.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;font-size:.9rem;font-weight:500}
-.cta:hover{background:#234237;color:#e4d7bc;text-decoration:none}
+.cta{display:inline-block;padding:9px 16px;border-radius:2px;border:1px solid rgba(196,176,139,.42);background:#1a3129;color:#e5ded0;font-size:.9rem;font-weight:500;text-decoration:none;transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+.cta:hover{background:#234237;border-color:#e4d7bc;color:#e4d7bc;text-decoration:none}
 </style>
 </head>
 <body>
 <main>
-<p class="kicker">Langscape Publish</p>
+<p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${escapeHtml(heading)}</h1>
 <p>${escapeHtml(body)}</p>
-<div class="actions"><a class="cta" href="/publish">Open Publish Settings</a></div>
+<div class="actions"><a class="cta at-orbit-btn" href="/publish">${orbitButtonSvg('notice')}Open Publish Settings</a></div>
 </main>
 </body>
 </html>`;
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex',
@@ -734,6 +743,7 @@ function authCompletePage({ providerLabel, displayName, deepLink, authCode, link
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(heading)} · Langscape</title>
+${ATREIDES_FONT_PRELOADS}
 <style>
 ${ATREIDES_BASE_CSS}
 body{display:grid;place-items:center;padding:24px}
@@ -741,8 +751,8 @@ main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px s
 .kicker{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 h1{margin:0 0 10px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
 p{margin:0 0 16px;line-height:1.6;color:#9fa4a0}
-.cta{display:inline-block;padding:10px 18px;border-radius:2px;border:1px solid rgba(196,176,139,.45);background:#1a3129;color:#e5ded0;text-decoration:none;font-weight:500}
-.cta:hover{background:#234237;color:#e4d7bc;text-decoration:none}
+.cta{display:inline-block;padding:10px 18px;border-radius:2px;border:1px solid rgba(196,176,139,.45);background:#1a3129;color:#e5ded0;text-decoration:none;font-weight:500;transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+.cta:hover{background:#234237;border-color:#e4d7bc;color:#e4d7bc;text-decoration:none}
 details{margin-top:20px;border-top:1px solid rgba(196,176,139,.2);padding-top:14px}
 summary{cursor:pointer;font-size:.9rem;color:#c4b08b}
 .code-row{display:flex;gap:8px;margin-top:10px}
@@ -754,10 +764,10 @@ button:hover{border-color:#c4b08b;color:#e4d7bc}
 </head>
 <body>
 <main>
-<p class="kicker">Langscape Publish</p>
+<p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${escapeHtml(heading)}</h1>
 <p>${escapeHtml(greeting)}Returning you to Obsidian automatically. If Obsidian does not open, click the button below.</p>
-<a class="cta" id="open-obsidian" href="${escapeHtml(deepLink)}">Open in Obsidian</a>
+<a class="cta at-orbit-btn" id="open-obsidian" href="${escapeHtml(deepLink)}">${orbitButtonSvg('auth')}Open in Obsidian</a>
 <details>
 <summary>Obsidian didn’t open? Copy a one-time sign-in code</summary>
 <div class="code-row">
@@ -794,7 +804,7 @@ button:hover{border-color:#c4b08b;color:#e4d7bc}
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
+    'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex',
@@ -849,6 +859,7 @@ ${contact ? `<h2>Contact</h2><p>Support or abuse reports: <a href="mailto:${esca
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
+${ATREIDES_FONT_PRELOADS}
 <style>
 ${ATREIDES_BASE_CSS}
 body{padding:36px 20px}
@@ -865,7 +876,7 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid rgba(196,176,139,.2
 </head>
 <body>
 <main>
-<p class="kicker">Langscape Charter</p>
+<p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Charter</span></p>
 <h1>${escapeHtml(heading)}</h1>
 ${body}
 <footer>
@@ -883,7 +894,7 @@ ${body}
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },

@@ -73,7 +73,7 @@ export const ATREIDES_PRESET = {
 
   --at-bg-lift: #faf7f0;
   --at-sheet: rgba(249, 246, 239, 0.94);
-  --at-sidebar: rgba(243, 239, 230, 0.9);
+  --at-sidebar: rgba(243, 239, 230, 0.86);
   --at-surface: #fbf9f4;
   --at-surface-alt: #ece6d9;
   --at-teal: #1d4538;
@@ -82,6 +82,9 @@ export const ATREIDES_PRESET = {
   --at-gold: #876d3f;
   --at-gold-bright: #a68852;
   --at-gold-pin: rgba(135, 109, 63, 0.3);
+  --at-gold-stream-near: rgba(135, 109, 63, 0.42);
+  --at-gold-stream-far: rgba(135, 109, 63, 0.24);
+  --at-link-glow: rgba(135, 109, 63, 0.24);
   --at-line: rgba(135, 109, 63, 0.26);
   --at-line-strong: rgba(135, 109, 63, 0.5);
   --at-shadow: 0 8px 28px rgba(20, 23, 22, 0.07);
@@ -90,6 +93,8 @@ export const ATREIDES_PRESET = {
   --at-step: #876d3f;
   --at-stage: #a68852;
   --at-dest: #2c624e;
+  --at-banner-left: max(0px, calc(50% - 684px));
+  --at-banner-right: calc(var(--at-banner-left) + 348px);
 }
 
 :root[saved-theme="dark"] {
@@ -107,7 +112,7 @@ export const ATREIDES_PRESET = {
 
   --at-bg-lift: #0c0e0f;
   --at-sheet: rgba(10, 11, 12, 0.94);
-  --at-sidebar: rgba(8, 9, 10, 0.92);
+  --at-sidebar: rgba(8, 9, 10, 0.84);
   --at-surface: #0a0b0c;
   --at-surface-alt: #0f1112;
   --at-teal: #1a3129;
@@ -116,6 +121,9 @@ export const ATREIDES_PRESET = {
   --at-gold: #c4b08b;
   --at-gold-bright: #e4d7bc;
   --at-gold-pin: rgba(196, 176, 139, 0.34);
+  --at-gold-stream-near: rgba(228, 215, 188, 0.48);
+  --at-gold-stream-far: rgba(196, 176, 139, 0.26);
+  --at-link-glow: rgba(228, 215, 188, 0.32);
   --at-line: rgba(196, 176, 139, 0.21);
   --at-line-strong: rgba(196, 176, 139, 0.42);
   --at-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
@@ -131,36 +139,87 @@ body {
   background-color: var(--light);
 }
 
+.page {
+  position: relative;
+  z-index: 1;
+}
+
 body {
   min-height: 100vh;
   font-size: 1rem;
   line-height: 1.72;
   -webkit-font-smoothing: antialiased;
-  /* Deep Atreides charcoal field with ceremonial pine-teal banner & burnished gold pinstripes */
+  /* Deep Atreides charcoal field with ceremonial pine-teal banner behind the left/folder panel */
   background-image:
-    radial-gradient(ellipse 72% 44rem at 22% 0%, var(--at-bg-lift), transparent 72%),
-    radial-gradient(ellipse 46% 36rem at 82% 10%, var(--at-teal-banner), transparent 74%),
+    radial-gradient(ellipse 72% 44rem at 72% 0%, var(--at-bg-lift), transparent 72%),
+    radial-gradient(ellipse 42% 36rem at 16% 12%, var(--at-teal-banner), transparent 74%),
     linear-gradient(
       90deg,
       transparent 0%,
-      transparent 66%,
-      var(--at-gold-pin) 66%,
-      var(--at-gold-pin) calc(66% + 1.5px),
-      transparent calc(66% + 1.5px),
-      transparent calc(66% + 9px),
-      var(--at-line) calc(66% + 9px),
-      var(--at-line) calc(66% + 10px),
-      var(--at-teal-banner) calc(66% + 10px),
-      var(--at-teal-banner) calc(92% - 10px),
-      var(--at-line) calc(92% - 10px),
-      var(--at-line) calc(92% - 9px),
-      transparent calc(92% - 9px),
-      transparent calc(92% - 1.5px),
-      var(--at-gold-pin) calc(92% - 1.5px),
-      var(--at-gold-pin) 92%,
-      transparent 92%
+      transparent var(--at-banner-left),
+      var(--at-gold-pin) var(--at-banner-left),
+      var(--at-gold-pin) calc(var(--at-banner-left) + 1.5px),
+      transparent calc(var(--at-banner-left) + 1.5px),
+      transparent calc(var(--at-banner-left) + 9px),
+      var(--at-line) calc(var(--at-banner-left) + 9px),
+      var(--at-line) calc(var(--at-banner-left) + 10px),
+      var(--at-teal-banner) calc(var(--at-banner-left) + 10px),
+      var(--at-teal-banner) calc(var(--at-banner-right) - 10px),
+      var(--at-line) calc(var(--at-banner-right) - 10px),
+      var(--at-line) calc(var(--at-banner-right) - 9px),
+      transparent calc(var(--at-banner-right) - 9px),
+      transparent calc(var(--at-banner-right) - 1.5px),
+      var(--at-gold-pin) calc(var(--at-banner-right) - 1.5px),
+      var(--at-gold-pin) var(--at-banner-right),
+      transparent var(--at-banner-right)
     );
   background-attachment: fixed;
+}
+
+/* Animated Atreides gold lines streaming down the outsides of the pine-teal banner
+   at two distances and two speeds (near/faster on html::after, far/slower on body::after). */
+@keyframes at-banner-fall-near {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 280px, 0); }
+}
+
+@keyframes at-banner-fall-far {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 360px, 0); }
+}
+
+html::after {
+  content: "";
+  position: fixed;
+  inset: -280px 0 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 18%, transparent 38%, transparent 62%, var(--at-gold-stream-near) 78%, transparent 94%),
+    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-near) 16%, transparent 34%, transparent 58%, var(--at-gold-stream-near) 74%, transparent 92%);
+  background-repeat: repeat-y;
+  background-size: 1px 280px, 1px 280px;
+  background-position:
+    calc(var(--at-banner-left) - 9px) 0,
+    calc(var(--at-banner-right) + 8px) 140px;
+  animation: at-banner-fall-near 9.5s linear infinite;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: -360px 0 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 14%, transparent 32%, transparent 66%, var(--at-gold-stream-far) 82%, transparent 96%),
+    linear-gradient(180deg, transparent 0%, var(--at-gold-stream-far) 18%, transparent 36%, transparent 64%, var(--at-gold-stream-far) 78%, transparent 94%);
+  background-repeat: repeat-y;
+  background-size: 1px 360px, 1px 360px;
+  background-position:
+    calc(var(--at-banner-left) - 19px) 90px,
+    calc(var(--at-banner-right) + 18px) 240px;
+  animation: at-banner-fall-far 17.5s linear infinite;
 }
 
 /* Quiet House Atreides heraldic top trim */
@@ -253,6 +312,15 @@ body::before {
 }
 
 @media all and (max-width: 800px) {
+  body {
+    background-image:
+      radial-gradient(ellipse 80% 34rem at 50% 0%, var(--at-teal-banner), transparent 72%),
+      radial-gradient(ellipse 72% 44rem at 50% 24%, var(--at-bg-lift), transparent 74%);
+  }
+  html::after,
+  body::after {
+    display: none;
+  }
   .page > #quartz-body .sidebar.left:has(.explorer) {
     background-color: var(--light);
     border-bottom: 1px solid var(--at-line);
@@ -276,12 +344,46 @@ body::before {
 }
 
 .page-title a {
+  position: relative;
+  display: inline-block;
   color: var(--dark);
   transition: color 0.28s ease;
 }
 
-.page-title a:hover {
+.page-title a::after,
+.langscape-watermark::after,
+.breadcrumb-container a::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: 0;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--at-gold-bright), transparent) center / 100% 1px no-repeat,
+    radial-gradient(ellipse 48% 100% at 50% 50%, var(--at-link-glow) 0%, transparent 100%);
+  transition: width 0.35s ease;
+}
+
+.page-title a:is(:hover, :focus-visible),
+.langscape-watermark:is(:hover, :focus-visible),
+.breadcrumb-container a:is(:hover, :focus-visible) {
   color: var(--at-gold-bright);
+  text-decoration: none;
+}
+
+.page-title a:is(:hover, :focus-visible)::after,
+.langscape-watermark:is(:hover, :focus-visible)::after,
+.breadcrumb-container a:is(:hover, :focus-visible)::after {
+  width: 100%;
+}
+
+.langscape-watermark,
+.breadcrumb-container a {
+  position: relative;
 }
 
 .article-title {
@@ -425,22 +527,38 @@ article table td {
   border-bottom: 1px solid var(--at-line);
 }
 
-/* Smooth centered champagne-gold underline sweep on links */
+/* Smooth centered champagne-gold hairline + radial glow hover effect on links */
 article a:not(.tag-link):not(.bases-card-link):not(.langscape-lash-chip):not([role="anchor"]) {
+  position: relative;
   color: var(--secondary);
   font-weight: 500;
-  background-image: linear-gradient(90deg, transparent, var(--at-gold-bright) 20%, var(--at-gold-bright) 80%, transparent);
-  background-position: 50% 100%;
-  background-repeat: no-repeat;
-  background-size: 0% 1px;
-  padding-bottom: 1px;
-  transition: color 0.25s ease, background-size 0.32s ease;
+  text-decoration: none;
+  transition: color 0.28s ease;
+}
+
+article a:not(.tag-link):not(.bases-card-link):not(.langscape-lash-chip):not([role="anchor"])::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: 0;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--at-gold-bright), transparent) center / 100% 1px no-repeat,
+    radial-gradient(ellipse 48% 100% at 50% 50%, var(--at-link-glow) 0%, transparent 100%);
+  transition: width 0.35s ease;
 }
 
 article a:not(.tag-link):not(.bases-card-link):not(.langscape-lash-chip):not([role="anchor"]):hover,
 article a:not(.tag-link):not(.bases-card-link):not(.langscape-lash-chip):not([role="anchor"]):focus-visible {
-  color: var(--dark);
-  background-size: 100% 1px;
+  color: var(--at-gold-bright);
+}
+
+article a:not(.tag-link):not(.bases-card-link):not(.langscape-lash-chip):not([role="anchor"]):is(:hover, :focus-visible)::after {
+  width: 100%;
 }
 
 a.internal.tag-link,
@@ -517,6 +635,7 @@ button.toc-header h3,
 .explorer-content ul li > a,
 ul.toc-content.overflow > li > a,
 .backlinks > ul.overflow > li > a {
+  position: relative;
   display: inline-block;
   border-radius: 2px;
   padding: 0.16rem 0.48rem;
@@ -525,13 +644,36 @@ ul.toc-content.overflow > li > a,
   transition: color 0.24s ease, background-color 0.24s ease, transform 0.22s ease;
 }
 
+.explorer-content ul li > a::after,
+ul.toc-content.overflow > li > a::after,
+.backlinks > ul.overflow > li > a::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: 0;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--at-gold-bright), transparent) center / 100% 1px no-repeat,
+    radial-gradient(ellipse 48% 100% at 50% 50%, var(--at-link-glow) 0%, transparent 100%);
+  transition: width 0.35s ease;
+}
+
 .explorer-content ul li > a:hover,
 ul.toc-content.overflow > li > a:hover,
 .backlinks > ul.overflow > li > a:hover {
   opacity: 1;
   color: var(--at-gold-bright);
   background: var(--at-teal-tint);
-  transform: translateX(3px);
+}
+
+.explorer-content ul li > a:is(:hover, :focus-visible)::after,
+ul.toc-content.overflow > li > a:is(:hover, :focus-visible)::after,
+.backlinks > ul.overflow > li > a:is(:hover, :focus-visible)::after {
+  width: 100%;
 }
 
 .explorer-content ul li > a.active,

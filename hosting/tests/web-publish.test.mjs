@@ -80,13 +80,27 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
 
   const page = await request('/publish');
   assert.equal(page.status, 200);
-  assert.match(page.headers.get('Content-Security-Policy') || '', /script-src 'nonce-/);
+  const csp = page.headers.get('Content-Security-Policy') || '';
+  assert.match(csp, /script-src 'nonce-/);
+  assert.match(csp, /font-src 'self'/);
   const html = await page.text();
   assert.match(html, /Publish Settings/);
   assert.match(html, /#050607/);
   assert.match(html, /#c4b08b/);
   assert.match(html, /Marcellus/);
+  assert.match(html, /@font-face/);
+  assert.match(html, /\/assets\/fonts\/marcellus\.woff2/);
+  assert.match(html, /class="brand-mark"/);
+  assert.match(html, /pub-banner-fall-near/);
+  assert.match(html, /pub-banner-fall-far/);
   assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
+
+  for (const fontFile of ['marcellus.woff2', 'inter.woff2', 'ibm-plex-mono.woff2']) {
+    const fontRes = await request(`/assets/fonts/${fontFile}`);
+    assert.equal(fontRes.status, 200, fontFile);
+    assert.equal(fontRes.headers.get('Content-Type'), 'font/woff2');
+    assert((await fontRes.arrayBuffer()).byteLength > 10_000);
+  }
 
   const unauthState = await (await request('/api/web/state')).json();
   assert.equal(unauthState.authenticated, false);
