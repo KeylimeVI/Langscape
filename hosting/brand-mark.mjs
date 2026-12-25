@@ -80,10 +80,11 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   inset: -24px;
   pointer-events: none;
   opacity: 0;
-  transform: scale(0.95, 0.86);
+  transform: scale(0.97, 0.92);
+  will-change: transform, opacity;
   transition:
-    opacity 0.28s ease,
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.95s ease,
+    transform 1.1s cubic-bezier(0.25, 0.1, 0.25, 1);
   mask-image:
     radial-gradient(circle 22px at 24px 24px, transparent 0%, transparent 56%, #000 100%),
     radial-gradient(circle 22px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 56%, #000 100%);
@@ -134,10 +135,12 @@ export const ATREIDES_ORBIT_BTN_CSS = `
 .at-orbit-corner-tl {
   top: -20px;
   left: -20px;
+  clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 50%, 50% 100%, 0 100%);
 }
 .at-orbit-corner-br {
   bottom: -20px;
   right: -20px;
+  clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 50%, 50% 50%);
 }
 .at-orbit-arc {
   fill: none;
@@ -145,39 +148,29 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   stroke-width: 1.05;
   stroke-linecap: round;
   stroke-dasharray: 64 100;
-  stroke-dashoffset: 64;
+  stroke-dashoffset: 47;
   opacity: 0;
   filter: drop-shadow(0 0 1.5px rgba(228, 215, 188, 0.35));
-  transition:
-    stroke-dashoffset 0.62s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.72s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.22s ease;
+  transition: opacity 0.55s ease;
 }
 .at-orbit-corner-tl .at-orbit-arc {
-  transform: rotate(-100deg);
+  transform: rotate(20deg);
 }
 .at-orbit-corner-br .at-orbit-arc {
-  transform: rotate(80deg);
+  transform: rotate(200deg);
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-tracks {
   opacity: 1;
   transform: scale(1);
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner rect {
-  animation: at-orbit-rect-cw 11s linear infinite;
+  animation: at-orbit-rect-cw 22s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer rect {
-  animation: at-orbit-rect-cw-outer 21s linear infinite;
+  animation: at-orbit-rect-cw-outer 38s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-arc {
-  stroke-dashoffset: 0;
-  opacity: 0.92;
-}
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-corner-tl .at-orbit-arc {
-  transform: rotate(110deg);
-}
-.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-corner-br .at-orbit-arc {
-  transform: rotate(290deg);
+  animation: at-orbit-arc-cycle 11s linear infinite;
 }
 @keyframes at-orbit-rect-cw {
   from { stroke-dashoffset: 0; }
@@ -186,6 +179,15 @@ export const ATREIDES_ORBIT_BTN_CSS = `
 @keyframes at-orbit-rect-cw-outer {
   from { stroke-dashoffset: -14; }
   to { stroke-dashoffset: -114; }
+}
+@keyframes at-orbit-arc-cycle {
+  0% { stroke-dashoffset: 47; opacity: 0; animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1); }
+  4% { opacity: 0.92; }
+  26% { stroke-dashoffset: -25; opacity: 0.92; animation-timing-function: linear; }
+  54% { stroke-dashoffset: -25; opacity: 0.92; animation-timing-function: cubic-bezier(0.42, 0, 0.35, 1); }
+  78% { stroke-dashoffset: -97; opacity: 0.92; animation-timing-function: linear; }
+  82%, 99.9% { stroke-dashoffset: -100; opacity: 0; }
+  100% { stroke-dashoffset: 47; opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .at-orbit-fx { display: none; }
