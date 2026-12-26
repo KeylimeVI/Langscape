@@ -1024,8 +1024,8 @@ const APP_SCRIPT = `
       s('rect', { class: 'at-orbit-trail at-orbit-trail-3', x: 0, y: 0, width: 100, height: 100, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
     ]);
     const cornerArc = (cls) => s('svg', { class: 'at-orbit-corner ' + cls, viewBox: '-20 -20 40 40' }, [
-      s('circle', { class: 'at-orbit-arc', cx: 0, cy: 0, r: 11, pathLength: 100 }),
-      s('circle', { class: 'at-orbit-arc-outer', cx: 0, cy: 0, r: 14.5, pathLength: 100 }),
+      s('circle', { class: 'at-orbit-arc', cx: 0, cy: 0, r: 10, pathLength: 100 }),
+      s('circle', { class: 'at-orbit-arc-outer', cx: 0, cy: 0, r: 12.5, pathLength: 100 }),
     ]);
     const fx = el('span', { class: 'at-orbit-fx', 'aria-hidden': 'true' }, [
       el('span', { class: 'at-orbit-tracks' }, [

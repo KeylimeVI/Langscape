@@ -86,12 +86,12 @@ export const ATREIDES_ORBIT_BTN_CSS = `
     opacity 0.95s ease,
     transform 1.1s cubic-bezier(0.25, 0.1, 0.25, 1);
   mask-image:
-    radial-gradient(circle 24px at 24px 24px, transparent 0%, transparent 64%, #000 100%),
-    radial-gradient(circle 24px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 64%, #000 100%);
+    radial-gradient(circle 20px at 24px 24px, transparent 0%, transparent 62%, #000 100%),
+    radial-gradient(circle 20px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 62%, #000 100%);
   mask-composite: intersect;
   -webkit-mask-image:
-    radial-gradient(circle 24px at 24px 24px, transparent 0%, transparent 64%, #000 100%),
-    radial-gradient(circle 24px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 64%, #000 100%);
+    radial-gradient(circle 20px at 24px 24px, transparent 0%, transparent 62%, #000 100%),
+    radial-gradient(circle 20px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 62%, #000 100%);
   -webkit-mask-composite: source-in;
 }
 .at-orbit-track {
@@ -100,33 +100,33 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   overflow: visible;
 }
 .at-orbit-track-inner {
-  inset: 19px;
-  width: calc(100% - 38px);
-  height: calc(100% - 38px);
+  inset: 21px;
+  width: calc(100% - 42px);
+  height: calc(100% - 42px);
 }
 .at-orbit-track-outer {
-  inset: 15px;
-  width: calc(100% - 30px);
-  height: calc(100% - 30px);
+  inset: 18.5px;
+  width: calc(100% - 37px);
+  height: calc(100% - 37px);
 }
 .at-orbit-track-inner rect {
   stroke: var(--gold-bright, #e4d7bc);
-  stroke-width: 1px;
+  stroke-width: 1.05px;
   stroke-linecap: round;
 }
-.at-orbit-track-inner .at-orbit-main { stroke-dasharray: 22 28; stroke-dashoffset: 0; opacity: 0.86; }
-.at-orbit-track-inner .at-orbit-trail-1 { stroke-dasharray: 0.5 49.5; stroke-dashoffset: -48.6; opacity: 0.56; }
-.at-orbit-track-inner .at-orbit-trail-2 { stroke-dasharray: 0.25 49.75; stroke-dashoffset: -47.35; opacity: 0.34; }
-.at-orbit-track-inner .at-orbit-trail-3 { stroke-dasharray: 0.05 49.95; stroke-dashoffset: -46.2; opacity: 0.16; }
+.at-orbit-track-inner .at-orbit-main { stroke-dasharray: 22 28; stroke-dashoffset: -1.5; opacity: 0.86; }
+.at-orbit-track-inner .at-orbit-trail-1 { stroke-dasharray: 0.5 49.5; stroke-dashoffset: -0.1; opacity: 0.56; }
+.at-orbit-track-inner .at-orbit-trail-2 { stroke-dasharray: 0.25 49.75; stroke-dashoffset: -48.85; opacity: 0.34; }
+.at-orbit-track-inner .at-orbit-trail-3 { stroke-dasharray: 0.05 49.95; stroke-dashoffset: -47.7; opacity: 0.16; }
 .at-orbit-track-outer rect {
-  stroke: var(--gold-companion, #c58b49);
-  stroke-width: 0.85px;
+  stroke: var(--gold-companion, #c9aa58);
+  stroke-width: 0.7px;
   stroke-linecap: round;
 }
-.at-orbit-track-outer .at-orbit-main { stroke-dasharray: 12 38; stroke-dashoffset: -14; opacity: 0.78; }
-.at-orbit-track-outer .at-orbit-trail-1 { stroke-dasharray: 0.45 49.55; stroke-dashoffset: -12.65; opacity: 0.52; }
-.at-orbit-track-outer .at-orbit-trail-2 { stroke-dasharray: 0.22 49.78; stroke-dashoffset: -11.43; opacity: 0.31; }
-.at-orbit-track-outer .at-orbit-trail-3 { stroke-dasharray: 0.05 49.95; stroke-dashoffset: -10.28; opacity: 0.15; }
+.at-orbit-track-outer .at-orbit-main { stroke-dasharray: 12 38; stroke-dashoffset: -6.5; opacity: 0.78; }
+.at-orbit-track-outer .at-orbit-trail-1 { stroke-dasharray: 0.45 49.55; stroke-dashoffset: -5.15; opacity: 0.52; }
+.at-orbit-track-outer .at-orbit-trail-2 { stroke-dasharray: 0.22 49.78; stroke-dashoffset: -3.93; opacity: 0.31; }
+.at-orbit-track-outer .at-orbit-trail-3 { stroke-dasharray: 0.05 49.95; stroke-dashoffset: -2.78; opacity: 0.15; }
 .at-orbit-corner {
   position: absolute;
   width: 40px;
@@ -147,7 +147,7 @@ export const ATREIDES_ORBIT_BTN_CSS = `
 .at-orbit-arc {
   fill: none;
   stroke: var(--gold-bright, #e4d7bc);
-  stroke-width: 1;
+  stroke-width: 1.05;
   stroke-linecap: round;
   stroke-dasharray: 64 100;
   stroke-dashoffset: 47;
@@ -157,13 +157,13 @@ export const ATREIDES_ORBIT_BTN_CSS = `
 }
 .at-orbit-arc-outer {
   fill: none;
-  stroke: var(--gold-companion, #c58b49);
-  stroke-width: 0.85;
+  stroke: var(--gold-companion, #c9aa58);
+  stroke-width: 0.7;
   stroke-linecap: round;
   stroke-dasharray: 54 100;
   stroke-dashoffset: 37;
   opacity: 0;
-  filter: drop-shadow(0 0 1.5px rgba(197, 139, 73, 0.3));
+  filter: drop-shadow(0 0 1.5px rgba(201, 170, 88, 0.28));
   transition: opacity 0.55s ease;
 }
 .at-orbit-corner-tl :is(.at-orbit-arc, .at-orbit-arc-outer) {
@@ -177,31 +177,34 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   transform: scale(1);
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner rect {
-  animation: at-orbit-rect-cw 22s linear infinite;
+  animation: at-orbit-rect-cw 24s linear infinite;
+}
+.at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-main {
+  animation-delay: -0.36s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-1 {
-  animation-delay: -10.692s;
+  animation-delay: -0.024s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-2 {
-  animation-delay: -10.417s;
+  animation-delay: -11.724s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-3 {
-  animation-delay: -10.164s;
+  animation-delay: -11.448s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer rect {
-  animation: at-orbit-rect-cw 38s linear infinite;
+  animation: at-orbit-rect-cw 40s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-main {
-  animation-delay: -5.32s;
+  animation-delay: -2.6s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-1 {
-  animation-delay: -4.807s;
+  animation-delay: -2.06s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-2 {
-  animation-delay: -4.343s;
+  animation-delay: -1.572s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-3 {
-  animation-delay: -3.906s;
+  animation-delay: -1.112s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-arc {
   animation: at-orbit-arc-cycle 11s linear infinite;
@@ -253,12 +256,12 @@ export function orbitButtonSvg(_uid = 'atbtn1') {
         `</svg>` +
       `</span>` +
       `<svg class="at-orbit-corner at-orbit-corner-tl" viewBox="-20 -20 40 40">` +
-        `<circle class="at-orbit-arc" cx="0" cy="0" r="11" pathLength="100"/>` +
-        `<circle class="at-orbit-arc-outer" cx="0" cy="0" r="14.5" pathLength="100"/>` +
+        `<circle class="at-orbit-arc" cx="0" cy="0" r="10" pathLength="100"/>` +
+        `<circle class="at-orbit-arc-outer" cx="0" cy="0" r="12.5" pathLength="100"/>` +
       `</svg>` +
       `<svg class="at-orbit-corner at-orbit-corner-br" viewBox="-20 -20 40 40">` +
-        `<circle class="at-orbit-arc" cx="0" cy="0" r="11" pathLength="100"/>` +
-        `<circle class="at-orbit-arc-outer" cx="0" cy="0" r="14.5" pathLength="100"/>` +
+        `<circle class="at-orbit-arc" cx="0" cy="0" r="10" pathLength="100"/>` +
+        `<circle class="at-orbit-arc-outer" cx="0" cy="0" r="12.5" pathLength="100"/>` +
       `</svg>` +
     `</span>`
   );
