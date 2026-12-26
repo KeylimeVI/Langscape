@@ -1018,10 +1018,14 @@ const APP_SCRIPT = `
       return n;
     };
     const trackRect = (cls) => s('svg', { class: 'at-orbit-track ' + cls, viewBox: '0 0 100 100', preserveAspectRatio: 'none' }, [
-      s('rect', { x: 0.5, y: 0.5, width: 99, height: 99, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
+      s('rect', { class: 'at-orbit-main', x: 0, y: 0, width: 100, height: 100, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
+      s('rect', { class: 'at-orbit-trail at-orbit-trail-1', x: 0, y: 0, width: 100, height: 100, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
+      s('rect', { class: 'at-orbit-trail at-orbit-trail-2', x: 0, y: 0, width: 100, height: 100, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
+      s('rect', { class: 'at-orbit-trail at-orbit-trail-3', x: 0, y: 0, width: 100, height: 100, pathLength: 100, 'vector-effect': 'non-scaling-stroke' }),
     ]);
     const cornerArc = (cls) => s('svg', { class: 'at-orbit-corner ' + cls, viewBox: '-20 -20 40 40' }, [
-      s('circle', { class: 'at-orbit-arc', cx: 0, cy: 0, r: 15, pathLength: 100 }),
+      s('circle', { class: 'at-orbit-arc', cx: 0, cy: 0, r: 11, pathLength: 100 }),
+      s('circle', { class: 'at-orbit-arc-outer', cx: 0, cy: 0, r: 14.5, pathLength: 100 }),
     ]);
     const fx = el('span', { class: 'at-orbit-fx', 'aria-hidden': 'true' }, [
       el('span', { class: 'at-orbit-tracks' }, [

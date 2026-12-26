@@ -15,6 +15,7 @@
   --muted: #a4a8a5;
   --gold: #c4b08b;
   --gold-bright: #e4d7bc;
+  --gold-companion: #c58b49;
   --gold-dim: #7f7056;
   --line: #c4b08b36;
   --line-strong: #c4b08b66;
@@ -251,25 +252,31 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   will-change: transform, opacity;
   transition: opacity .95s ease, transform 1.1s cubic-bezier(.25, .1, .25, 1);
   -webkit-mask-image:
-    radial-gradient(circle 22px at 24px 24px, transparent 0%, transparent 56%, #000 100%),
-    radial-gradient(circle 22px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 56%, #000 100%);
+    radial-gradient(circle 24px at 24px 24px, transparent 0%, transparent 64%, #000 100%),
+    radial-gradient(circle 24px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 64%, #000 100%);
   -webkit-mask-composite: source-in;
   mask-image:
-    radial-gradient(circle 22px at 24px 24px, transparent 0%, transparent 56%, #000 100%),
-    radial-gradient(circle 22px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 56%, #000 100%);
+    radial-gradient(circle 24px at 24px 24px, transparent 0%, transparent 64%, #000 100%),
+    radial-gradient(circle 24px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 64%, #000 100%);
   mask-composite: intersect;
 }
 .at-orbit-track { position: absolute; fill: none; overflow: visible; }
-.at-orbit-track-inner { inset: 17px; width: calc(100% - 34px); height: calc(100% - 34px); }
-.at-orbit-track-outer { inset: 11px; width: calc(100% - 22px); height: calc(100% - 22px); }
+.at-orbit-track-inner { inset: 19px; width: calc(100% - 38px); height: calc(100% - 38px); }
+.at-orbit-track-outer { inset: 15px; width: calc(100% - 30px); height: calc(100% - 30px); }
 .at-orbit-track-inner rect {
   fill: none; stroke: var(--gold-bright); stroke-width: 1px; stroke-linecap: round;
-  stroke-dasharray: 26 24; stroke-dashoffset: 0; opacity: .84;
 }
+.at-orbit-track-inner .at-orbit-main { stroke-dasharray: 22 28; stroke-dashoffset: 0; opacity: .86; }
+.at-orbit-track-inner .at-orbit-trail-1 { stroke-dasharray: .5 49.5; stroke-dashoffset: -48.6; opacity: .56; }
+.at-orbit-track-inner .at-orbit-trail-2 { stroke-dasharray: .25 49.75; stroke-dashoffset: -47.35; opacity: .34; }
+.at-orbit-track-inner .at-orbit-trail-3 { stroke-dasharray: .05 49.95; stroke-dashoffset: -46.2; opacity: .16; }
 .at-orbit-track-outer rect {
-  fill: none; stroke: var(--gold); stroke-width: .85px; stroke-linecap: round;
-  stroke-dasharray: 12 38; stroke-dashoffset: -14; opacity: .6;
+  fill: none; stroke: var(--gold-companion); stroke-width: .85px; stroke-linecap: round;
 }
+.at-orbit-track-outer .at-orbit-main { stroke-dasharray: 12 38; stroke-dashoffset: -14; opacity: .78; }
+.at-orbit-track-outer .at-orbit-trail-1 { stroke-dasharray: .45 49.55; stroke-dashoffset: -12.65; opacity: .52; }
+.at-orbit-track-outer .at-orbit-trail-2 { stroke-dasharray: .22 49.78; stroke-dashoffset: -11.43; opacity: .31; }
+.at-orbit-track-outer .at-orbit-trail-3 { stroke-dasharray: .05 49.95; stroke-dashoffset: -10.28; opacity: .15; }
 .at-orbit-corner {
   position: absolute; width: 40px; height: 40px; overflow: visible; pointer-events: none;
 }
@@ -282,21 +289,34 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 50%, 50% 50%);
 }
 .at-orbit-arc {
-  fill: none; stroke: var(--gold-bright); stroke-width: 1.05; stroke-linecap: round;
+  fill: none; stroke: var(--gold-bright); stroke-width: 1; stroke-linecap: round;
   stroke-dasharray: 64 100; stroke-dashoffset: 47; opacity: 0;
   filter: drop-shadow(0 0 1.5px #e4d7bc55);
   transition: opacity .55s ease;
 }
-.at-orbit-corner-tl .at-orbit-arc { transform: rotate(20deg); }
-.at-orbit-corner-br .at-orbit-arc { transform: rotate(200deg); }
+.at-orbit-arc-outer {
+  fill: none; stroke: var(--gold-companion); stroke-width: .85; stroke-linecap: round;
+  stroke-dasharray: 54 100; stroke-dashoffset: 37; opacity: 0;
+  filter: drop-shadow(0 0 1.5px #c58b494d);
+  transition: opacity .55s ease;
+}
+.at-orbit-corner-tl :is(.at-orbit-arc, .at-orbit-arc-outer) { transform: rotate(20deg); }
+.at-orbit-corner-br :is(.at-orbit-arc, .at-orbit-arc-outer) { transform: rotate(200deg); }
 .button:is(:hover, :focus-visible) { color: #f6efe0; border-color: var(--gold-bright); }
 .button:is(:hover, :focus-visible)::before { background-position-x: 0%; transition: background-position-x 1.45s ease; }
 .button:is(:hover, :focus-visible) .at-orbit-tracks { opacity: 1; transform: scale(1); }
 .button:is(:hover, :focus-visible) .at-orbit-track-inner rect { animation: at-orbit-rect-cw 22s linear infinite; }
-.button:is(:hover, :focus-visible) .at-orbit-track-outer rect { animation: at-orbit-rect-cw-outer 38s linear infinite; }
+.button:is(:hover, :focus-visible) .at-orbit-track-inner .at-orbit-trail-1 { animation-delay: -10.692s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-inner .at-orbit-trail-2 { animation-delay: -10.417s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-inner .at-orbit-trail-3 { animation-delay: -10.164s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-outer rect { animation: at-orbit-rect-cw 38s linear infinite; }
+.button:is(:hover, :focus-visible) .at-orbit-track-outer .at-orbit-main { animation-delay: -5.32s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-outer .at-orbit-trail-1 { animation-delay: -4.807s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-outer .at-orbit-trail-2 { animation-delay: -4.343s; }
+.button:is(:hover, :focus-visible) .at-orbit-track-outer .at-orbit-trail-3 { animation-delay: -3.906s; }
 .button:is(:hover, :focus-visible) .at-orbit-arc { animation: at-orbit-arc-cycle 11s linear infinite; }
+.button:is(:hover, :focus-visible) .at-orbit-arc-outer { animation: at-orbit-arc-outer-cycle 11s linear .5s infinite; }
 @keyframes at-orbit-rect-cw { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
-@keyframes at-orbit-rect-cw-outer { from { stroke-dashoffset: -14; } to { stroke-dashoffset: -114; } }
 @keyframes at-orbit-arc-cycle {
   0% { stroke-dashoffset: 47; opacity: 0; animation-timing-function: cubic-bezier(.25, .1, .25, 1); }
   4% { opacity: .92; }
@@ -305,6 +325,15 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   78% { stroke-dashoffset: -97; opacity: .92; animation-timing-function: linear; }
   82%, 99.9% { stroke-dashoffset: -100; opacity: 0; }
   100% { stroke-dashoffset: 47; opacity: 0; }
+}
+@keyframes at-orbit-arc-outer-cycle {
+  0% { stroke-dashoffset: 37; opacity: 0; animation-timing-function: cubic-bezier(.25, .1, .25, 1); }
+  4% { opacity: .82; }
+  26% { stroke-dashoffset: -30; opacity: .82; animation-timing-function: linear; }
+  54% { stroke-dashoffset: -30; opacity: .82; animation-timing-function: cubic-bezier(.42, 0, .35, 1); }
+  78% { stroke-dashoffset: -97; opacity: .82; animation-timing-function: linear; }
+  82%, 99.9% { stroke-dashoffset: -100; opacity: 0; }
+  100% { stroke-dashoffset: 37; opacity: 0; }
 }
 .obsidian-mark { background: currentColor; mask: url('obsidian.svg') center / contain no-repeat; width: 1.4em; height: 1.65em; }
 .button-secondary > svg { width: 1.3em; }
