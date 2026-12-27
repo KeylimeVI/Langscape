@@ -7,14 +7,13 @@
   const intensity = Math.max(0.25, Math.min(1.5, Number(canvas.dataset.sandIntensity) || 1));
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Warm House Atreides mineral sand & desert dust tones (muted champagne gold, silt, antique umber).
+  // Darker House Atreides mineral sand & desert dust tones (deep umber, dark silt, dusky ochre).
+  // Kept deliberately low-luminance so grains blend into a dark desert atmosphere rather than popping out.
   const PALETTE = [
-    [154, 136, 104], // muted umber-sand
-    [180, 160, 124], // warm silt
-    [196, 176, 139], // burnished champagne gold (--gold)
-    [216, 202, 173], // fine pale quartz dust
-    [201, 170, 88],  // subtle deeper gold (--gold-companion)
-    [228, 215, 188], // bright mica glint (--gold-bright)
+    [92, 78, 56],   // deep shadow umber
+    [114, 97, 69],  // dark desert silt
+    [136, 116, 82], // muted bronze sand
+    [154, 132, 94], // dusky champagne-ochre
   ];
 
   // Prevailing desert breeze: left-to-right with a subtle upward drift (~ -7.5 deg).
@@ -22,107 +21,149 @@
   const WIND_COS = Math.cos(WIND_ANGLE);
   const WIND_SIN = Math.sin(WIND_ANGLE);
 
-  // Pre-render one soft warm dust bokeh sprite for fast blitting.
-  const bokehSprite = document.createElement("canvas");
-  bokehSprite.width = 32;
-  bokehSprite.height = 32;
-  const bctx = bokehSprite.getContext("2d");
-  if (bctx) {
-    const grad = bctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-    grad.addColorStop(0, "rgba(214, 198, 166, 1)");
-    grad.addColorStop(0.42, "rgba(196, 176, 139, 0.36)");
-    grad.addColorStop(1, "rgba(196, 176, 139, 0)");
-    bctx.fillStyle = grad;
-    bctx.fillRect(0, 0, 32, 32);
+  function makeCloudSprite([r, g, b]) {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const gctx = c.getContext("2d");
+    if (gctx) {
+      const grad = gctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.85)`);
+      grad.addColorStop(0.35, `rgba(${r},${g},${b},0.36)`);
+      grad.addColorStop(0.7, `rgba(${r},${g},${b},0.08)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 128, 128);
+    }
+    return c;
   }
+
+  function makeGrainSprite([r, g, b]) {
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 16;
+    const gctx = c.getContext("2d");
+    if (gctx) {
+      const grad = gctx.createRadialGradient(8, 8, 0, 8, 8, 8);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.92)`);
+      grad.addColorStop(0.4, `rgba(${r},${g},${b},0.32)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 16, 16);
+    }
+    return c;
+  }
+
+  function makeStreakSprite([r, g, b]) {
+    const c = document.createElement("canvas");
+    c.width = 96;
+    c.height = 24;
+    const gctx = c.getContext("2d");
+    if (gctx) {
+      gctx.save();
+      gctx.translate(48, 12);
+      gctx.scale(4, 1);
+      const grad = gctx.createRadialGradient(0, 0, 0, 0, 0, 12);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.9)`);
+      grad.addColorStop(0.45, `rgba(${r},${g},${b},0.32)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      gctx.fillStyle = grad;
+      gctx.beginPath();
+      gctx.arc(0, 0, 12, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.restore();
+    }
+    return c;
+  }
+
+  const cloudSprites = PALETTE.slice(0, 3).map(makeCloudSprite);
+  const streakSprites = PALETTE.slice(1, 4).map(makeStreakSprite);
+  const grainSprites = PALETTE.map(makeGrainSprite);
 
   let width = 0;
   let height = 0;
   let dpr = 1;
-  let grains = [];
+  let clouds = [];
   let wisps = [];
-  let motes = [];
+  let grains = [];
   let rafId = 0;
   let lastTime = 0;
   let elapsed = 0;
   let scrollY = window.scrollY || 0;
 
   const rand = (min, max) => min + Math.random() * (max - min);
-  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
   // Slightly weight vertical spawning toward the lower two-thirds like windblown ground sand
-  // while still leaving calm suspended dust across the upper sky.
+  // while keeping fine suspended dust across the full canvas.
   function biasedY(pad) {
     const u = Math.random();
-    const yNorm = u < 0.62 ? Math.pow(Math.random(), 0.72) : Math.random();
+    const yNorm = u < 0.6 ? Math.pow(Math.random(), 0.74) : Math.random();
     return -pad + yNorm * (height + pad * 2);
   }
 
-  function makeGrain(pad) {
-    const mid = Math.random() < 0.46;
-    const glint = mid && Math.random() < 0.18;
-    const rgb = glint ? PALETTE[5] : mid ? pick(PALETTE.slice(1, 5)) : pick(PALETTE.slice(0, 3));
+  function makeCloud(pad) {
     return {
       x: rand(-pad, width + pad),
       y: biasedY(pad),
-      r: mid ? rand(0.7, 1.35) : rand(0.42, 0.82),
-      speed: mid ? rand(11, 24) : rand(4.5, 10.5),
-      alpha: (mid ? rand(0.11, 0.23) : rand(0.055, 0.13)) * intensity,
-      glint,
+      rx: rand(75, 190),
+      ry: rand(36, 92),
+      speed: rand(6, 15),
+      alpha: rand(0.022, 0.05) * intensity,
       phase: rand(0, Math.PI * 2),
-      twinkleFreq: glint ? rand(0.9, 1.8) : rand(0.25, 0.65),
-      waveFreq: rand(0.18, 0.45),
-      waveAmp: mid ? rand(2.2, 6.2) : rand(0.9, 2.6),
-      parallax: mid ? 0.14 : 0.06,
-      elongated: mid && Math.random() < 0.55,
-      rgb,
+      pulseFreq: rand(0.11, 0.24),
+      waveFreq: rand(0.09, 0.2),
+      waveAmp: rand(1.8, 4.5),
+      parallax: 0.09,
+      sprite: (Math.random() * cloudSprites.length) | 0,
     };
   }
 
   function makeWisp(pad) {
-    const rgb = Math.random() < 0.35 ? PALETTE[4] : PALETTE[2];
-    const life = rand(7, 13);
+    const life = rand(7.5, 14);
     return {
       x: rand(-pad, width + pad),
       y: biasedY(pad),
-      len: rand(26, 76),
-      width: rand(0.6, 0.95),
-      speed: rand(26, 54),
-      alpha: rand(0.045, 0.1) * intensity,
+      len: rand(64, 165),
+      thickness: rand(5, 13),
+      speed: rand(22, 46),
+      alpha: rand(0.024, 0.056) * intensity,
       age: rand(0, life),
       life,
-      tilt: WIND_ANGLE + rand(-0.045, 0.045),
-      waveFreq: rand(0.22, 0.42),
-      waveAmp: rand(3.5, 8.5),
+      tilt: WIND_ANGLE + rand(-0.04, 0.04),
+      waveFreq: rand(0.18, 0.36),
+      waveAmp: rand(3, 7.5),
       phase: rand(0, Math.PI * 2),
-      parallax: 0.18,
-      rgb,
+      parallax: 0.14,
+      sprite: (Math.random() * streakSprites.length) | 0,
     };
   }
 
-  function makeMote(pad) {
+  function makeGrain(pad) {
+    const mid = Math.random() < 0.36;
     return {
       x: rand(-pad, width + pad),
-      y: rand(-pad, height + pad),
-      r: rand(2.4, 5.2),
-      speed: rand(3.2, 7.6),
-      alpha: rand(0.025, 0.055) * intensity,
+      y: biasedY(pad),
+      r: mid ? rand(0.95, 1.55) : rand(0.6, 1.1),
+      stretch: mid ? rand(1.25, 1.75) : rand(1.0, 1.25),
+      speed: mid ? rand(13, 27) : rand(5, 12.5),
+      alpha: (mid ? rand(0.048, 0.098) : rand(0.026, 0.066)) * intensity,
       phase: rand(0, Math.PI * 2),
-      pulseFreq: rand(0.16, 0.36),
-      waveFreq: rand(0.12, 0.28),
-      waveAmp: rand(2.5, 6),
-      parallax: 0.22,
+      twinkleFreq: rand(0.22, 0.62),
+      waveFreq: rand(0.16, 0.4),
+      waveAmp: mid ? rand(2.2, 5.8) : rand(0.9, 2.4),
+      parallax: mid ? 0.13 : 0.06,
+      sprite: mid ? (1 + ((Math.random() * 3) | 0)) : ((Math.random() * 3) | 0),
     };
   }
 
   function populate() {
     const area = Math.max(1, width * height);
-    const grainCount = Math.round(Math.min(135, Math.max(46, area / 14200)));
-    const wispCount = Math.round(Math.min(16, Math.max(6, width / 110)));
-    const moteCount = Math.round(Math.min(14, Math.max(6, area / 145000)));
+    const cloudCount = Math.round(Math.min(44, Math.max(18, area / 40000)));
+    const wispCount = Math.round(Math.min(36, Math.max(14, width / 46)));
+    const grainCount = Math.round(Math.min(420, Math.max(160, area / 4500)));
+    clouds = Array.from({ length: cloudCount }, () => makeCloud(160));
+    wisps = Array.from({ length: wispCount }, () => makeWisp(140));
     grains = Array.from({ length: grainCount }, () => makeGrain(40));
-    wisps = Array.from({ length: wispCount }, () => makeWisp(90));
-    motes = Array.from({ length: moteCount }, () => makeMote(50));
   }
 
   function resize() {
@@ -149,31 +190,33 @@
 
     // Slow desert wind swell (~28s breathing envelope).
     const gust = 1 + 0.3 * Math.sin(elapsed * 0.22) + 0.16 * Math.sin(elapsed * 0.095 + 1.8);
-    const wispBoost = 0.82 + 0.28 * gust;
+    const wispBoost = 0.85 + 0.25 * gust;
 
-    // 1. Soft background dust bokeh motes.
-    const motePad = 50;
-    for (let i = 0; i < motes.length; i++) {
-      const m = motes[i];
+    // 1. Soft wind-sheared dark dust clouds / plumes.
+    const cloudPad = 160;
+    for (let i = 0; i < clouds.length; i++) {
+      const m = clouds[i];
       if (dt > 0) {
-        const vx = m.speed * (0.7 + 0.3 * gust);
-        m.x = wrap(m.x + vx * WIND_COS * dt, -motePad, width + motePad);
+        const vx = m.speed * (0.72 + 0.28 * gust);
+        m.x = wrap(m.x + vx * WIND_COS * dt, -cloudPad, width + cloudPad);
         m.y = wrap(
           m.y + (vx * WIND_SIN + Math.sin(elapsed * m.waveFreq + m.phase) * m.waveAmp) * dt,
-          -motePad,
-          height + motePad,
+          -cloudPad,
+          height + cloudPad,
         );
       }
-      const py = wrap(m.y - scrollY * m.parallax, -motePad, height + motePad);
-      const pulse = 0.62 + 0.38 * Math.sin(elapsed * m.pulseFreq + m.phase);
+      const py = wrap(m.y - scrollY * m.parallax, -cloudPad, height + cloudPad);
+      const pulse = 0.72 + 0.28 * Math.sin(elapsed * m.pulseFreq + m.phase);
+      ctx.save();
       ctx.globalAlpha = m.alpha * pulse;
-      const size = m.r * 2;
-      ctx.drawImage(bokehSprite, m.x - m.r, py - m.r, size, size);
+      ctx.translate(m.x, py);
+      ctx.rotate(WIND_ANGLE);
+      ctx.drawImage(cloudSprites[m.sprite], -m.rx, -m.ry, m.rx * 2, m.ry * 2);
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
 
-    // 2. Whisper-thin windblown sand streaks.
-    const wispPad = 90;
+    // 2. Soft diffuse windblown sand sheets / wisps.
+    const wispPad = 140;
     for (let i = 0; i < wisps.length; i++) {
       const w = wisps[i];
       if (dt > 0) {
@@ -194,32 +237,18 @@
       }
       const lifeEnv = Math.sin((w.age / w.life) * Math.PI);
       const alpha = w.alpha * lifeEnv * wispBoost;
-      if (alpha < 0.004) continue;
+      if (alpha < 0.003) continue;
 
       const py = wrap(w.y - scrollY * w.parallax, -wispPad, height + wispPad);
-      const dx = Math.cos(w.tilt) * w.len;
-      const dy = Math.sin(w.tilt) * w.len;
-      const x0 = w.x - dx * 0.5;
-      const y0 = py - dy * 0.5;
-      const x1 = w.x + dx * 0.5;
-      const y1 = py + dy * 0.5;
-
-      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-      const [r, g, b] = w.rgb;
-      grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
-      grad.addColorStop(0.5, `rgba(${r},${g},${b},${alpha.toFixed(4)})`);
-      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = w.width;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(w.x, py);
+      ctx.rotate(w.tilt);
+      ctx.drawImage(streakSprites[w.sprite], -w.len * 0.5, -w.thickness * 0.5, w.len, w.thickness);
+      ctx.restore();
     }
 
-    // 3. Fine windblown sand grains & suspended silt.
+    // 3. Dense, low-contrast soft silt & fine sand grains.
     const grainPad = 40;
     for (let i = 0; i < grains.length; i++) {
       const p = grains[i];
@@ -233,21 +262,13 @@
         );
       }
       const py = wrap(p.y - scrollY * p.parallax, -grainPad, height + grainPad);
-      const wave = 0.5 + 0.5 * Math.sin(elapsed * p.twinkleFreq + p.phase);
-      const alpha = p.glint ? p.alpha * (0.28 + 0.98 * wave * wave) : p.alpha * (0.6 + 0.4 * wave);
-      const [r, g, b] = p.rgb;
-      ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(4)})`;
-
-      if (p.elongated) {
-        ctx.beginPath();
-        ctx.ellipse(p.x, py, p.r * 1.4, p.r * 0.82, WIND_ANGLE, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(p.x, py, p.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const wave = 0.68 + 0.32 * Math.sin(elapsed * p.twinkleFreq + p.phase);
+      ctx.globalAlpha = p.alpha * wave;
+      const rw = p.r * p.stretch;
+      const rh = p.r;
+      ctx.drawImage(grainSprites[p.sprite], p.x - rw, py - rh, rw * 2, rh * 2);
     }
+    ctx.globalAlpha = 1;
   }
 
   function tick(now) {
@@ -281,12 +302,29 @@
   }
 
   let resizeTimer = 0;
-  window.addEventListener("resize", () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resize, 160);
-  }, { passive: true });
-  window.addEventListener("scroll", () => { scrollY = window.scrollY || 0; }, { passive: true });
-  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
+  window.addEventListener(
+    "resize",
+    () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(resize, 160);
+    },
+    { passive: true },
+  );
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      scrollY = window.scrollY || 0;
+      if (motion.matches) draw(0);
+    },
+    { passive: true },
+  );
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else start();
+  });
+
   motion.addEventListener("change", start);
 
   resize();

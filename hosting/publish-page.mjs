@@ -36,9 +36,9 @@ ${ATREIDES_FONT_FACES_CSS}
   --danger-bg: rgba(196, 176, 139, 0.1);
   --line: rgba(196, 176, 139, 0.2);
   --line-strong: rgba(196, 176, 139, 0.44);
-  --sand-glow: rgba(180, 154, 108, 0.065);
-  --sand-veil-a: rgba(196, 176, 139, 0.045);
-  --sand-veil-b: rgba(201, 170, 88, 0.032);
+  --sand-glow: rgba(138, 114, 75, 0.11);
+  --sand-veil-a: rgba(142, 118, 78, 0.085);
+  --sand-veil-b: rgba(120, 98, 63, 0.07);
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
   --serif: "Marcellus", Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -1007,37 +1007,68 @@ const APP_SCRIPT = `
     });
   }
 
-  // Unobtrusive desert sand & dust background drift matching the main site.
+  // Darker, diffuse desert sand & dust background drift matching the main site.
   (function initSandDrift() {
     const canvas = document.querySelector('canvas.sand-drift');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const DARK_PAL = [[154,136,104],[180,160,124],[196,176,139],[216,202,173],[201,170,88],[228,215,188]];
-    const LIGHT_PAL = [[152,126,79],[135,109,63],[166,136,82],[122,99,58],[174,145,91],[108,85,45]];
+    const DARK_PAL = [[92,78,56],[114,97,69],[136,116,82],[154,132,94]];
+    const LIGHT_PAL = [[138,114,72],[124,101,62],[152,126,80],[112,90,54]];
     const WIND = -0.13, WC = Math.cos(WIND), WS = Math.sin(WIND);
-    let w = 0, h = 0, grains = [], wisps = [], raf = 0, last = 0, t = 0;
+    function mkSprite(sz, rgb, k) {
+      const c = document.createElement('canvas'); c.width = sz; c.height = sz;
+      const g = c.getContext('2d');
+      if (g) {
+        const r = sz / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
+        gr.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + k + ')');
+        gr.addColorStop(0.4, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (k * 0.36).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+        g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
+      }
+      return c;
+    }
+    const sprites = {
+      dark: {
+        cloud: DARK_PAL.slice(0, 3).map((c) => mkSprite(96, c, 0.82)),
+        grain: DARK_PAL.map((c) => mkSprite(14, c, 0.9)),
+      },
+      light: {
+        cloud: LIGHT_PAL.slice(0, 3).map((c) => mkSprite(96, c, 0.78)),
+        grain: LIGHT_PAL.map((c) => mkSprite(14, c, 0.85)),
+      },
+    };
+    let w = 0, h = 0, clouds = [], wisps = [], grains = [], raf = 0, last = 0, t = 0;
     const rnd = (a, b) => a + Math.random() * (b - a);
     const wrap = (v, lo, hi) => (v > hi ? lo + ((v - hi) % (hi - lo)) : v < lo ? hi - ((lo - v) % (hi - lo)) : v);
-    const by = (pad) => -pad + (Math.random() < 0.62 ? Math.pow(Math.random(), 0.72) : Math.random()) * (h + pad * 2);
+    const by = (pad) => -pad + (Math.random() < 0.6 ? Math.pow(Math.random(), 0.74) : Math.random()) * (h + pad * 2);
     function populate() {
-      const gc = Math.round(Math.min(100, Math.max(36, (w * h) / 18000)));
-      const wc = Math.round(Math.min(12, Math.max(5, w / 140)));
-      grains = Array.from({ length: gc }, () => {
-        const mid = Math.random() < 0.45;
+      const area = Math.max(1, w * h);
+      const cc = Math.round(Math.min(34, Math.max(14, area / 48000)));
+      const wc = Math.round(Math.min(26, Math.max(10, w / 58)));
+      const gc = Math.round(Math.min(320, Math.max(120, area / 5800)));
+      clouds = Array.from({ length: cc }, () => ({
+        x: rnd(-140, w + 140), y: by(140), rx: rnd(68, 170), ry: rnd(32, 82),
+        s: rnd(6, 14), a: rnd(0.02, 0.044), ph: rnd(0, 6.28), pf: rnd(0.11, 0.24),
+        wf: rnd(0.09, 0.2), wa: rnd(1.6, 4), ci: (Math.random() * 3) | 0,
+      }));
+      wisps = Array.from({ length: wc }, () => {
+        const life = rnd(7.5, 14);
         return {
-          x: rnd(-40, w + 40), y: by(40), r: mid ? rnd(0.7, 1.3) : rnd(0.42, 0.8),
-          s: mid ? rnd(10, 22) : rnd(4.5, 10), a: mid ? rnd(0.09, 0.19) : rnd(0.045, 0.11),
-          ci: (Math.random() * 6) | 0, ph: rnd(0, 6.28), tf: rnd(0.25, 1.1), wf: rnd(0.18, 0.42), wa: mid ? rnd(2, 5.5) : rnd(0.8, 2.2),
+          x: rnd(-120, w + 120), y: by(120), len: rnd(58, 148), th: rnd(4.5, 11),
+          s: rnd(20, 42), a: rnd(0.02, 0.048), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
+          wf: rnd(0.18, 0.36), wa: rnd(2.8, 7), ph: rnd(0, 6.28), ci: (Math.random() * 3) | 0,
         };
       });
-      wisps = Array.from({ length: wc }, () => {
-        const life = rnd(7, 13);
+      grains = Array.from({ length: gc }, () => {
+        const mid = Math.random() < 0.36;
         return {
-          x: rnd(-80, w + 80), y: by(80), len: rnd(24, 68), lw: rnd(0.6, 0.9),
-          s: rnd(24, 48), a: rnd(0.04, 0.085), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
-          wf: rnd(0.2, 0.4), wa: rnd(3, 7.5), ph: rnd(0, 6.28), ci: Math.random() < 0.4 ? 4 : 2,
+          x: rnd(-40, w + 40), y: by(40), r: mid ? rnd(0.9, 1.45) : rnd(0.58, 1.05),
+          st: mid ? rnd(1.25, 1.7) : rnd(1, 1.25), s: mid ? rnd(12, 25) : rnd(5, 12),
+          a: mid ? rnd(0.044, 0.088) : rnd(0.024, 0.06),
+          ci: mid ? (1 + ((Math.random() * 3) | 0)) : ((Math.random() * 3) | 0),
+          ph: rnd(0, 6.28), tf: rnd(0.22, 0.62), wf: rnd(0.16, 0.38), wa: mid ? rnd(2, 5.2) : rnd(0.8, 2.2),
         };
       });
     }
@@ -1053,30 +1084,40 @@ const APP_SCRIPT = `
       t += dt;
       ctx.clearRect(0, 0, w, h);
       const light = document.documentElement.getAttribute('data-theme') === 'light';
-      const pal = light ? LIGHT_PAL : DARK_PAL;
-      const scale = light ? 0.78 : 1;
+      const sp = light ? sprites.light : sprites.dark;
+      const scale = light ? 0.72 : 1;
       const gust = 1 + 0.28 * Math.sin(t * 0.22) + 0.15 * Math.sin(t * 0.095 + 1.8);
+      for (let i = 0; i < clouds.length; i++) {
+        const m = clouds[i];
+        if (dt > 0) {
+          const v = m.s * (0.72 + 0.28 * gust);
+          m.x = wrap(m.x + v * WC * dt, -140, w + 140);
+          m.y = wrap(m.y + (v * WS + Math.sin(t * m.wf + m.ph) * m.wa) * dt, -140, h + 140);
+        }
+        ctx.save();
+        ctx.globalAlpha = m.a * scale * (0.72 + 0.28 * Math.sin(t * m.pf + m.ph));
+        ctx.translate(m.x, m.y); ctx.rotate(WIND);
+        ctx.drawImage(sp.cloud[m.ci], -m.rx, -m.ry, m.rx * 2, m.ry * 2);
+        ctx.restore();
+      }
       for (let i = 0; i < wisps.length; i++) {
         const s = wisps[i];
         if (dt > 0) {
           s.age += dt;
-          if (s.age >= s.life) { s.age = 0; s.x = rnd(-80, w * 0.65); s.y = by(80); }
+          if (s.age >= s.life) { s.age = 0; s.x = rnd(-120, w * 0.65); s.y = by(120); }
           else {
             const v = s.s * gust;
-            s.x = wrap(s.x + v * Math.cos(s.tilt) * dt, -80, w + 80);
-            s.y = wrap(s.y + (v * Math.sin(s.tilt) + Math.sin(t * s.wf + s.ph) * s.wa) * dt, -80, h + 80);
+            s.x = wrap(s.x + v * Math.cos(s.tilt) * dt, -120, w + 120);
+            s.y = wrap(s.y + (v * Math.sin(s.tilt) + Math.sin(t * s.wf + s.ph) * s.wa) * dt, -120, h + 120);
           }
         }
         const alpha = s.a * scale * Math.sin((s.age / s.life) * Math.PI) * (0.85 + 0.25 * gust);
-        if (alpha < 0.004) continue;
-        const dx = Math.cos(s.tilt) * s.len * 0.5, dy = Math.sin(s.tilt) * s.len * 0.5;
-        const [r, g, b] = pal[s.ci];
-        const gr = ctx.createLinearGradient(s.x - dx, s.y - dy, s.x + dx, s.y + dy);
-        gr.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
-        gr.addColorStop(0.5, 'rgba(' + r + ',' + g + ',' + b + ',' + alpha.toFixed(4) + ')');
-        gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
-        ctx.strokeStyle = gr; ctx.lineWidth = s.lw; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(s.x - dx, s.y - dy); ctx.lineTo(s.x + dx, s.y + dy); ctx.stroke();
+        if (alpha < 0.003) continue;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(s.x, s.y); ctx.rotate(s.tilt);
+        ctx.drawImage(sp.cloud[s.ci], -s.len * 0.5, -s.th * 0.5, s.len, s.th);
+        ctx.restore();
       }
       for (let i = 0; i < grains.length; i++) {
         const p = grains[i];
@@ -1085,11 +1126,11 @@ const APP_SCRIPT = `
           p.x = wrap(p.x + v * WC * dt, -40, w + 40);
           p.y = wrap(p.y + (v * WS + Math.sin(t * p.wf + p.ph) * p.wa) * dt, -40, h + 40);
         }
-        const [r, g, b] = pal[p.ci];
-        const a = p.a * scale * (0.62 + 0.38 * Math.sin(t * p.tf + p.ph));
-        ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(4) + ')';
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = p.a * scale * (0.68 + 0.32 * Math.sin(t * p.tf + p.ph));
+        const rw = p.r * p.st, rh = p.r;
+        ctx.drawImage(sp.grain[p.ci], p.x - rw, p.y - rh, rw * 2, rh * 2);
       }
+      ctx.globalAlpha = 1;
     }
     function tick(now) {
       if (document.hidden || motion.matches) { raf = 0; return; }

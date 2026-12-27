@@ -31,16 +31,16 @@ body, p, h1, h2, h3 { margin: 0; }
 body {
   color: var(--muted);
   background:
-    radial-gradient(ellipse 72% 46rem at 24% 0%, #0d0f10, #08090a 52%, transparent 86%),
-    radial-gradient(ellipse 52% 38rem at 82% 8%, #14262080, transparent 74%),
-    radial-gradient(ellipse 78% 34rem at 26% 100%, #b49a6c0c, transparent 74%),
+    radial-gradient(ellipse 72% 46rem at 24% 0%, #0a0b0c, #060708 52%, transparent 86%),
+    radial-gradient(ellipse 52% 38rem at 82% 8%, #12221c70, transparent 74%),
+    radial-gradient(ellipse 82% 38rem at 28% 100%, #8a734c16, transparent 76%),
     var(--bg);
   font: 400 1rem/1.7 Inter, sans-serif;
 }
 /* Subtle matte vellum & fine mineral sand grain across the entire sheet */
 body::before {
   content: ''; position: fixed; inset: 0; z-index: 4; pointer-events: none;
-  background: url('grain.webp'); opacity: .06; mix-blend-mode: overlay;
+  background: url('grain.webp'); opacity: .068; mix-blend-mode: overlay;
 }
 /* Quiet House Atreides heraldic top trim */
 body::after {
@@ -55,7 +55,9 @@ body::after {
 .sand-drift { display: block; width: 100%; height: 100%; }
 .sand-haze {
   overflow: hidden;
-  background: radial-gradient(ellipse 92% 40% at 54% 106%, #b49a6c11 0%, #8e775007 46%, transparent 74%);
+  background:
+    radial-gradient(ellipse 96% 46% at 54% 104%, #8a724b1c 0%, #6e59380d 48%, transparent 76%),
+    radial-gradient(ellipse 68% 36% at 14% 64%, #7a644012 0%, transparent 72%);
 }
 .sand-haze::before,
 .sand-haze::after {
@@ -64,16 +66,16 @@ body::after {
 }
 .sand-haze::before {
   background:
-    radial-gradient(ellipse 56% 24% at 24% 72%, #c4b08b0c 0%, transparent 70%),
-    radial-gradient(ellipse 48% 20% at 76% 34%, #a8926a09 0%, transparent 72%),
-    linear-gradient(104deg, transparent 14%, #c4b08b08 38%, transparent 56%, #b49a6c06 76%, transparent 94%);
+    radial-gradient(ellipse 60% 28% at 24% 72%, #8e764e18 0%, transparent 70%),
+    radial-gradient(ellipse 52% 24% at 76% 34%, #78623f13 0%, transparent 72%),
+    linear-gradient(104deg, transparent 10%, #8c744c12 36%, transparent 55%, #75603c10 74%, transparent 94%);
   animation: sand-veil-a 52s ease-in-out infinite alternate;
 }
 .sand-haze::after {
   background:
-    radial-gradient(ellipse 52% 22% at 68% 82%, #c9aa5809 0%, transparent 68%),
-    radial-gradient(ellipse 46% 24% at 18% 26%, #1f393012 0%, transparent 70%),
-    linear-gradient(112deg, transparent 20%, #e4d7bc06 48%, transparent 72%);
+    radial-gradient(ellipse 56% 26% at 68% 82%, #9a7f5014 0%, transparent 68%),
+    radial-gradient(ellipse 50% 24% at 20% 28%, #6e5a3910 0%, transparent 70%),
+    linear-gradient(112deg, transparent 16%, #88704a11 46%, transparent 72%);
   animation: sand-veil-b 78s ease-in-out infinite alternate;
 }
 @keyframes sand-veil-a {
