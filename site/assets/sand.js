@@ -7,13 +7,13 @@
   const intensity = Math.max(0.25, Math.min(1.5, Number(canvas.dataset.sandIntensity) || 1));
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Darker House Atreides mineral sand & desert dust tones (deep umber, dark silt, dusky ochre).
-  // Kept deliberately low-luminance so grains blend into a dark desert atmosphere rather than popping out.
+  // Dark, low-saturation charcoal-ash & mineral dust tones (smoky slate/blackish grey,
+  // with only the faintest stone undertone so it stays dark and never reads golden).
   const PALETTE = [
-    [92, 78, 56],   // deep shadow umber
-    [114, 97, 69],  // dark desert silt
-    [136, 116, 82], // muted bronze sand
-    [154, 132, 94], // dusky champagne-ochre
+    [48, 47, 45], // deep soot-charcoal
+    [62, 60, 57], // dark ash-grey
+    [76, 74, 70], // muted slate-dust
+    [90, 87, 81], // faint mineral silt
   ];
 
   // Prevailing desert breeze: left-to-right with a subtle upward drift (~ -7.5 deg).
@@ -108,7 +108,7 @@
       rx: rand(75, 190),
       ry: rand(36, 92),
       speed: rand(6, 15),
-      alpha: rand(0.022, 0.05) * intensity,
+      alpha: rand(0.02, 0.046) * intensity,
       phase: rand(0, Math.PI * 2),
       pulseFreq: rand(0.11, 0.24),
       waveFreq: rand(0.09, 0.2),
@@ -126,7 +126,7 @@
       len: rand(64, 165),
       thickness: rand(5, 13),
       speed: rand(22, 46),
-      alpha: rand(0.024, 0.056) * intensity,
+      alpha: rand(0.02, 0.048) * intensity,
       age: rand(0, life),
       life,
       tilt: WIND_ANGLE + rand(-0.04, 0.04),
@@ -146,7 +146,7 @@
       r: mid ? rand(0.95, 1.55) : rand(0.6, 1.1),
       stretch: mid ? rand(1.25, 1.75) : rand(1.0, 1.25),
       speed: mid ? rand(13, 27) : rand(5, 12.5),
-      alpha: (mid ? rand(0.048, 0.098) : rand(0.026, 0.066)) * intensity,
+      alpha: (mid ? rand(0.042, 0.084) : rand(0.022, 0.056)) * intensity,
       phase: rand(0, Math.PI * 2),
       twinkleFreq: rand(0.22, 0.62),
       waveFreq: rand(0.16, 0.4),

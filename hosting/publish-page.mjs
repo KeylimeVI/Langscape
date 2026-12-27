@@ -36,9 +36,9 @@ ${ATREIDES_FONT_FACES_CSS}
   --danger-bg: rgba(196, 176, 139, 0.1);
   --line: rgba(196, 176, 139, 0.2);
   --line-strong: rgba(196, 176, 139, 0.44);
-  --sand-glow: rgba(138, 114, 75, 0.11);
-  --sand-veil-a: rgba(142, 118, 78, 0.085);
-  --sand-veil-b: rgba(120, 98, 63, 0.07);
+  --sand-glow: rgba(70, 68, 64, 0.1);
+  --sand-veil-a: rgba(74, 72, 68, 0.08);
+  --sand-veil-b: rgba(58, 56, 53, 0.065);
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
   --serif: "Marcellus", Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -1014,8 +1014,8 @@ const APP_SCRIPT = `
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const DARK_PAL = [[92,78,56],[114,97,69],[136,116,82],[154,132,94]];
-    const LIGHT_PAL = [[138,114,72],[124,101,62],[152,126,80],[112,90,54]];
+    const DARK_PAL = [[48,47,45],[62,60,57],[76,74,70],[90,87,81]];
+    const LIGHT_PAL = [[116,110,98],[102,96,86],[128,121,108],[90,85,76]];
     const WIND = -0.13, WC = Math.cos(WIND), WS = Math.sin(WIND);
     function mkSprite(sz, rgb, k) {
       const c = document.createElement('canvas'); c.width = sz; c.height = sz;
@@ -1050,14 +1050,14 @@ const APP_SCRIPT = `
       const gc = Math.round(Math.min(320, Math.max(120, area / 5800)));
       clouds = Array.from({ length: cc }, () => ({
         x: rnd(-140, w + 140), y: by(140), rx: rnd(68, 170), ry: rnd(32, 82),
-        s: rnd(6, 14), a: rnd(0.02, 0.044), ph: rnd(0, 6.28), pf: rnd(0.11, 0.24),
+        s: rnd(6, 14), a: rnd(0.018, 0.04), ph: rnd(0, 6.28), pf: rnd(0.11, 0.24),
         wf: rnd(0.09, 0.2), wa: rnd(1.6, 4), ci: (Math.random() * 3) | 0,
       }));
       wisps = Array.from({ length: wc }, () => {
         const life = rnd(7.5, 14);
         return {
           x: rnd(-120, w + 120), y: by(120), len: rnd(58, 148), th: rnd(4.5, 11),
-          s: rnd(20, 42), a: rnd(0.02, 0.048), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
+          s: rnd(20, 42), a: rnd(0.018, 0.042), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
           wf: rnd(0.18, 0.36), wa: rnd(2.8, 7), ph: rnd(0, 6.28), ci: (Math.random() * 3) | 0,
         };
       });
@@ -1066,7 +1066,7 @@ const APP_SCRIPT = `
         return {
           x: rnd(-40, w + 40), y: by(40), r: mid ? rnd(0.9, 1.45) : rnd(0.58, 1.05),
           st: mid ? rnd(1.25, 1.7) : rnd(1, 1.25), s: mid ? rnd(12, 25) : rnd(5, 12),
-          a: mid ? rnd(0.044, 0.088) : rnd(0.024, 0.06),
+          a: mid ? rnd(0.038, 0.076) : rnd(0.02, 0.052),
           ci: mid ? (1 + ((Math.random() * 3) | 0)) : ((Math.random() * 3) | 0),
           ph: rnd(0, 6.28), tf: rnd(0.22, 0.62), wf: rnd(0.16, 0.38), wa: mid ? rnd(2, 5.2) : rnd(0.8, 2.2),
         };
