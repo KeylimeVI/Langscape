@@ -20,6 +20,7 @@ const pages = {
   "site/assets/site.css": "assets/site.css",
   "site/assets/deck.js": "assets/deck.js",
   "site/assets/trailer.js": "assets/trailer.js",
+  "site/assets/sand.js": "assets/sand.js",
   "docs/video/langscape-trailer.mp4": "media/langscape-trailer.mp4",
   "docs/video/langscape-trailer-poster.jpg": "media/trailer-poster.jpg",
   "site/vendor/swiper/swiper-bundle.min.css": "assets/swiper.min.css",

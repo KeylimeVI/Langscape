@@ -36,6 +36,9 @@ ${ATREIDES_FONT_FACES_CSS}
   --danger-bg: rgba(196, 176, 139, 0.1);
   --line: rgba(196, 176, 139, 0.2);
   --line-strong: rgba(196, 176, 139, 0.44);
+  --sand-glow: rgba(180, 154, 108, 0.065);
+  --sand-veil-a: rgba(196, 176, 139, 0.045);
+  --sand-veil-b: rgba(201, 170, 88, 0.032);
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
   --serif: "Marcellus", Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -67,6 +70,9 @@ ${ATREIDES_FONT_FACES_CSS}
   --danger-bg: rgba(135, 109, 63, 0.1);
   --line: rgba(135, 109, 63, 0.26);
   --line-strong: rgba(135, 109, 63, 0.52);
+  --sand-glow: rgba(135, 109, 63, 0.055);
+  --sand-veil-a: rgba(135, 109, 63, 0.038);
+  --sand-veil-b: rgba(166, 136, 82, 0.028);
   --shadow: 0 10px 28px rgba(20, 23, 22, 0.08);
 }
 
@@ -128,6 +134,46 @@ body::before {
 @keyframes pub-banner-fall-far {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(0, 360px, 0); }
+}
+@keyframes pub-sand-veil-a {
+  from { transform: translate3d(-3.5%, 1.5%, 0); }
+  to { transform: translate3d(3.5%, -1.5%, 0); }
+}
+@keyframes pub-sand-veil-b {
+  from { transform: translate3d(3%, -1.2%, 0); }
+  to { transform: translate3d(-3%, 1.8%, 0); }
+}
+.sand-haze,
+.sand-drift {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.sand-drift { display: block; width: 100%; height: 100%; }
+.sand-haze {
+  overflow: hidden;
+  background: radial-gradient(ellipse 92% 40% at 54% 106%, var(--sand-glow) 0%, transparent 74%);
+}
+.sand-haze::before,
+.sand-haze::after {
+  content: "";
+  position: absolute;
+  inset: -24%;
+  pointer-events: none;
+  will-change: transform;
+}
+.sand-haze::before {
+  background:
+    radial-gradient(ellipse 56% 24% at 24% 72%, var(--sand-veil-a) 0%, transparent 70%),
+    linear-gradient(104deg, transparent 14%, var(--sand-veil-a) 42%, transparent 68%);
+  animation: pub-sand-veil-a 54s ease-in-out infinite alternate;
+}
+.sand-haze::after {
+  background:
+    radial-gradient(ellipse 50% 22% at 72% 82%, var(--sand-veil-b) 0%, transparent 68%),
+    linear-gradient(112deg, transparent 22%, var(--sand-veil-b) 50%, transparent 74%);
+  animation: pub-sand-veil-b 78s ease-in-out infinite alternate;
 }
 html::after {
   content: "";
@@ -932,7 +978,7 @@ ${ATREIDES_ORBIT_BTN_CSS}
   html::after, body::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html::after, body::after { animation: none !important; }
+  html::after, body::after, .sand-haze::before, .sand-haze::after { animation: none !important; }
 }
 `;
 
@@ -960,6 +1006,106 @@ const APP_SCRIPT = `
       try { localStorage.setItem('langscape_publish_ui_theme', next); } catch {}
     });
   }
+
+  // Unobtrusive desert sand & dust background drift matching the main site.
+  (function initSandDrift() {
+    const canvas = document.querySelector('canvas.sand-drift');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const DARK_PAL = [[154,136,104],[180,160,124],[196,176,139],[216,202,173],[201,170,88],[228,215,188]];
+    const LIGHT_PAL = [[152,126,79],[135,109,63],[166,136,82],[122,99,58],[174,145,91],[108,85,45]];
+    const WIND = -0.13, WC = Math.cos(WIND), WS = Math.sin(WIND);
+    let w = 0, h = 0, grains = [], wisps = [], raf = 0, last = 0, t = 0;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const wrap = (v, lo, hi) => (v > hi ? lo + ((v - hi) % (hi - lo)) : v < lo ? hi - ((lo - v) % (hi - lo)) : v);
+    const by = (pad) => -pad + (Math.random() < 0.62 ? Math.pow(Math.random(), 0.72) : Math.random()) * (h + pad * 2);
+    function populate() {
+      const gc = Math.round(Math.min(100, Math.max(36, (w * h) / 18000)));
+      const wc = Math.round(Math.min(12, Math.max(5, w / 140)));
+      grains = Array.from({ length: gc }, () => {
+        const mid = Math.random() < 0.45;
+        return {
+          x: rnd(-40, w + 40), y: by(40), r: mid ? rnd(0.7, 1.3) : rnd(0.42, 0.8),
+          s: mid ? rnd(10, 22) : rnd(4.5, 10), a: mid ? rnd(0.09, 0.19) : rnd(0.045, 0.11),
+          ci: (Math.random() * 6) | 0, ph: rnd(0, 6.28), tf: rnd(0.25, 1.1), wf: rnd(0.18, 0.42), wa: mid ? rnd(2, 5.5) : rnd(0.8, 2.2),
+        };
+      });
+      wisps = Array.from({ length: wc }, () => {
+        const life = rnd(7, 13);
+        return {
+          x: rnd(-80, w + 80), y: by(80), len: rnd(24, 68), lw: rnd(0.6, 0.9),
+          s: rnd(24, 48), a: rnd(0.04, 0.085), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
+          wf: rnd(0.2, 0.4), wa: rnd(3, 7.5), ph: rnd(0, 6.28), ci: Math.random() < 0.4 ? 4 : 2,
+        };
+      });
+    }
+    function resize() {
+      w = window.innerWidth; h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(w * dpr)); canvas.height = Math.max(1, Math.floor(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      populate();
+      if (motion.matches) draw(0);
+    }
+    function draw(dt) {
+      t += dt;
+      ctx.clearRect(0, 0, w, h);
+      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      const pal = light ? LIGHT_PAL : DARK_PAL;
+      const scale = light ? 0.78 : 1;
+      const gust = 1 + 0.28 * Math.sin(t * 0.22) + 0.15 * Math.sin(t * 0.095 + 1.8);
+      for (let i = 0; i < wisps.length; i++) {
+        const s = wisps[i];
+        if (dt > 0) {
+          s.age += dt;
+          if (s.age >= s.life) { s.age = 0; s.x = rnd(-80, w * 0.65); s.y = by(80); }
+          else {
+            const v = s.s * gust;
+            s.x = wrap(s.x + v * Math.cos(s.tilt) * dt, -80, w + 80);
+            s.y = wrap(s.y + (v * Math.sin(s.tilt) + Math.sin(t * s.wf + s.ph) * s.wa) * dt, -80, h + 80);
+          }
+        }
+        const alpha = s.a * scale * Math.sin((s.age / s.life) * Math.PI) * (0.85 + 0.25 * gust);
+        if (alpha < 0.004) continue;
+        const dx = Math.cos(s.tilt) * s.len * 0.5, dy = Math.sin(s.tilt) * s.len * 0.5;
+        const [r, g, b] = pal[s.ci];
+        const gr = ctx.createLinearGradient(s.x - dx, s.y - dy, s.x + dx, s.y + dy);
+        gr.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+        gr.addColorStop(0.5, 'rgba(' + r + ',' + g + ',' + b + ',' + alpha.toFixed(4) + ')');
+        gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+        ctx.strokeStyle = gr; ctx.lineWidth = s.lw; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(s.x - dx, s.y - dy); ctx.lineTo(s.x + dx, s.y + dy); ctx.stroke();
+      }
+      for (let i = 0; i < grains.length; i++) {
+        const p = grains[i];
+        if (dt > 0) {
+          const v = p.s * gust;
+          p.x = wrap(p.x + v * WC * dt, -40, w + 40);
+          p.y = wrap(p.y + (v * WS + Math.sin(t * p.wf + p.ph) * p.wa) * dt, -40, h + 40);
+        }
+        const [r, g, b] = pal[p.ci];
+        const a = p.a * scale * (0.62 + 0.38 * Math.sin(t * p.tf + p.ph));
+        ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(4) + ')';
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    function tick(now) {
+      if (document.hidden || motion.matches) { raf = 0; return; }
+      const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
+      last = now; draw(dt); raf = requestAnimationFrame(tick);
+    }
+    function start() {
+      if (motion.matches) { if (raf) cancelAnimationFrame(raf); raf = 0; draw(0); return; }
+      if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(tick); }
+    }
+    let timer = 0;
+    window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(resize, 160); }, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && raf) { cancelAnimationFrame(raf); raf = 0; } else start(); });
+    motion.addEventListener('change', start);
+    resize(); start();
+  })();
 
   let state = null;
   let selectedSlug = new URLSearchParams(window.location.search).get('site') || '';
@@ -2278,6 +2424,8 @@ ${ATREIDES_FONT_PRELOADS}
 <style>${CSS}</style>
 </head>
 <body>
+<div class="sand-haze" aria-hidden="true"></div>
+<canvas class="sand-drift" aria-hidden="true"></canvas>
 <div class="shell">
   <header class="topbar">
     <a class="brand" href="/publish">

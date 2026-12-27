@@ -33,19 +33,59 @@ body {
   background:
     radial-gradient(ellipse 72% 46rem at 24% 0%, #0d0f10, #08090a 52%, transparent 86%),
     radial-gradient(ellipse 52% 38rem at 82% 8%, #14262080, transparent 74%),
+    radial-gradient(ellipse 78% 34rem at 26% 100%, #b49a6c0c, transparent 74%),
     var(--bg);
   font: 400 1rem/1.7 Inter, sans-serif;
 }
-/* Subtle matte vellum paper grain across the entire sheet */
+/* Subtle matte vellum & fine mineral sand grain across the entire sheet */
 body::before {
   content: ''; position: fixed; inset: 0; z-index: 4; pointer-events: none;
-  background: url('grain.webp'); opacity: .05; mix-blend-mode: overlay;
+  background: url('grain.webp'); opacity: .06; mix-blend-mode: overlay;
 }
 /* Quiet House Atreides heraldic top trim */
 body::after {
   content: ''; position: fixed; inset: 0 0 auto; height: 2px; z-index: 5; pointer-events: none;
   background: linear-gradient(90deg, #1b342b 0%, #c4b08b88 22%, #e4d7bc99 50%, #c4b08b88 78%, #1b342b 100%);
 }
+/* Unobtrusive desert air haze & drifting fine sand background layers */
+.sand-haze,
+.sand-drift {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+}
+.sand-drift { display: block; width: 100%; height: 100%; }
+.sand-haze {
+  overflow: hidden;
+  background: radial-gradient(ellipse 92% 40% at 54% 106%, #b49a6c11 0%, #8e775007 46%, transparent 74%);
+}
+.sand-haze::before,
+.sand-haze::after {
+  content: ''; position: absolute; inset: -24%; pointer-events: none;
+  will-change: transform;
+}
+.sand-haze::before {
+  background:
+    radial-gradient(ellipse 56% 24% at 24% 72%, #c4b08b0c 0%, transparent 70%),
+    radial-gradient(ellipse 48% 20% at 76% 34%, #a8926a09 0%, transparent 72%),
+    linear-gradient(104deg, transparent 14%, #c4b08b08 38%, transparent 56%, #b49a6c06 76%, transparent 94%);
+  animation: sand-veil-a 52s ease-in-out infinite alternate;
+}
+.sand-haze::after {
+  background:
+    radial-gradient(ellipse 52% 22% at 68% 82%, #c9aa5809 0%, transparent 68%),
+    radial-gradient(ellipse 46% 24% at 18% 26%, #1f393012 0%, transparent 70%),
+    linear-gradient(112deg, transparent 20%, #e4d7bc06 48%, transparent 72%);
+  animation: sand-veil-b 78s ease-in-out infinite alternate;
+}
+@keyframes sand-veil-a {
+  from { transform: translate3d(-3.5%, 1.5%, 0); }
+  to { transform: translate3d(3.5%, -1.5%, 0); }
+}
+@keyframes sand-veil-b {
+  from { transform: translate3d(3%, -1.2%, 0); }
+  to { transform: translate3d(-3%, 1.8%, 0); }
+}
+.site-header { position: relative; z-index: 2; }
+main, .site-footer { position: relative; z-index: 1; }
 ::selection { color: var(--bg); background: var(--gold); }
 h1, h2, h3 { font: 400 1em/1.12 var(--display); color: var(--fg); }
 h2 { font-size: clamp(2.2rem, 4vw, 3.6rem); }
@@ -139,13 +179,12 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   position: relative; isolation: isolate; overflow: hidden;
   min-height: clamp(44rem, 100svh, 66rem);
   display: grid; align-items: center; padding: var(--nav-height) 0 clamp(6.5rem, 13svh, 10rem);
-  background: var(--bg);
+  background: transparent;
 }
 /* Dark Atreides charcoal grey field + preserved dark greenish-teal ceremonial banner behind the seal */
 .hero::before {
   content: ''; position: absolute; inset: 0; z-index: -2;
   background:
-    linear-gradient(180deg, transparent 74%, #050607cc 91%, var(--bg) 100%),
     linear-gradient(90deg,
       transparent 0%,
       transparent var(--banner-left),
@@ -158,7 +197,9 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
       #c4b08b44 calc(var(--banner-right) - 2px), #c4b08b44 var(--banner-right),
       transparent var(--banner-right)
     ),
-    radial-gradient(ellipse 68% 72% at 22% 28%, #0d0f10 0%, #08090a 46%, #050607 100%);
+    radial-gradient(ellipse 68% 72% at 22% 28%, #0d0f1099 0%, #08090a4d 46%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 76%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 76%, transparent 100%);
 }
 /* Subtle bottom charter horizon rule */
 .hero::after {
@@ -437,7 +478,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   max-width: min(100%, 64rem, 123svh); margin: auto; padding: .5rem;
   background: var(--panel); border: 1px solid var(--line);
 }
-.site-footer { border-top: 1px solid var(--line); background: #040506; }
+.site-footer { border-top: 1px solid var(--line); background: #040506e6; }
 .footer-inner { gap: 1rem; flex-wrap: wrap; padding-block: 2rem; font-size: .88rem; }
 .footer-inner .brand { font-size: .98rem; }
 .footer-inner .brand-mark { width: 1.18rem; height: 1.75rem; }
@@ -522,8 +563,7 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
   .banner-streams { display: none; }
   .hero::before {
     background:
-      linear-gradient(180deg, transparent 78%, var(--bg) 100%),
-      radial-gradient(ellipse 78% 42% at 50% 18%, #13251f 0%, #090a0b 54%, #050607 100%);
+      radial-gradient(ellipse 78% 42% at 50% 18%, #13251fd4 0%, #090a0b66 54%, transparent 100%);
   }
   .hero-inner { grid-template-columns: 1fr; gap: 1.4rem; justify-items: center; text-align: center; }
   .hero h1 { font-size: clamp(2.85rem, 12.6vw, 4.9rem); }
