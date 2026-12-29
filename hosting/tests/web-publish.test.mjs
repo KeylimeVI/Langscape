@@ -106,6 +106,7 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
   assert.match(html, /--sand-floor:/);
   assert.match(html, /mkStreak/);
   assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
+  assert.doesNotMatch(html, /Start free site without an account|Use a site recovery token|Link an existing site token|\/api\/web\/claim|\/api\/web\/token-login|\/api\/account\/sites\/link/);
 
   for (const fontFile of ['marcellus.woff2', 'inter.woff2', 'ibm-plex-mono.woff2']) {
     const fontRes = await request(`/assets/fonts/${fontFile}`);
@@ -348,49 +349,51 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
   assert.deepEqual(syncedState.activeSite.vaultManifest.folders, ['Grammar', 'Lexicon']);
 });
 
-test('anonymous web claim, token login, site-mode Obsidian handoff, logout, and collect() cleanup', async () => {
-  const claimRes = await request('/api/web/claim', {
+test('removes non-sign-in web publishing routes, handles logout, and cleans up expired web sessions/handoffs', async () => {
+  assert.equal((await request('/api/web/claim', {
     method: 'POST',
     headers: { Origin: env.CATALOGUE_ORIGIN, 'X-Langscape-Web': '1', 'CF-Connecting-IP': '198.51.100.77' },
-  });
-  assert.equal(claimRes.status, 201);
-  const { site } = await claimRes.json();
-  const cookie = extractSessionCookie(claimRes);
-  assert.match(cookie, /^langscape_web_session=lsw_[a-f0-9]{64}$/);
+  })).status, 404);
 
-  // Web -> Obsidian handoff for anonymous site issues fresh site token
-  const linkRes = await request('/api/web/obsidian-link', {
+  assert.equal((await request('/api/web/token-login', {
     method: 'POST',
-    headers: webHeaders(cookie, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ slug: site.slug }),
-  });
-  assert.equal(linkRes.status, 200);
-  const { code } = await linkRes.json();
+    headers: { Origin: env.CATALOGUE_ORIGIN, 'X-Langscape-Web': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'a'.repeat(64) }),
+  })).status, 404);
 
-  const exchanged = await (await request('/api/web/handoff/exchange', {
+  assert.equal((await request('/api/claim', { method: 'POST' })).status, 404);
+
+  // Unauthenticated /api/web/obsidian-link is rejected with 401
+  assert.equal((await request('/api/web/obsidian-link', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
+    headers: { Origin: env.CATALOGUE_ORIGIN, 'X-Langscape-Web': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })).status, 401);
+
+  // Legacy non-account web_sessions (account_id NULL) are rejected and purged
+  const legacySessionToken = `lsw_${'c'.repeat(64)}`;
+  const legacySessionHash = createHash('sha256').update(legacySessionToken).digest('hex');
+  await env.DB.prepare(
+    'INSERT INTO web_sessions(token_hash, account_id, site_slug, created, last_used, expires) VALUES (?, NULL, ?, ?, ?, ?)'
+  ).bind(legacySessionHash, 'chakobsa', Date.now(), Date.now(), Date.now() + 60_000).run();
+  const legacyState = await (await request('/api/web/state', {
+    headers: { Cookie: `langscape_web_session=${legacySessionToken}` },
   })).json();
-  assert.equal(exchanged.mode, 'site');
-  assert.equal(exchanged.slug, site.slug);
-  assert.match(exchanged.siteToken, /^[a-f0-9]{64}$/);
+  assert.equal(legacyState.authenticated, false);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS n FROM web_sessions WHERE token_hash=?').bind(legacySessionHash).first('n'), 0);
 
-  // Logout clears web session
+  // Logout clears an account web session
+  const activeRow = await env.DB.prepare('SELECT account_id FROM web_sessions LIMIT 1').first();
+  assert.ok(activeRow?.account_id);
+  const freshSession = `lsw_${'d'.repeat(64)}`;
+  await env.DB.prepare(
+    'INSERT INTO web_sessions(token_hash, account_id, site_slug, created, last_used, expires) VALUES (?, ?, ?, ?, ?, ?)'
+  ).bind(createHash('sha256').update(freshSession).digest('hex'), activeRow.account_id, 'chakobsa', Date.now(), Date.now(), Date.now() + 60_000).run();
+  const cookie = `langscape_web_session=${freshSession}`;
   const logout = await request('/api/web/logout', { method: 'POST', headers: webHeaders(cookie) });
   assert.equal(logout.status, 200);
   const afterOut = await (await request('/api/web/state', { headers: { Cookie: cookie } })).json();
   assert.equal(afterOut.authenticated, false);
-
-  // Token login restores web session
-  const tokenLogin = await request('/api/web/token-login', {
-    method: 'POST',
-    headers: { Origin: env.CATALOGUE_ORIGIN, 'X-Langscape-Web': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: exchanged.siteToken }),
-  });
-  assert.equal(tokenLogin.status, 200);
-  const restoredCookie = extractSessionCookie(tokenLogin);
-  assert.match(restoredCookie, /^langscape_web_session=lsw_[a-f0-9]{64}$/);
 
   // Expired web_sessions and web_handoffs are swept by collect()
   await env.DB.prepare('UPDATE web_sessions SET expires=0').run();

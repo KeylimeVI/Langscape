@@ -41,7 +41,6 @@ const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MiB (satisfies R2 5 MiB minimum part si
 const DIRECT_LIMIT_MAX = 25_000_000;
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
-const MAX_CLAIMS_PER_DAY = 5;
 const HANDOFF_TO_WEB_TTL_MS = 5 * 60 * 1000;
 const HANDOFF_TO_OBSIDIAN_TTL_MS = 10 * 60 * 1000;
 const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -162,9 +161,8 @@ function mergePublishedTheme(site, zipTheme) {
   return zipTheme;
 }
 
-function planFor(site, account = null) {
-  if (account) return account.plan === 'paid' ? 'paid' : 'free';
-  return site.plan === 'paid' ? 'paid' : 'free';
+function planFor(account) {
+  return account?.plan === 'paid' ? 'paid' : 'free';
 }
 
 function limitsFor(plan) {
@@ -180,11 +178,6 @@ function isServiceOrigin(origin, env) {
   const primary = parseOrigin(env?.CATALOGUE_ORIGIN);
   const legacy = parseOrigin(env?.LEGACY_CATALOGUE_ORIGIN);
   return origin === primary || (Boolean(legacy) && origin === legacy);
-}
-
-async function loadSiteAccount(env, site) {
-  if (!site?.account_id) return null;
-  return await env.DB.prepare('SELECT * FROM accounts WHERE id=?').bind(site.account_id).first();
 }
 
 function randomHex(byteLength) {
@@ -257,35 +250,20 @@ async function owner(request, env) {
     if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
     return { site, account, viaWeb: false };
   }
-  const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
-  if (token) {
-    const hash = await sha256Hex(token);
-    const site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
-    if (!site) throw new Problem(401, 'Invalid or revoked invitation.');
-    if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-    const account = await loadSiteAccount(env, site);
-    return { site, account, viaWeb: false };
-  }
   const webSession = await authenticateWebSession(request, env);
-  if (!webSession) throw new Problem(401, 'A personal invitation token is required.');
+  if (!webSession || webSession.kind !== 'account') {
+    throw new Problem(401, 'Sign in to your Langscape account to continue.');
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     assertWebCsrf(request, env);
   }
-  if (webSession.kind === 'account') {
-    const slug = (request.headers.get('X-Langscape-Site') ?? '').trim() || webSession.siteSlug;
-    if (!slug || !SLUG_RE.test(slug)) throw new Problem(400, 'Select a site in your account.');
-    const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
-      .bind(slug, webSession.account.id).first();
-    if (!site) throw new Problem(404, 'Site not found in this account.');
-    if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-    return { site, account: webSession.account, viaWeb: true };
-  }
-  const requestedSlug = (request.headers.get('X-Langscape-Site') ?? '').trim();
-  if (requestedSlug && requestedSlug !== webSession.site.slug) {
-    throw new Problem(403, 'Site does not match active web session.');
-  }
-  const account = await loadSiteAccount(env, webSession.site);
-  return { site: webSession.site, account, viaWeb: true };
+  const slug = (request.headers.get('X-Langscape-Site') ?? '').trim() || webSession.siteSlug;
+  if (!slug || !SLUG_RE.test(slug)) throw new Problem(400, 'Select a site in your account.');
+  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(slug, webSession.account.id).first();
+  if (!site) throw new Problem(404, 'Site not found in this account.');
+  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
+  return { site, account: webSession.account, viaWeb: true };
 }
 
 function metadata(request) {
@@ -332,11 +310,11 @@ function describe(site, env) {
   };
 }
 
-async function sitePayload(site, env, account = null) {
-  const plan = planFor(site, account);
+async function sitePayload(site, env, account) {
+  const plan = planFor(account);
   const limits = limitsFor(plan);
   const theme = filterThemeForPlan(site.theme, plan);
-  const accountInfo = account ? await accountPayload(env, account) : null;
+  const accountInfo = await accountPayload(env, account);
   const providers = configuredAuthProviders(env);
   return {
     ...describe(site, env),
@@ -354,10 +332,9 @@ async function sitePayload(site, env, account = null) {
     canCustomSlug: limits.canCustomSlug,
     theme,
     presets: THEME_PRESET_SUMMARIES,
-    billing: billingPayload(account ?? site, env),
+    billing: billingPayload(account, env),
     authProviders: { google: providers.google, discord: providers.discord },
-    linkedAccount: Boolean(site.account_id),
-    ...(accountInfo ? { account: accountInfo } : {}),
+    account: accountInfo,
   };
 }
 
@@ -481,40 +458,6 @@ async function commitSnapshotPointer(env, site, meta, id, folderLinks, themeJson
   }
 }
 
-async function insertClaimedSite(request, env) {
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  const ipHash = await sha256Hex(ip);
-  const now = Date.now();
-  const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM claims WHERE ip_hash=? AND created>?')
-    .bind(ipHash, now - DAY).first();
-  if ((recent?.count ?? 0) >= MAX_CLAIMS_PER_DAY) {
-    throw new Problem(429, 'Claim limit reached for this network. Please try again tomorrow.');
-  }
-
-  const token = randomHex(32);
-  const tokenHash = await sha256Hex(token);
-  let slug = '';
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const candidate = randomSlug();
-    try {
-      await env.DB.prepare("INSERT INTO sites(slug,token_hash,plan) VALUES (?,?,'free')")
-        .bind(candidate, tokenHash).run();
-      slug = candidate;
-      break;
-    } catch (error) {
-      if (!/unique/i.test(error?.message ?? '') || attempt === 5) throw error;
-    }
-  }
-  await env.DB.prepare('INSERT INTO claims(ip_hash,created) VALUES (?,?)').bind(ipHash, now).run();
-  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
-  return { token, site };
-}
-
-async function claimSite(request, env) {
-  const { token, site } = await insertClaimedSite(request, env);
-  return json({ token, site: await sitePayload(site, env, null) }, 201);
-}
-
 async function createAccountSite(env, account) {
   const plan = account.plan === 'paid' ? 'paid' : 'free';
   const siteLimit = siteLimitForPlan(plan);
@@ -527,14 +470,14 @@ async function createAccountSite(env, account) {
         : `Free accounts include ${siteLimit} vault. Upgrade to Pro for up to 10 vaults.`,
     );
   }
-  const token = randomHex(32);
-  const tokenHash = await sha256Hex(token);
+  // Populate the legacy NOT NULL UNIQUE token_hash column with an internal random digest (never exposed).
+  const internalHash = await sha256Hex(randomHex(32));
   let slug = '';
   for (let attempt = 0; attempt < 6; attempt++) {
     const candidate = randomSlug();
     try {
       await env.DB.prepare('INSERT INTO sites(slug,token_hash,plan,account_id) VALUES (?,?,?,?)')
-        .bind(candidate, tokenHash, plan, account.id).run();
+        .bind(candidate, internalHash, plan, account.id).run();
       slug = candidate;
       break;
     } catch (error) {
@@ -544,103 +487,10 @@ async function createAccountSite(env, account) {
   const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
   const sites = await listAccountSites(env, account.id);
   return json({
-    token,
     site: await sitePayload(site, env, account),
     account: await accountPayload(env, account, { sites }),
     sites,
   }, 201);
-}
-
-async function linkSiteToAccount(request, env, account) {
-  const body = await parseJsonBody(request, 4096);
-  const siteToken = typeof body.siteToken === 'string' ? body.siteToken.trim() : '';
-  if (!/^[a-f0-9]{64}$/.test(siteToken)) {
-    throw new Problem(400, 'Enter a valid site recovery token to link.');
-  }
-  const tokenHash = await sha256Hex(siteToken);
-  const site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(tokenHash).first();
-  if (!site) throw new Problem(404, 'Site token not found.');
-  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-  if (site.account_id === account.id) {
-    const sites = await listAccountSites(env, account.id);
-    return json({
-      site: await sitePayload(site, env, account),
-      account: await accountPayload(env, account, { sites }),
-      sites,
-    });
-  }
-  if (site.account_id) {
-    throw new Problem(409, 'This site is already linked to another Langscape account.');
-  }
-
-  let effectiveAccount = account;
-  const promoteFromSite = account.plan !== 'paid' && site.plan === 'paid';
-  const nextAccountPlan = promoteFromSite ? 'paid' : (account.plan === 'paid' ? 'paid' : 'free');
-  const siteLimit = siteLimitForPlan(nextAccountPlan);
-  const currentCount = await countAccountSites(env, account.id);
-  if (currentCount >= siteLimit) {
-    throw new Problem(
-      403,
-      nextAccountPlan === 'paid'
-        ? `You have reached the ${siteLimit}-vault limit for Pro.`
-        : `Free accounts include ${siteLimit} vault. Upgrade to Pro for up to 10 vaults.`,
-    );
-  }
-
-  const now = Date.now();
-  if (promoteFromSite) {
-    const migrateBilling = !account.stripe_customer_id && !account.stripe_subscription_id && Boolean(site.stripe_customer_id || site.stripe_subscription_id);
-    if (migrateBilling) {
-      await env.DB.prepare(
-        `UPDATE accounts SET plan='paid', stripe_customer_id=?, stripe_subscription_id=?,
-         billing_status=?, billing_interval=?, billing_period_end=?, billing_cancel_at_period_end=?,
-         billing_updated=?, updated=? WHERE id=?`
-      ).bind(
-        site.stripe_customer_id || null,
-        site.stripe_subscription_id || null,
-        site.billing_status || '',
-        site.billing_interval || '',
-        Number(site.billing_period_end || 0),
-        Number(site.billing_cancel_at_period_end || 0),
-        Number(site.billing_updated || now),
-        now,
-        account.id,
-      ).run();
-    } else {
-      await env.DB.prepare("UPDATE accounts SET plan='paid', updated=? WHERE id=?")
-        .bind(now, account.id).run();
-    }
-    effectiveAccount = await env.DB.prepare('SELECT * FROM accounts WHERE id=?').bind(account.id).first();
-  }
-
-  await env.DB.prepare('UPDATE sites SET account_id=?, plan=?, revision=revision+1 WHERE slug=?')
-    .bind(account.id, nextAccountPlan, site.slug).run();
-  if (promoteFromSite) {
-    await env.DB.prepare("UPDATE sites SET plan='paid', revision=revision+1 WHERE account_id=? AND slug<>?")
-      .bind(account.id, site.slug).run();
-  }
-
-  const updatedSite = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(site.slug).first();
-  const sites = await listAccountSites(env, account.id);
-  return json({
-    site: await sitePayload(updatedSite, env, effectiveAccount),
-    account: await accountPayload(env, effectiveAccount, { sites }),
-    sites,
-  });
-}
-
-async function rotateAccountSiteToken(env, account, slug) {
-  if (!SLUG_RE.test(slug)) throw new Problem(404, 'Site not found in this account.');
-  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
-    .bind(slug, account.id).first();
-  if (!site) throw new Problem(404, 'Site not found in this account.');
-  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-  const token = randomHex(32);
-  const tokenHash = await sha256Hex(token);
-  await env.DB.prepare('UPDATE sites SET token_hash=?, revision=revision+1 WHERE slug=? AND account_id=?')
-    .bind(tokenHash, slug, account.id).run();
-  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(slug).first();
-  return json({ token, site: await sitePayload(updated, env, account) });
 }
 
 async function deleteAccountSite(env, account, slug) {
@@ -659,7 +509,7 @@ async function deleteAccountSite(env, account, slug) {
 }
 
 async function renameSiteRecord(env, site, account, newSlug) {
-  if (planFor(site, account) !== 'paid') {
+  if (planFor(account) !== 'paid') {
     throw new Problem(403, 'Custom site addresses require the Paid plan.');
   }
   if (typeof newSlug !== 'string') throw new Problem(400, 'Enter a valid site address.');
@@ -668,8 +518,8 @@ async function renameSiteRecord(env, site, account, newSlug) {
     throw new Problem(400, 'Use 3–32 lowercase letters, numbers, or internal hyphens (starting with a letter), and avoid reserved names.');
   }
   try {
-    const result = await env.DB.prepare('UPDATE sites SET slug=?,revision=revision+1 WHERE slug=? AND token_hash=?')
-      .bind(newSlug, site.slug, site.token_hash).run();
+    const result = await env.DB.prepare('UPDATE sites SET slug=?,revision=revision+1 WHERE slug=? AND account_id=?')
+      .bind(newSlug, site.slug, account.id).run();
     if (!result.meta.changes) throw new Problem(409, 'Please reconnect.');
   } catch (error) {
     if (error instanceof Problem) throw error;
@@ -680,8 +530,8 @@ async function renameSiteRecord(env, site, account, newSlug) {
   }
   await env.DB.prepare('UPDATE uploads SET slug=? WHERE slug=?').bind(newSlug, site.slug).run();
   await env.DB.prepare('UPDATE web_sessions SET site_slug=? WHERE site_slug=?').bind(newSlug, site.slug).run();
-  return await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND token_hash=?')
-    .bind(newSlug, site.token_hash).first();
+  return await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(newSlug, account.id).first();
 }
 
 function validateSettingsText(value, maxLength, label) {
@@ -721,7 +571,7 @@ async function patchSite(request, env, site, account) {
     throw new Problem(400, 'Enter a valid site address or settings update.');
   }
 
-  const plan = planFor(current, account);
+  const plan = planFor(account);
   const title = Object.hasOwn(body, 'title')
     ? validateSettingsText(body.title, 80, 'site title')
     : current.title;
@@ -791,7 +641,7 @@ async function patchSite(request, env, site, account) {
     `UPDATE sites
      SET title=?, description=?, tags=?, folders=?, listed=?, homepage=?, show_properties=?,
          exclude=?, theme=?, settings_updated=?, revision=revision+1
-     WHERE slug=? AND token_hash=?`
+     WHERE slug=? AND account_id=?`
   ).bind(
     title,
     description,
@@ -804,25 +654,25 @@ async function patchSite(request, env, site, account) {
     themeJson,
     now,
     current.slug,
-    current.token_hash,
+    account.id,
   ).run();
 
-  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND token_hash=?')
-    .bind(current.slug, current.token_hash).first();
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(current.slug, account.id).first();
   return json(await sitePayload(updated, env, account));
 }
 
-async function updateSiteManifest(request, env, site) {
+async function updateSiteManifest(request, env, site, account) {
   const body = await parseJsonBody(request, 524_288);
   const manifest = normalizeVaultManifestInput(body);
-  await env.DB.prepare('UPDATE sites SET vault_manifest=? WHERE slug=? AND token_hash=?')
-    .bind(JSON.stringify(manifest), site.slug, site.token_hash).run();
+  await env.DB.prepare('UPDATE sites SET vault_manifest=? WHERE slug=? AND account_id=?')
+    .bind(JSON.stringify(manifest), site.slug, account.id).run();
   return json({ ok: true, updated: manifest.updated });
 }
 
 async function publish(request, env, build, site, account, preview) {
   const meta = metadata(request);
-  const plan = planFor(site, account);
+  const plan = planFor(account);
   const limits = limitsFor(plan);
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   if (request.headers.get('Content-Type') !== 'application/zip') throw new Problem(415, 'Expected a ZIP.');
@@ -856,7 +706,7 @@ async function createUpload(request, env, site, account) {
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw new Problem(400, 'Expected a positive integer upload size.');
   }
-  const limits = limitsFor(planFor(site, account));
+  const limits = limitsFor(planFor(account));
   if (size > limits.uploadLimit) {
     throw new Problem(413, `Expected a ZIP of at most ${limits.uploadLimit} bytes.`);
   }
@@ -880,7 +730,7 @@ async function uploadPart(request, env, site, account, uploadId, partRaw) {
   if (!row) throw new Problem(404, 'Upload not found.');
   if (!request.body) throw new Problem(400, 'Missing upload part body.');
 
-  const limits = limitsFor(planFor(site, account));
+  const limits = limitsFor(planFor(account));
   const maxPart = Math.min(limits.uploadLimit, row.size, 64 * 1024 * 1024);
   const r2Key = `uploads/${uploadId}`;
   const mp = env.FILES.resumeMultipartUpload(r2Key, row.r2_upload_id);
@@ -925,7 +775,7 @@ async function completeUpload(request, env, build, site, account, uploadId) {
     .bind(uploadId, site.slug).first();
   if (!row) throw new Problem(404, 'Upload not found.');
 
-  const plan = planFor(site, account);
+  const plan = planFor(account);
   const limits = limitsFor(plan);
   if (site.delisted && meta.listed) throw new Problem(403, 'The operator has disabled listing. Uncheck catalogue listing to publish.');
   await claimBuildSlot(env, site, limits);
@@ -1022,25 +872,6 @@ async function findAccountForBilling(env, { subscriptionId, customerId, accountI
   return null;
 }
 
-async function findSiteForBilling(env, { subscriptionId, customerId, slug }) {
-  if (subscriptionId) {
-    const bySub = await env.DB.prepare('SELECT * FROM sites WHERE stripe_subscription_id=?')
-      .bind(subscriptionId).first();
-    if (bySub) return bySub;
-  }
-  if (customerId) {
-    const byCustomer = await env.DB.prepare('SELECT * FROM sites WHERE stripe_customer_id=?')
-      .bind(customerId).first();
-    if (byCustomer) return byCustomer;
-  }
-  if (slug) {
-    const bySlug = await env.DB.prepare('SELECT * FROM sites WHERE slug=?')
-      .bind(slug).first();
-    if (bySlug) return bySlug;
-  }
-  return null;
-}
-
 async function createAccountBillingCheckout(request, env, account, stripeFetch, viaWeb = false) {
   const body = await parseJsonBody(request, 4096);
   const interval = body.interval;
@@ -1069,41 +900,6 @@ async function createAccountBillingPortal(request, env, account, stripeFetch, vi
   }
   const session = await createPortalSession(env, {
     customerId: account.stripe_customer_id || '',
-    fromWeb,
-    fetchFn: stripeFetch,
-  });
-  return json({ url: session.url });
-}
-
-async function createBillingCheckout(request, env, site, account, stripeFetch, viaWeb = false) {
-  if (account) return await createAccountBillingCheckout(request, env, account, stripeFetch, viaWeb);
-  const body = await parseJsonBody(request, 4096);
-  const interval = body.interval;
-  if (interval !== 'month' && interval !== 'year') {
-    throw new Problem(400, 'Choose a monthly or yearly billing interval.');
-  }
-  if (planFor(site) === 'paid' && site.stripe_customer_id && isActiveSubscriptionStatus(site.billing_status)) {
-    throw new Problem(409, 'This site already has an active subscription. Use Manage subscription to change or cancel it.');
-  }
-  const session = await createCheckoutSession(env, {
-    slug: site.slug,
-    interval,
-    customerId: site.stripe_customer_id || undefined,
-    fromWeb: viaWeb || body.fromWeb === true,
-    fetchFn: stripeFetch,
-  });
-  return json({ url: session.url });
-}
-
-async function createBillingPortal(request, env, site, account, stripeFetch, viaWeb = false) {
-  if (account) return await createAccountBillingPortal(request, env, account, stripeFetch, viaWeb);
-  let fromWeb = viaWeb;
-  if (!fromWeb && request.headers.get('Content-Type')?.includes('application/json')) {
-    const body = await parseJsonBody(request, 4096).catch(() => ({}));
-    fromWeb = body?.fromWeb === true;
-  }
-  const session = await createPortalSession(env, {
-    customerId: site.stripe_customer_id || '',
     fromWeb,
     fetchFn: stripeFetch,
   });
@@ -1231,98 +1027,22 @@ async function handleStripeWebhook(request, env) {
         : (typeof obj.client_reference_id === 'string' && obj.client_reference_id.startsWith('acct_')
           ? obj.client_reference_id
           : '');
-      const slug = typeof obj.metadata?.slug === 'string' && obj.metadata.slug
-        ? obj.metadata.slug
-        : (typeof obj.client_reference_id === 'string' && !obj.client_reference_id.startsWith('acct_')
-          ? obj.client_reference_id
-          : '');
-
-      let account = await findAccountForBilling(env, { subscriptionId, customerId, accountId });
-      const site = account ? null : await findSiteForBilling(env, { subscriptionId, customerId, slug });
-      if (!account && site?.account_id) {
-        account = await loadSiteAccount(env, site);
-      }
-
+      const account = await findAccountForBilling(env, { subscriptionId, customerId, accountId });
       if (account) {
         await applyAccountBillingCheckout(env, account, obj, subscriptionId, customerId, eventCreatedMs, now);
-      } else if (site) {
-        const paid = obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required';
-        const interval = obj.metadata?.interval === 'month' || obj.metadata?.interval === 'year'
-          ? obj.metadata.interval
-          : (site.billing_interval || '');
-        const isStale = Number(site.billing_updated || 0) > eventCreatedMs && Boolean(site.stripe_subscription_id);
-        const alreadyTrackedSub = Boolean(subscriptionId && site.stripe_subscription_id === subscriptionId && site.billing_status && site.billing_status !== 'incomplete');
-        const nextPlan = (isStale || alreadyTrackedSub) ? planFor(site) : (paid ? 'paid' : planFor(site));
-        const nextStatus = (isStale || alreadyTrackedSub) ? (site.billing_status || '') : (paid ? 'active' : (site.billing_status || 'incomplete'));
-        const nextUpdated = Math.max(Number(site.billing_updated || 0), eventCreatedMs);
-        await env.DB.prepare(`UPDATE sites SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
-          billing_status=?, billing_interval=?, billing_updated=?, revision=revision+1 WHERE slug=?`)
-          .bind(
-            nextPlan,
-            customerId || site.stripe_customer_id || null,
-            subscriptionId || site.stripe_subscription_id || null,
-            nextStatus,
-            interval,
-            nextUpdated,
-            site.slug,
-          ).run();
       }
     }
   } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
     const details = extractSubscriptionDetails(obj);
-    let account = await findAccountForBilling(env, details);
-    const site = account ? null : await findSiteForBilling(env, details);
-    if (!account && site?.account_id) {
-      account = await loadSiteAccount(env, site);
-    }
-
+    const account = await findAccountForBilling(env, details);
     if (account) {
       await applyAccountSubscriptionUpdate(env, account, details, eventCreatedMs, now);
-    } else if (site) {
-      const isDifferentSub = Boolean(site.stripe_subscription_id && details.subscriptionId &&
-        site.stripe_subscription_id !== details.subscriptionId);
-      const nextPlan = planForSubscriptionStatus(details.status, site.plan);
-      const isStale = Number(site.billing_updated || 0) > eventCreatedMs && Boolean(site.stripe_subscription_id);
-      const ignoreOldCancel = isDifferentSub && nextPlan === 'free' && planFor(site) === 'paid';
-      if (!isStale && !ignoreOldCancel) {
-        await env.DB.prepare(`UPDATE sites SET plan=?, stripe_customer_id=?, stripe_subscription_id=?,
-          billing_status=?, billing_interval=?, billing_period_end=?, billing_cancel_at_period_end=?,
-          billing_updated=?, revision=revision+1 WHERE slug=?`)
-          .bind(
-            nextPlan,
-            details.customerId || site.stripe_customer_id || null,
-            details.subscriptionId || site.stripe_subscription_id || null,
-            details.status,
-            details.interval || site.billing_interval || '',
-            details.periodEnd || Number(site.billing_period_end || 0),
-            details.cancelAtPeriodEnd,
-            Math.max(Number(site.billing_updated || 0), eventCreatedMs),
-            site.slug,
-          ).run();
-      }
     }
   } else if (event.type === 'customer.subscription.deleted') {
     const details = extractSubscriptionDetails(obj);
-    let account = await findAccountForBilling(env, details);
-    const site = account ? null : await findSiteForBilling(env, details);
-    if (!account && site?.account_id) {
-      account = await loadSiteAccount(env, site);
-    }
-
+    const account = await findAccountForBilling(env, details);
     if (account) {
       await applyAccountSubscriptionDelete(env, account, details, eventCreatedMs, now);
-    } else if (site && (!site.stripe_subscription_id || !details.subscriptionId || site.stripe_subscription_id === details.subscriptionId)) {
-      const isStale = Number(site.billing_updated || 0) > eventCreatedMs;
-      if (!isStale) {
-        await env.DB.prepare(`UPDATE sites SET plan='free', stripe_customer_id=?, billing_status='canceled',
-          billing_period_end=?, billing_cancel_at_period_end=0, billing_updated=?, revision=revision+1 WHERE slug=?`)
-          .bind(
-            details.customerId || site.stripe_customer_id || null,
-            details.periodEnd || Number(site.billing_period_end || 0),
-            Math.max(Number(site.billing_updated || 0), eventCreatedMs),
-            site.slug,
-          ).run();
-      }
     }
   }
 
@@ -1338,47 +1058,27 @@ async function handleWebState(request, env, url) {
     return json({ authenticated: false, providers, presets: THEME_PRESET_SUMMARIES });
   }
   const requestedSlug = (url.searchParams.get('site') || '').trim();
-  if (session.kind === 'account') {
-    const sites = await listAccountSites(env, session.account.id);
-    const chosenSlug = (requestedSlug && sites.some(s => s.slug === requestedSlug))
-      ? requestedSlug
-      : (session.siteSlug && sites.some(s => s.slug === session.siteSlug))
-        ? session.siteSlug
-        : (sites[0]?.slug || '');
-    const activeRow = chosenSlug
-      ? await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?').bind(chosenSlug, session.account.id).first()
-      : null;
-    if (chosenSlug && chosenSlug !== session.siteSlug) {
-      await env.DB.prepare('UPDATE web_sessions SET site_slug=? WHERE token_hash=?')
-        .bind(chosenSlug, session.tokenHash).run().catch(() => {});
-    }
-    return json({
-      authenticated: true,
-      mode: 'account',
-      providers,
-      presets: THEME_PRESET_SUMMARIES,
-      account: await accountPayload(env, session.account, { sites }),
-      sites,
-      activeSite: activeRow ? await sitePayload(activeRow, env, session.account) : null,
-    });
+  const sites = await listAccountSites(env, session.account.id);
+  const chosenSlug = (requestedSlug && sites.some(s => s.slug === requestedSlug))
+    ? requestedSlug
+    : (session.siteSlug && sites.some(s => s.slug === session.siteSlug))
+      ? session.siteSlug
+      : (sites[0]?.slug || '');
+  const activeRow = chosenSlug
+    ? await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?').bind(chosenSlug, session.account.id).first()
+    : null;
+  if (chosenSlug && chosenSlug !== session.siteSlug) {
+    await env.DB.prepare('UPDATE web_sessions SET site_slug=? WHERE token_hash=?')
+      .bind(chosenSlug, session.tokenHash).run().catch(() => {});
   }
-
-  const account = await loadSiteAccount(env, session.site);
-  const activeSite = await sitePayload(session.site, env, account);
   return json({
     authenticated: true,
-    mode: 'site',
+    mode: 'account',
     providers,
     presets: THEME_PRESET_SUMMARIES,
-    sites: [{
-      slug: activeSite.slug,
-      url: activeSite.url,
-      title: activeSite.title || activeSite.slug,
-      published: activeSite.published,
-      listed: activeSite.listed,
-      updated: activeSite.updated,
-    }],
-    activeSite,
+    account: await accountPayload(env, session.account, { sites }),
+    sites,
+    activeSite: activeRow ? await sitePayload(activeRow, env, session.account) : null,
   });
 }
 
@@ -1393,7 +1093,7 @@ async function handleWebHandoffLanding(request, env, url) {
   const row = await env.DB.prepare(
     "SELECT account_id, site_slug, expires FROM web_handoffs WHERE code_hash=? AND direction='to-web'"
   ).bind(codeHash).first();
-  if (!row || Number(row.expires) <= now) {
+  if (!row || !row.account_id || Number(row.expires) <= now) {
     if (row) await env.DB.prepare('DELETE FROM web_handoffs WHERE code_hash=?').bind(codeHash).run().catch(() => {});
     return new Response(null, { status: 302, headers: { Location: `${origin}/publish`, 'Cache-Control': 'no-store' } });
   }
@@ -1402,7 +1102,7 @@ async function handleWebHandoffLanding(request, env, url) {
     return new Response(null, { status: 302, headers: { Location: `${origin}/publish`, 'Cache-Control': 'no-store' } });
   }
   const webSession = await createWebSession(env, {
-    accountId: row.account_id || null,
+    accountId: row.account_id,
     siteSlug: row.site_slug || null,
   });
   const suffix = row.site_slug ? `?site=${encodeURIComponent(row.site_slug)}` : '';
@@ -1418,25 +1118,14 @@ async function handleWebHandoffLanding(request, env, url) {
 }
 
 async function createObsidianToWebHandoff(request, env) {
-  let accountId = null;
+  const account = await authenticateAccount(request, env);
+  const accountId = account.id;
   let site = null;
-  if (extractSessionToken(request)) {
-    const account = await authenticateAccount(request, env);
-    accountId = account.id;
-    const slug = (request.headers.get('X-Langscape-Site') ?? '').trim();
-    if (slug && SLUG_RE.test(slug)) {
-      const found = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
-        .bind(slug, account.id).first();
-      if (found && !found.suspended) site = found;
-    }
-  } else {
-    const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
-    if (!token) throw new Problem(401, 'Sign in or connect a site first.');
-    const hash = await sha256Hex(token);
-    site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
-    if (!site) throw new Problem(401, 'Invalid or revoked invitation.');
-    if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-    accountId = site.account_id || null;
+  const slug = (request.headers.get('X-Langscape-Site') ?? '').trim();
+  if (slug && SLUG_RE.test(slug)) {
+    const found = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+      .bind(slug, account.id).first();
+    if (found && !found.suspended) site = found;
   }
 
   if (site && request.headers.get('Content-Type')?.includes('application/json')) {
@@ -1462,28 +1151,23 @@ async function createObsidianToWebHandoff(request, env) {
 async function createWebToObsidianLink(request, env) {
   assertWebCsrf(request, env);
   const session = await authenticateWebSession(request, env);
-  if (!session) throw new Problem(401, 'Sign in to connect Obsidian.');
+  if (!session || session.kind !== 'account') throw new Problem(401, 'Sign in to connect Obsidian.');
 
   let body = {};
   if (request.headers.get('Content-Type')?.includes('application/json')) {
     body = await parseJsonBody(request, 4096);
   }
   const requestedSlug = typeof body.slug === 'string' ? body.slug.trim() : '';
-  let accountId = null;
+  const accountId = session.account.id;
   let targetSlug = '';
-  if (session.kind === 'account') {
-    accountId = session.account.id;
-    if (requestedSlug) {
-      if (!SLUG_RE.test(requestedSlug)) throw new Problem(400, 'Invalid site address.');
-      const owned = await env.DB.prepare('SELECT slug FROM sites WHERE slug=? AND account_id=?')
-        .bind(requestedSlug, accountId).first();
-      if (!owned) throw new Problem(404, 'Site not found in this account.');
-      targetSlug = owned.slug;
-    } else if (session.siteSlug) {
-      targetSlug = session.siteSlug;
-    }
-  } else {
-    targetSlug = session.site.slug;
+  if (requestedSlug) {
+    if (!SLUG_RE.test(requestedSlug)) throw new Problem(400, 'Invalid site address.');
+    const owned = await env.DB.prepare('SELECT slug FROM sites WHERE slug=? AND account_id=?')
+      .bind(requestedSlug, accountId).first();
+    if (!owned) throw new Problem(404, 'Site not found in this account.');
+    targetSlug = owned.slug;
+  } else if (session.siteSlug) {
+    targetSlug = session.siteSlug;
   }
 
   const code = randomHex(32);
@@ -1495,7 +1179,7 @@ async function createWebToObsidianLink(request, env) {
 
   const origin = String(env.CATALOGUE_ORIGIN || '').replace(/\/$/, '');
   const deepLink = `obsidian://langscape-auth?handoff=${encodeURIComponent(code)}&origin=${encodeURIComponent(origin)}`;
-  return json({ deepLink, code, slug: targetSlug, mode: session.kind });
+  return json({ deepLink, code, slug: targetSlug, mode: 'account' });
 }
 
 async function exchangeWebToObsidianHandoff(request, env) {
@@ -1517,31 +1201,14 @@ async function exchangeWebToObsidianHandoff(request, env) {
   if (!consumed.meta.changes) {
     throw new Problem(400, 'Connection link was already used. Click Connect to Obsidian again.');
   }
-
-  if (row.account_id) {
-    const authData = await createAccountSessionForAccount(env, row.account_id);
-    return json({
-      mode: 'account',
-      slug: row.site_slug || '',
-      ...authData,
-    });
+  if (!row.account_id) {
+    throw new Problem(400, 'Sign in to your Langscape account to connect Obsidian.');
   }
-
-  if (!row.site_slug) throw new Problem(400, 'Connection link is missing a site.');
-  const site = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(row.site_slug).first();
-  if (!site) throw new Problem(404, 'Site not found.');
-  if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-  const siteToken = randomHex(32);
-  const tokenHash = await sha256Hex(siteToken);
-  await env.DB.prepare('UPDATE sites SET token_hash=?, revision=revision+1 WHERE slug=?')
-    .bind(tokenHash, site.slug).run();
-  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=?').bind(site.slug).first();
-  const account = await loadSiteAccount(env, updated);
+  const authData = await createAccountSessionForAccount(env, row.account_id);
   return json({
-    mode: 'site',
-    slug: updated.slug,
-    siteToken,
-    site: await sitePayload(updated, env, account),
+    mode: 'account',
+    slug: row.site_slug || '',
+    ...authData,
   });
 }
 
@@ -1592,7 +1259,6 @@ export async function serve(request, env, build, externalFetch = fetch) {
       const body = await parseJsonBody(request, 4096);
       return json(await exchangeAuthCode(body.code, env));
     }
-    if (request.method === 'POST' && path === '/api/claim') return await claimSite(request, env);
     if (request.method === 'POST' && path === '/api/billing/webhook') return await handleStripeWebhook(request, env);
 
     // Web publish dashboard endpoints
@@ -1603,28 +1269,6 @@ export async function serve(request, env, build, externalFetch = fetch) {
       assertWebCsrf(request, env);
       const clearCookie = await revokeWebSession(request, env);
       return json({ ok: true }, 200, { 'Set-Cookie': clearCookie });
-    }
-    if (path === '/api/web/claim' && request.method === 'POST') {
-      assertWebCsrf(request, env);
-      const { site } = await insertClaimedSite(request, env);
-      const webSession = await createWebSession(env, { siteSlug: site.slug });
-      return json({ site: await sitePayload(site, env, null) }, 201, { 'Set-Cookie': webSession.cookie });
-    }
-    if (path === '/api/web/token-login' && request.method === 'POST') {
-      assertWebCsrf(request, env);
-      const body = await parseJsonBody(request, 4096);
-      const token = typeof body.token === 'string' ? body.token.trim().toLowerCase() : '';
-      if (!HEX_64_RE.test(token)) throw new Problem(400, 'Enter a valid 64-character recovery token.');
-      const hash = await sha256Hex(token);
-      const site = await env.DB.prepare('SELECT * FROM sites WHERE token_hash=?').bind(hash).first();
-      if (!site) throw new Problem(401, 'Invalid or revoked recovery token.');
-      if (site.suspended) throw new Problem(403, 'This site is suspended. Contact the operator.');
-      const account = await loadSiteAccount(env, site);
-      const webSession = await createWebSession(env, {
-        accountId: account?.id || null,
-        siteSlug: site.slug,
-      });
-      return json({ site: await sitePayload(site, env, account) }, 200, { 'Set-Cookie': webSession.cookie });
     }
     if (path === '/api/web/obsidian-link' && request.method === 'POST') {
       return await createWebToObsidianLink(request, env);
@@ -1655,18 +1299,11 @@ export async function serve(request, env, build, externalFetch = fetch) {
       if (request.method === 'POST' && path === '/api/account/sites') {
         return await createAccountSite(env, account);
       }
-      if (request.method === 'POST' && path === '/api/account/sites/link') {
-        return await linkSiteToAccount(request, env, account);
-      }
       if (request.method === 'POST' && path === '/api/account/billing/checkout') {
         return await createAccountBillingCheckout(request, env, account, externalFetch, viaWeb);
       }
       if (request.method === 'POST' && path === '/api/account/billing/portal') {
         return await createAccountBillingPortal(request, env, account, externalFetch, viaWeb);
-      }
-      const siteTokenMatch = /^\/api\/account\/sites\/([^/]+)\/token$/.exec(path);
-      if (request.method === 'POST' && siteTokenMatch) {
-        return await rotateAccountSiteToken(env, account, decodeURIComponent(siteTokenMatch[1]));
       }
       const siteDeleteMatch = /^\/api\/account\/sites\/([^/]+)$/.exec(path);
       if (request.method === 'DELETE' && siteDeleteMatch) {
@@ -1675,25 +1312,29 @@ export async function serve(request, env, build, externalFetch = fetch) {
       return json({ error: 'Unknown endpoint.' }, 404);
     }
 
-    const { site, account, viaWeb } = await owner(request, env);
+    const uploadMatch = /^\/api\/uploads\/([^/]+)\/([^/]+)$/.exec(path);
+    const isSiteRoute =
+      path === '/api/site' ||
+      path === '/api/site/manifest' ||
+      path === '/api/publish' ||
+      path === '/api/preview' ||
+      path === '/api/uploads' ||
+      Boolean(uploadMatch);
+    if (!isSiteRoute) return json({ error: 'Unknown endpoint.' }, 404);
+
+    const { site, account } = await owner(request, env);
     if (path === '/api/site') {
       if (request.method === 'GET') return json(await sitePayload(site, env, account));
       if (request.method === 'PATCH') return await patchSite(request, env, site, account);
       if (request.method === 'DELETE') {
         const result = await env.DB.prepare(`UPDATE sites SET live=NULL,preview=NULL,listed=0,revision=revision+1
-          WHERE slug=? AND token_hash=?`).bind(site.slug, site.token_hash).run();
+          WHERE slug=? AND account_id=?`).bind(site.slug, account.id).run();
         if (!result.meta.changes) throw new Problem(409, 'Please reconnect.');
         return json({ ok: true });
       }
     }
     if (path === '/api/site/manifest' && request.method === 'PUT') {
-      return await updateSiteManifest(request, env, site);
-    }
-    if (request.method === 'POST' && path === '/api/billing/checkout') {
-      return await createBillingCheckout(request, env, site, account, externalFetch, viaWeb);
-    }
-    if (request.method === 'POST' && path === '/api/billing/portal') {
-      return await createBillingPortal(request, env, site, account, externalFetch, viaWeb);
+      return await updateSiteManifest(request, env, site, account);
     }
     if (request.method === 'POST' && ['/api/publish', '/api/preview'].includes(path)) {
       return await publish(request, env, build, site, account, path === '/api/preview');
@@ -1701,7 +1342,6 @@ export async function serve(request, env, build, externalFetch = fetch) {
     if (request.method === 'POST' && path === '/api/uploads') {
       return await createUpload(request, env, site, account);
     }
-    const uploadMatch = /^\/api\/uploads\/([^/]+)\/([^/]+)$/.exec(path);
     if (uploadMatch) {
       const [, uploadId, segment] = uploadMatch;
       if (request.method === 'POST' && segment === 'complete') {
@@ -1741,7 +1381,6 @@ export async function collect(env) {
     await env.DB.prepare(`DELETE FROM uploads WHERE id IN (${uploadIds.map(() => '?').join(',')})`).bind(...uploadIds).run();
   }
 
-  await env.DB.prepare('DELETE FROM claims WHERE created<?').bind(now - DAY).run();
   await env.DB.prepare('DELETE FROM stripe_events WHERE created<?').bind(now - 30 * DAY).run();
   await env.DB.prepare('DELETE FROM oauth_states WHERE expires<?').bind(now).run();
   await env.DB.prepare('DELETE FROM auth_codes WHERE expires<?').bind(now).run();

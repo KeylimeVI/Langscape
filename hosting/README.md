@@ -1,15 +1,15 @@
-# Langscape hosting (invite-only alpha)
+# Langscape hosting
 
-Server side of **Langscape: Publish with Langscape**. Obsidian uploads a stored ZIP in the same format as **Export for Quartz**. The service builds it with pinned Quartz 5.5 and the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz), stores the result in R2 and serves it on a separate origin.
+Server side of **Langscape: Publish with Langscape**. Publishing requires signing in with Google or Discord at `/publish` (Publish Settings). Obsidian uploads a stored ZIP in the same format as **Export for Quartz**. The service builds it with pinned Quartz 5.5 and the [Langscape Quartz plugin](https://github.com/KeylimeVI/langscape-quartz), stores the result in R2 and serves it on a separate origin. Desktop local previews run directly on the user's machine and do not require an account.
 
 | Part | File | Role |
 | --- | --- | --- |
-| Catalogue/API Worker | `worker.mjs`, `service.mjs`, `auth.mjs`, `stripe.mjs` | Owner API (`/api/site`, `/api/preview`, `/api/publish`), Google/Discord OAuth (`/auth/*`, `/api/account/*`), Stripe billing (`/api/billing/*`, `/api/account/billing/*`), legal pages (`/privacy`, `/terms`), public catalogue, snapshot clean-up cron |
+| Catalogue/API Worker | `worker.mjs`, `service.mjs`, `auth.mjs`, `stripe.mjs`, `publish-page.mjs` | Account-authenticated publishing API (`/api/site`, `/api/preview`, `/api/publish`), Google/Discord OAuth (`/auth/*`, `/api/account/*`), Publish Settings dashboard (`/publish`), Stripe account billing (`/api/account/billing/*`, `/api/billing/webhook`), legal pages (`/privacy`, `/terms`), public catalogue, snapshot clean-up cron |
 | Sites Worker | `reader.mjs` | Serves live sites and 30-minute previews. No API, cookies or catalogue on this origin |
 | Builder container | `runner/` | Builds one site at a time with no outbound network. See [runner/README.md](runner/README.md) |
-| Moderation CLI | `admin.mjs` | Invite, rotate a token, set plan (`free`/`paid`), delist, suspend |
+| Moderation CLI | `admin.mjs` | Set plan (`free`/`paid`), delist, relist, suspend, restore |
 
-D1 stores sites, invitation token **hashes** and snapshot indexes. R2 stores one immutable ZIP per snapshot; pages are served from byte ranges of it.
+D1 stores accounts, OAuth identities/sessions, sites, and snapshot indexes. R2 stores one immutable ZIP per snapshot; pages are served from byte ranges of it.
 
 ## Local development
 
@@ -19,11 +19,10 @@ Use Node 24 on Linux. Start the builder from `runner/` (see its README for setup
 (cd runner && npm ci && npm run setup && PORT=8788 npm start)
 npm ci
 npx wrangler d1 migrations apply langscape-local --local --config wrangler.local.jsonc
-npm run admin -- invite demo-site --local   # prints a personal token once
 npm run dev                                 # http://127.0.0.1:8787
 ```
 
-In Obsidian, run **Langscape: Publish with Langscape** with server `http://127.0.0.1:8787` and the printed token. `npm test` runs the API, catalogue, preview, quota and moderation tests against Miniflare.
+Sign in with Google or Discord at `http://127.0.0.1:8787/publish`, create a site, and click **Connect to Obsidian**. `npm test` runs the API, auth, billing, web dashboard, catalogue, preview, quota and moderation tests against Miniflare.
 
 ## Deploying to Cloudflare
 
@@ -34,13 +33,12 @@ This needs a Cloudflare account with Workers Paid (for Containers) and a running
 3. `npx wrangler r2 bucket create langscape-snapshots`.
 4. Set `CATALOGUE_ORIGIN` and `SITES_ORIGIN` to two **different** origins (for example the two `workers.dev` addresses) and `ABUSE_EMAIL` to a contact address. For one subdomain per site, set `SITE_DOMAIN` (for example `langscape.site`) on both Workers and route `*.langscape.site/*` to the Sites Worker. Never serve sites from the catalogue/API origin.
 5. `npx wrangler deploy --config wrangler.reader.jsonc`, then `npm run deploy`.
-6. `npm run admin -- invite <slug> --remote` and send the printed token privately. The slug becomes the site address.
 
-Moderation & plans: `npm run admin -- rotate|delist|relist|suspend|restore <slug> --remote`, and `npm run admin -- plan <slug> free|paid --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting; `plan` switches a site between Free (default Light/Dark mode + "Made with Langscape" link) and Paid (10+ theme presets, accent color, background color or image, sanitized custom CSS, and optional watermark removal).
+Moderation & plans: `npm run admin -- delist|relist|suspend|restore <slug> --remote`, and `npm run admin -- plan <slug> free|paid --remote`. `suspend` takes the site offline immediately; `delist` hides it from the catalogue and blocks relisting; `plan` switches the site's owning account between Free (1 vault, default theme + "Made with Langscape" link) and Paid (up to 10 vaults, 1 GB per vault, custom site addresses, 11 theme presets, background image, sanitized custom CSS, and optional watermark removal).
 
 ## Stripe billing ($3/month & $24/year)
 
-Account-level (up to 10 vaults per Pro account) and legacy per-site subscriptions are handled by `stripe.mjs` via Stripe Checkout, Stripe Customer Portal, and signed webhooks:
+Account-level subscriptions (up to 10 vaults per Pro account) are handled by `stripe.mjs` via Stripe Checkout, Stripe Customer Portal, and signed webhooks:
 
 1. Apply the billing migration (`0004_stripe_billing.sql`): `npx wrangler d1 migrations apply langscape --remote`.
 2. In Stripe, create a **Langscape Publish Pro** product with two recurring USD prices: **$3/month** and **$24/year**. Put the two `price_...` IDs in `wrangler.jsonc` (`STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`).
@@ -58,7 +56,7 @@ Account-level (up to 10 vaults per Pro account) and legacy per-site subscription
 
 ## Google & Discord OAuth accounts (up to 10 vaults on Pro)
 
-Optional user accounts live in `auth.mjs` (`0005_accounts_and_oauth.sql`) so Pro subscribers can publish up to 10 vaults under one subscription while keeping Free single-vault publishing usable without signing in:
+User accounts live in `auth.mjs` (`0005_accounts_and_oauth.sql`, `0006_web_publish_settings.sql`) and are required for publishing (1 vault on Free, up to 10 vaults on Pro):
 
 1. Apply migration `0005_accounts_and_oauth.sql`: `npx wrangler d1 migrations apply langscape --remote`.
 2. Configure OAuth callback URLs on the primary API origin (`https://api.langscape.dev`):

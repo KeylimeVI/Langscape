@@ -31,7 +31,7 @@ export class QuartzBuilder extends DurableObject {
 
 export default {
   fetch(request, env) {
-    // A single, bounded build slot for the invite-only alpha. No credentials sent to the renderer.
+    // A single, bounded build slot for site renders. No credentials are sent to the renderer.
     return serve(request, env, input => env.BUILDER.getByName('alpha').fetch(input));
   },
   scheduled(_event, env, ctx) { ctx.waitUntil(collect(env)); },

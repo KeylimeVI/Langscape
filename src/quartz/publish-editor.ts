@@ -14,14 +14,15 @@ import {
 } from "./export";
 import {
   connectAccountSite,
-  connectPublisher,
   createWebHandoffUrl,
+  disconnectPublisher,
   fetchAccountState,
-  hasSavedConnection,
   publishSettingsUrl,
   savedAccountSession,
+  savedAccountSiteSlug,
   savedEndpoint,
   type Publisher,
+  type Site,
   type SiteMetadata,
   type UploadProgress,
   type VaultManifest,
@@ -29,7 +30,10 @@ import {
 import { recordAuthStartOrigin, subscribePublishAuth } from "./auth-bridge";
 import { formatBytes } from "./format-bytes";
 import type { LocalPreview } from "./local-preview";
-import { EMPTY_THEME, hasCustomTheme } from "./themes";
+import { EMPTY_THEME, hasCustomTheme, type SitePlan } from "./themes";
+
+const FREE_UPLOAD_LIMIT = 10_000_000;
+const FREE_MAX_FILES = 750;
 
 export interface PublishPanelOptions {
   isDisposed?: () => boolean;
@@ -104,12 +108,16 @@ export function renderPublishPanel(
 ): PublishPanelController {
   const getFonts = typeof fontsOrGetter === "function" ? fontsOrGetter : () => fontsOrGetter;
   const getAlignment = typeof alignmentOrGetter === "function" ? alignmentOrGetter : () => alignmentOrGetter;
+  const localPreview = options?.localPreview;
 
   let disposed = false;
   let busy = false;
+  let previewing = false;
+  let updating = false;
   let loading = false;
   let publisher: Publisher | null = null;
   let statusText = "";
+  let previewUrl = "";
   let statusError = false;
 
   const isDisposed = () => disposed || Boolean(options?.isDisposed?.());
@@ -123,6 +131,12 @@ export function renderPublishPanel(
     type: "button",
     text: t("publish.openSettings"),
   });
+  const previewBtn = localPreview
+    ? actionsRow.createEl("button", {
+        type: "button",
+        text: t("publish.previewLocal"),
+      })
+    : null;
   const updateBtn = actionsRow.createEl("button", {
     type: "button",
     cls: "mod-cta",
@@ -160,18 +174,101 @@ export function renderPublishPanel(
     }
 
     settingsBtn.disabled = busy;
+    if (previewBtn) {
+      previewBtn.disabled = busy;
+      previewBtn.textContent = previewing ? t("publish.buildingLocalPreview") : t("publish.previewLocal");
+    }
     updateBtn.disabled = busy || loading || !publisher;
-    updateBtn.textContent = busy ? t("publish.updating") : t("publish.updateButton");
+    updateBtn.textContent = updating ? t("publish.updating") : t("publish.updateButton");
 
-    statusEl.textContent = statusText;
+    statusEl.empty();
+    if (previewUrl && !statusError) {
+      statusEl.createSpan({ text: `${t("publish.localPreviewReady")} ` });
+      statusEl.createEl("a", {
+        cls: "langscape-publish-compact-link",
+        text: previewUrl,
+        attr: { href: previewUrl, target: "_blank", rel: "noopener noreferrer" },
+      });
+    } else if (statusText) {
+      statusEl.textContent = statusText;
+    }
     statusEl.toggleClass("is-error", statusError);
-    statusEl.hidden = !statusText;
+    statusEl.hidden = !statusText && !(previewUrl && !statusError);
+  };
+
+  const packageVault = async (site?: Site) => {
+    const [plan, images] = await Promise.all([
+      planQuartzExport(app, getFonts(), getAlignment()),
+      listThemeBackgroundImages(app),
+    ]);
+    const manifest = buildVaultManifest(plan, images);
+
+    let exclude = site?.exclude ?? [];
+    let homepage = site?.homepage ?? "";
+    let showProperties = site ? site.showProperties !== false : true;
+    let fallbackTitle = "";
+
+    if (!site || !site.settingsUpdated) {
+      try {
+        const localCfg = await readPublishConfig(app);
+        if (!exclude.length && localCfg.exclude.length) exclude = localCfg.exclude;
+        if (!homepage && localCfg.homepage) homepage = localCfg.homepage;
+        if (localCfg.showProperties !== undefined) showProperties = localCfg.showProperties;
+        if (localCfg.title) fallbackTitle = localCfg.title;
+      } catch (error) {
+        if (!site) throw error;
+        // Ignore malformed legacy local config when updating from web settings.
+      }
+    }
+
+    const selected = selectQuartzFiles(plan, [], exclude);
+    const totalFiles = selected.notes.length + selected.media.length + selected.views.length +
+      selected.fonts.length + selected.assets.length;
+    if (!totalFiles) {
+      throw new Error(t("publish.noNotes"));
+    }
+    const maxFiles = site?.maxFiles ?? FREE_MAX_FILES;
+    if (maxFiles && totalFiles > maxFiles) {
+      throw new Error(t("publish.tooManyFiles", { count: totalFiles, max: maxFiles }));
+    }
+
+    const tier: SitePlan = site?.plan === "paid" ? "paid" : "free";
+    let themeBundle: ThemeArchiveOptions | undefined;
+    if (site?.theme) {
+      const rawTheme = { ...EMPTY_THEME, ...site.theme };
+      const theme = tier === "paid"
+        ? rawTheme
+        : {
+            ...EMPTY_THEME,
+            accentColor: rawTheme.accentColor,
+            backgroundColor: rawTheme.backgroundColor,
+            defaultMode: rawTheme.defaultMode,
+          };
+      let backgroundFile: TFile | undefined;
+      if (tier === "paid" && theme.backgroundImage && !/^langscape-theme\/bg\./i.test(theme.backgroundImage)) {
+        const abstract = app.vault.getAbstractFileByPath(theme.backgroundImage);
+        if (abstract instanceof TFile) backgroundFile = abstract;
+      }
+      if (hasCustomTheme(theme) || backgroundFile) {
+        themeBundle = { theme, backgroundFile };
+      }
+    }
+
+    const effectiveHomepage = homepage && selected.notes.some((n) => n.path === homepage)
+      ? homepage
+      : undefined;
+    const limit = site?.limit ?? FREE_UPLOAD_LIMIT;
+    const zip = await quartzArchive(app, selected, themeBundle, limit, {
+      homepage: effectiveHomepage,
+      showProperties,
+    });
+    const title = (site?.title || fallbackTitle || defaultSiteTitle(app)).slice(0, 80);
+    return { zip, selected, manifest, title, tier };
   };
 
   const loadConnection = async () => {
     const endpoint = origin();
-    const canTryConnect = hasSavedConnection(app, endpoint) || Boolean(savedAccountSession(app, endpoint));
-    if (!canTryConnect) {
+    if (!savedAccountSession(app, endpoint)) {
       publisher = null;
       loading = false;
       render();
@@ -184,8 +281,24 @@ export function renderPublishPanel(
     render();
 
     try {
-      if (hasSavedConnection(app, endpoint)) {
-        publisher = await connectPublisher(app, endpoint, "");
+      const savedSlug = savedAccountSiteSlug(app, endpoint);
+      if (savedSlug) {
+        try {
+          publisher = await connectAccountSite(app, endpoint, savedSlug);
+        } catch (error) {
+          const accountState = await fetchAccountState(app, endpoint);
+          if (!accountState) {
+            disconnectPublisher(app);
+            publisher = null;
+          } else if (accountState.sites.length > 0 && accountState.sites[0].slug !== savedSlug) {
+            publisher = await connectAccountSite(app, endpoint, accountState.sites[0].slug);
+          } else if (accountState.sites.length === 0) {
+            disconnectPublisher(app);
+            publisher = null;
+          } else {
+            throw error;
+          }
+        }
       } else {
         const accountState = await fetchAccountState(app, endpoint);
         if (accountState && accountState.sites.length > 0) {
@@ -209,7 +322,7 @@ export function renderPublishPanel(
       const endpoint = origin();
       recordAuthStartOrigin(endpoint);
       let targetUrl = publishSettingsUrl(endpoint);
-      if (hasSavedConnection(app, endpoint) || savedAccountSession(app, endpoint)) {
+      if (savedAccountSession(app, endpoint)) {
         settingsBtn.disabled = true;
         try {
           const [plan, images] = await Promise.all([
@@ -228,10 +341,55 @@ export function renderPublishPanel(
     })();
   });
 
+  previewBtn?.addEventListener("click", () => {
+    if (!localPreview || busy) return;
+    void (async () => {
+      busy = true;
+      previewing = true;
+      previewUrl = "";
+      statusError = false;
+      statusText = t("publish.packaging");
+      render();
+
+      try {
+        const activeSite = publisher
+          ? await publisher.refreshSite().catch(() => publisher!.site)
+          : undefined;
+        const { zip, title, tier } = await packageVault(activeSite);
+        if (isDisposed()) return;
+        statusText = t("publish.buildingLocalPreview");
+        render();
+        const url = await localPreview.launch(zip, title, tier, () => {
+          if (!isDisposed()) {
+            statusText = t("publish.preparingPreview");
+            render();
+          }
+        });
+        if (isDisposed()) return;
+        previewUrl = url;
+        statusText = "";
+        statusError = false;
+        render();
+        openExternalUrl(container.ownerDocument, url);
+      } catch (error) {
+        previewUrl = "";
+        statusText = describeError(error);
+        statusError = true;
+        new Notice(statusText);
+      } finally {
+        busy = false;
+        previewing = false;
+        render();
+      }
+    })();
+  });
+
   updateBtn.addEventListener("click", () => {
     if (!publisher || busy) return;
     void (async () => {
       busy = true;
+      updating = true;
+      previewUrl = "";
       statusError = false;
       statusText = t("publish.packaging");
       render();
@@ -239,73 +397,13 @@ export function renderPublishPanel(
       try {
         const active = publisher!;
         const site = await active.refreshSite();
-        const [plan, images] = await Promise.all([
-          planQuartzExport(app, getFonts(), getAlignment()),
-          listThemeBackgroundImages(app),
-        ]);
-        const manifest = buildVaultManifest(plan, images);
+        const { zip, selected, manifest, title } = await packageVault(site);
         await active.syncManifest(manifest).catch(() => {
           // Non-fatal: older servers or transient errors should not block publishing.
         });
 
-        let exclude = site.exclude ?? [];
-        let homepage = site.homepage ?? "";
-        let showProperties = site.showProperties !== false;
-        let fallbackTitle = "";
-
-        if (!site.settingsUpdated) {
-          try {
-            const localCfg = await readPublishConfig(app);
-            if (!exclude.length && localCfg.exclude.length) exclude = localCfg.exclude;
-            if (!homepage && localCfg.homepage) homepage = localCfg.homepage;
-            if (localCfg.showProperties !== undefined) showProperties = localCfg.showProperties;
-            if (localCfg.title) fallbackTitle = localCfg.title;
-          } catch {
-            // Ignore malformed legacy local config when updating from web settings.
-          }
-        }
-
-        const selected = selectQuartzFiles(plan, [], exclude);
-        const totalFiles = selected.notes.length + selected.media.length + selected.views.length +
-          selected.fonts.length + selected.assets.length;
-        if (!totalFiles) {
-          throw new Error(t("publish.noNotes"));
-        }
-        if (site.maxFiles && totalFiles > site.maxFiles) {
-          throw new Error(t("publish.tooManyFiles", { count: totalFiles, max: site.maxFiles }));
-        }
-
-        let themeBundle: ThemeArchiveOptions | undefined;
-        if (site.theme) {
-          const rawTheme = { ...EMPTY_THEME, ...site.theme };
-          const theme = site.plan === "paid"
-            ? rawTheme
-            : {
-                ...EMPTY_THEME,
-                accentColor: rawTheme.accentColor,
-                backgroundColor: rawTheme.backgroundColor,
-                defaultMode: rawTheme.defaultMode,
-              };
-          let backgroundFile: TFile | undefined;
-          if (site.plan === "paid" && theme.backgroundImage && !/^langscape-theme\/bg\./i.test(theme.backgroundImage)) {
-            const abstract = app.vault.getAbstractFileByPath(theme.backgroundImage);
-            if (abstract instanceof TFile) backgroundFile = abstract;
-          }
-          if (hasCustomTheme(theme) || backgroundFile) {
-            themeBundle = { theme, backgroundFile };
-          }
-        }
-
-        const effectiveHomepage = homepage && selected.notes.some((n) => n.path === homepage)
-          ? homepage
-          : undefined;
-        const zip = await quartzArchive(app, selected, themeBundle, site.limit, {
-          homepage: effectiveHomepage,
-          showProperties,
-        });
-
         const metadata: SiteMetadata = {
-          title: (site.title || fallbackTitle || defaultSiteTitle(app)).slice(0, 80),
+          title,
           description: site.description || "",
           tags: site.tags || [],
           listed: Boolean(site.listed),
@@ -341,6 +439,7 @@ export function renderPublishPanel(
         new Notice(statusText);
       } finally {
         busy = false;
+        updating = false;
         render();
       }
     })();

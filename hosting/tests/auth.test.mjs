@@ -207,7 +207,7 @@ test('Google OAuth PKCE, CSRF state-cookie validation, one-time code exchange, a
   assert.notEqual(unverifiedData.account.id, data.account.id);
 });
 
-test('multi-vault quotas (1 free, 10 pro), site linking, account session site auth, and account-level Stripe webhooks', async () => {
+test('multi-vault quotas (1 free, 10 pro), account session site auth, and account-level Stripe webhooks', async () => {
   const { authCode } = await completeOAuthFlow('google', {
     sub: 'google-pro-user',
     email: 'pro@example.com',
@@ -221,17 +221,26 @@ test('multi-vault quotas (1 free, 10 pro), site linking, account session site au
   })).json();
   const authHeaders = { Authorization: `Bearer ${sessionToken}` };
 
-  // Claim an anonymous free site first, then link it to this account
-  const anonClaim = await (await request('/api/claim', { method: 'POST' })).json();
-  const linkRes = await request('/api/account/sites/link', {
+  // Legacy anonymous claim and token-linking routes are removed
+  assert.equal((await request('/api/claim', { method: 'POST' })).status, 404);
+  assert.equal((await request('/api/account/sites/link', {
     method: 'POST',
     headers: { ...authHeaders, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ siteToken: anonClaim.token }),
-  });
-  assert.equal(linkRes.status, 200);
-  const linked = await linkRes.json();
-  assert.equal(linked.site.slug, anonClaim.site.slug);
-  assert.equal(linked.account.siteCount, 1);
+    body: JSON.stringify({ siteToken: 'a'.repeat(64) }),
+  })).status, 404);
+
+  // Create the first free site on the account (no site token returned)
+  const firstRes = await request('/api/account/sites', { method: 'POST', headers: authHeaders });
+  assert.equal(firstRes.status, 201);
+  const first = await firstRes.json();
+  assert.equal('token' in first, false);
+  assert.equal(first.account.siteCount, 1);
+
+  // Legacy site token rotation endpoint is removed
+  assert.equal((await request(`/api/account/sites/${first.site.slug}/token`, {
+    method: 'POST',
+    headers: authHeaders,
+  })).status, 404);
 
   // Free account cannot create a 2nd vault
   const secondFree = await request('/api/account/sites', { method: 'POST', headers: authHeaders });
@@ -276,21 +285,16 @@ test('multi-vault quotas (1 free, 10 pro), site linking, account session site au
   });
   assert.equal(hookRes.status, 200);
 
-  // Linked site now reports paid plan via BOTH site token and account session + X-Langscape-Site
-  const viaSiteToken = await (await request('/api/site', {
-    headers: { Authorization: `Bearer ${anonClaim.token}` },
-  })).json();
-  assert.equal(viaSiteToken.plan, 'paid');
-  assert.equal(viaSiteToken.canCustomSlug, true);
-  assert.equal(viaSiteToken.account.siteLimit, 10);
-
+  // Account site now reports paid plan via account session + X-Langscape-Site
   const viaSession = await (await request('/api/site', {
-    headers: { ...authHeaders, 'X-Langscape-Site': anonClaim.site.slug },
+    headers: { ...authHeaders, 'X-Langscape-Site': first.site.slug },
   })).json();
   assert.equal(viaSession.plan, 'paid');
+  assert.equal(viaSession.canCustomSlug, true);
+  assert.equal(viaSession.account.siteLimit, 10);
 
   // Pro account can create 9 more sites (total 10), and the 11th is rejected
-  const createdSlugs = [anonClaim.site.slug];
+  const createdSlugs = [first.site.slug];
   for (let i = 2; i <= 10; i++) {
     const res = await request('/api/account/sites', { method: 'POST', headers: authHeaders });
     assert.equal(res.status, 201, `expected site #${i} to succeed`);

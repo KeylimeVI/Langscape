@@ -9,23 +9,26 @@ import { DEFAULT_SETTINGS } from "../../src/settings";
 import { LangscapeSettingTab } from "../../src/settings-ui";
 import {
   DEFAULT_PUBLISH_ORIGIN,
-  claimPublisher,
-  connectPublisher,
+  clearAccountSession,
+  connectAccountSite,
   createWebHandoffUrl,
   disconnectPublisher,
   exchangeAuthCode,
   exchangeWebHandoffCode,
+  hasSavedConnection,
   metadataHeader,
   publishSettingsUrl,
   publishingOrigin,
+  saveAccountSession,
   savedAccountSession,
   savedAccountSiteSlug,
   savedEndpoint,
-  savedInvite,
+  type AccountSummary,
   type Site,
   type UploadProgress,
 } from "../../src/quartz/publish-client";
 import { handlePublishAuthProtocol, recordAuthStartOrigin } from "../../src/quartz/auth-bridge";
+import type { LocalPreview } from "../../src/quartz/local-preview";
 import { PublishModal } from "../../src/quartz/publish-modal";
 import { formatBytes } from "../../src/quartz/format-bytes";
 import { vault } from "./memory-vault";
@@ -45,10 +48,19 @@ vi.mock("obsidian", async (importOriginal) => ({
 }));
 
 const origin = "https://host.example";
-const token = "my-private-invite";
+const sessionToken = `lsa_${"a".repeat(64)}`;
+const account: AccountSummary = {
+  id: "acct_1",
+  email: "user@example.com",
+  displayName: "User",
+  providers: ["google"],
+  plan: "free",
+  siteCount: 1,
+  siteLimit: 1,
+};
 const site: Site = {
   slug: "atlas", url: "https://atlas.example/", published: false, limit: 10_000_000, title: "Atlas",
-  description: "", tags: [], listed: false, folders: [],
+  description: "", tags: [], listed: false, folders: [], account,
 };
 const font: FontRecord = {
   id: "atlas", source: "vault", path: "Fonts/Atlas.ttf", family: "Atlas", displayName: "Atlas",
@@ -82,8 +94,8 @@ function setup() {
       getFirstLinkpathDest: api.getAbstractFileByPath,
     },
   });
-  const open = () => {
-    const modal = new PublishModal(app, [font], "left");
+  const open = (localPreview?: LocalPreview) => {
+    const modal = new PublishModal(app, [font], "left", localPreview);
     openModals.push(modal);
     const root = modal.contentEl;
     document.body.appendChild(root);
@@ -117,39 +129,45 @@ describe("Publishing client", () => {
     }
   });
 
-  it("binds a saved invite to its origin, even if the local endpoint is edited", async () => {
+  it("binds a saved account session to its origin and ignores legacy site tokens", async () => {
     const { app, local, secrets } = setup();
     expect(savedEndpoint(app)).toBe(DEFAULT_PUBLISH_ORIGIN);
-    await connectPublisher(app, origin, token);
-    expect(secrets.size).toBe(1);
+    // Legacy token-only SecretStorage entry is ignored
+    secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, token: "f".repeat(64) }));
+    expect(hasSavedConnection(app, origin)).toBe(false);
+    expect(savedAccountSiteSlug(app, origin)).toBeNull();
+
+    saveAccountSession(app, origin, sessionToken);
+    await connectAccountSite(app, origin, "atlas");
     expect(savedEndpoint(app)).toBe(origin);
+    expect(hasSavedConnection(app, origin)).toBe(true);
     local.set("langscape-publish-origin", "https://other.example");
-    await expect(connectPublisher(app, "https://other.example", "")).rejects.toThrow(/invite token/);
-    await expect(connectPublisher(app, "https://host.example:4433", "")).rejects.toThrow(/invite token/);
+    await expect(connectAccountSite(app, "https://other.example", "atlas")).rejects.toThrow(/Sign in/);
+    await expect(connectAccountSite(app, "https://host.example:4433", "atlas")).rejects.toThrow(/Sign in/);
     expect(request).toHaveBeenCalledTimes(1);
-    request.mockResolvedValueOnce({ status: 403, json: { error: "Invalid invitation" } });
-    await expect(connectPublisher(app, origin, "bad")).rejects.toThrow("Invalid invitation");
-    await connectPublisher(app, origin, "");
-    expect(request.mock.calls[2][0].headers?.Authorization).toBe(`Bearer ${token}`);
+    expect(request.mock.calls[0][0].headers?.Authorization).toBe(`Bearer ${sessionToken}`);
+    expect(request.mock.calls[0][0].headers?.["X-Langscape-Site"]).toBe("atlas");
     disconnectPublisher(app);
+    clearAccountSession(app);
     expect(savedEndpoint(app)).toBe("https://other.example");
   });
 
-  it("rejects redirects, unsafe response links and errors containing the invite", async () => {
-    const { app, secrets } = setup();
+  it("rejects redirects, unsafe response links and errors containing the session token", async () => {
+    const { app } = setup();
+    saveAccountSession(app, origin, sessionToken);
     request.mockResolvedValueOnce({ status: 307, json: {} });
-    await expect(connectPublisher(app, origin, token)).rejects.toThrow(/307/);
+    await expect(connectAccountSite(app, origin, "atlas")).rejects.toThrow(/307/);
     request.mockResolvedValueOnce({ status: 200, json: { ...site, url: "javascript:alert(1)" } });
-    await expect(connectPublisher(app, origin, token)).rejects.toThrow(/unexpected response/);
-    request.mockResolvedValueOnce({ status: 400, json: { error: `Token ${token}` } });
-    await expect(connectPublisher(app, origin, token)).rejects.toThrow(/HTTP 400/);
-    expect(secrets.size).toBe(0);
+    await expect(connectAccountSite(app, origin, "atlas")).rejects.toThrow(/unexpected response/);
+    request.mockResolvedValueOnce({ status: 400, json: { error: `Session ${sessionToken}` } });
+    await expect(connectAccountSite(app, origin, "atlas")).rejects.toThrow(/HTTP 400/);
   });
 
   it("checks encoded header and ZIP limits before sending a request", async () => {
     const { app } = setup();
+    saveAccountSession(app, origin, sessionToken);
     request.mockResolvedValueOnce({ status: 200, json: { ...site, limit: 3 } });
-    const client = await connectPublisher(app, origin, token);
+    const client = await connectAccountSite(app, origin, "atlas");
     await expect(client.upload("preview", new Uint8Array(4), site)).rejects.toThrow(/3 B/);
     for (const invalid of [{ title: " " }, { title: "x".repeat(81) }, { description: "x".repeat(401) },
       { tags: Array(9).fill("a") }, { tags: ["a".repeat(31)] }, { folders: ["/"] },
@@ -168,39 +186,9 @@ describe("Publishing client", () => {
     expect(formatBytes(1_073_741_824)).toBe("1.07 GB");
   });
 
-  it("claims an auto-assigned Free site via POST /api/claim and saves SecretStorage", async () => {
-    const { app, secrets } = setup();
-    const claimedSite: Site = {
-      ...site,
-      slug: "ls-a7k3m9p2",
-      url: "https://ls-a7k3m9p2.langscape.langscape-beta.workers.dev/",
-      plan: "free",
-      canCustomSlug: false,
-      maxFiles: 750,
-      chunkSize: 8_388_608,
-    };
-    request.mockResolvedValueOnce({
-      status: 201,
-      json: { token: "claimed-secret-token", site: claimedSite },
-    });
-
-    const client = await claimPublisher(app);
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: `${DEFAULT_PUBLISH_ORIGIN}/api/claim`,
-      method: "POST",
-    }));
-    expect(request.mock.calls[0][0].headers?.Authorization).toBeUndefined();
-    expect(client.origin).toBe(DEFAULT_PUBLISH_ORIGIN);
-    expect(client.site.slug).toBe("ls-a7k3m9p2");
-    expect(client.site.canCustomSlug).toBe(false);
-    expect(JSON.parse(secrets.get("langscape-publisher")!)).toEqual({
-      endpoint: DEFAULT_PUBLISH_ORIGIN,
-      token: "claimed-secret-token",
-    });
-  });
-
   it("renames a Paid custom slug via PATCH /api/site", async () => {
     const { app } = setup();
+    saveAccountSession(app, origin, sessionToken);
     const paidSite: Site = {
       ...site,
       plan: "paid",
@@ -209,7 +197,7 @@ describe("Publishing client", () => {
       maxFiles: 10_000,
     };
     request.mockResolvedValueOnce({ status: 200, json: paidSite });
-    const client = await connectPublisher(app, origin, token);
+    const client = await connectAccountSite(app, origin, "atlas");
 
     await expect(client.renameSlug("Bad Slug!")).rejects.toThrow(/slug/i);
 
@@ -228,10 +216,12 @@ describe("Publishing client", () => {
     });
     expect(updated.slug).toBe("velari-grammar");
     expect(client.site.url).toBe("https://velari-grammar.langscape.app/");
+    expect(savedAccountSiteSlug(app, origin)).toBe("velari-grammar");
   });
 
   it("supports Paid tier > 10 MB limits and chunked R2 uploads when payload exceeds chunkSize", async () => {
     const { app } = setup();
+    saveAccountSession(app, origin, sessionToken);
     const paidSite: Site = {
       ...site,
       plan: "paid",
@@ -240,7 +230,7 @@ describe("Publishing client", () => {
       maxFiles: 10_000,
     };
     request.mockResolvedValueOnce({ status: 200, json: paidSite });
-    const client = await connectPublisher(app, origin, token);
+    const client = await connectAccountSite(app, origin, "atlas");
     expect(client.site.limit).toBe(1_073_741_824);
 
     // Build a payload larger than chunkSize (250 bytes > 100)
@@ -307,7 +297,7 @@ describe("Publishing client", () => {
     expect(bigUrl).toBe("https://atlas.example/big");
   });
 
-  it("builds publish settings URLs and exchanges account or site web handoff codes", async () => {
+  it("builds publish settings URLs, exchanges account web handoff codes, and rejects legacy site-mode handoffs", async () => {
     const { app } = setup();
     expect(publishSettingsUrl()).toBe(`${DEFAULT_PUBLISH_ORIGIN}/publish`);
     expect(publishSettingsUrl(`${origin}/`)).toBe(`${origin}/publish`);
@@ -318,13 +308,13 @@ describe("Publishing client", () => {
 
     // Account-mode handoff exchange stores session + chosen site slug
     const handoffCode = "a".repeat(64);
-    const sessionToken = `lsa_${"b".repeat(64)}`;
+    const handoffSession = `lsa_${"b".repeat(64)}`;
     request.mockResolvedValueOnce({
       status: 200,
       json: {
         mode: "account",
         slug: "proto-vault",
-        sessionToken,
+        sessionToken: handoffSession,
         account: {
           id: "acct_1",
           email: "user@example.com",
@@ -340,18 +330,16 @@ describe("Publishing client", () => {
     });
     const acctRes = await exchangeWebHandoffCode(app, origin, handoffCode);
     expect(acctRes.mode).toBe("account");
-    expect(savedAccountSession(app, origin)).toBe(sessionToken);
+    expect(savedAccountSession(app, origin)).toBe(handoffSession);
     expect(savedAccountSiteSlug(app, origin)).toBe("proto-vault");
 
-    // Site-mode handoff exchange stores site token
+    // Legacy site-mode handoff payload is rejected
     const siteToken = "c".repeat(64);
     request.mockResolvedValueOnce({
       status: 200,
       json: { mode: "site", siteToken, site },
     });
-    const siteRes = await exchangeWebHandoffCode(app, origin, "d".repeat(64));
-    expect(siteRes.mode).toBe("site");
-    expect(savedInvite(app, origin)).toBe(siteToken);
+    await expect(exchangeWebHandoffCode(app, origin, "d".repeat(64))).rejects.toThrow(/unexpected response/);
   });
 });
 
@@ -382,12 +370,62 @@ describe("Compact Publish panel in Obsidian", () => {
     }
   });
 
+  it("allows local desktop previews without signing in or contacting any publishing server", async () => {
+    const { app, open } = setup();
+    await app.vault.adapter.write(".langscape/publish.json", JSON.stringify({
+      title: "Offline Grammar",
+      exclude: ["Language/Hidden"],
+      homepage: "Home.md",
+      showProperties: false,
+    }));
+    const launch = vi.fn().mockResolvedValue("http://127.0.0.1:45678/preview/11111111-2222-3333-4444-555555555555/");
+    const localPreview = { launch, stop: vi.fn() } as unknown as LocalPreview;
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      const { root, button, modal } = open(localPreview);
+      expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+        "Publish settings",
+        "Preview",
+        "Update",
+      ]);
+      expect(button("Preview").disabled).toBe(false);
+      expect(button("Update").disabled).toBe(true);
+
+      button("Preview").click();
+      await vi.waitFor(() => {
+        expect(launch).toHaveBeenCalledTimes(1);
+        expect(openSpy).toHaveBeenCalledWith(
+          "http://127.0.0.1:45678/preview/11111111-2222-3333-4444-555555555555/",
+          "_blank",
+          "noopener,noreferrer"
+        );
+      });
+
+      const [zipBytes, title, tier] = launch.mock.calls[0];
+      expect(title).toBe("Offline Grammar");
+      expect(tier).toBe("free");
+      const files = unzipSync(zipBytes);
+      expect(files["content/Home.md"]).toBeDefined();
+      expect(files["content/Language/Hidden/Draft.md"]).toBeUndefined();
+      expect(JSON.parse(new TextDecoder().decode(files["langscape.json"]))).toMatchObject({
+        homepage: "Home.md",
+        showProperties: false,
+      });
+      expect(root.textContent).toContain("Preview ready:");
+      expect(request).not.toHaveBeenCalled();
+      modal.close();
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
   it("shows the published site link, opens authenticated web handoff with vault manifest, and updates using server settings", async () => {
     const { local, secrets, open } = setup();
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     try {
       local.set("langscape-publish-origin", origin);
-      secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, token }));
+      secrets.set("langscape-account", JSON.stringify({ endpoint: origin, sessionToken }));
+      secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, slug: "atlas" }));
 
       const serverSite: Site = {
         ...site,
@@ -496,7 +534,8 @@ describe("Compact Publish panel in Obsidian", () => {
   it("falls back to legacy .langscape/publish.json when web settings have not been saved yet", async () => {
     const { app, local, secrets, open } = setup();
     local.set("langscape-publish-origin", origin);
-    secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, token }));
+    secrets.set("langscape-account", JSON.stringify({ endpoint: origin, sessionToken }));
+    secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, slug: "atlas" }));
     await app.vault.adapter.write(".langscape/publish.json", JSON.stringify({
       title: "Legacy Title",
       exclude: ["Language/Hidden"],
@@ -557,22 +596,31 @@ describe("Compact Publish panel in Obsidian", () => {
     expect(button("Update").disabled).toBe(true);
 
     const handoffCode = "f".repeat(64);
-    const siteToken = "9".repeat(64);
+    const handoffSession = `lsa_${"9".repeat(64)}`;
 
     // Untrusted origin is rejected without calling API
     const blocked = await handlePublishAuthProtocol(app, { handoff: handoffCode, origin: "https://evil.example" });
     expect(blocked).toBeNull();
     expect(request).not.toHaveBeenCalled();
 
-    // Trusted handoff exchanges code, stores site token, and refreshes the compact panel
+    // Trusted handoff exchanges code, stores account session + slug, and refreshes the compact panel
     recordAuthStartOrigin(DEFAULT_PUBLISH_ORIGIN);
     const connectedSite: Site = { ...site, url: "https://langscape.dev/sites/atlas/", published: true };
     request
-      .mockResolvedValueOnce({ status: 200, json: { mode: "site", siteToken, site: connectedSite } })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: {
+          mode: "account",
+          slug: "atlas",
+          sessionToken: handoffSession,
+          account,
+          sites: [{ slug: "atlas", url: "https://langscape.dev/sites/atlas/", title: "Atlas", published: true, listed: false, updated: 1 }],
+        },
+      })
       .mockResolvedValueOnce({ status: 200, json: connectedSite });
 
     const res = await handlePublishAuthProtocol(app, { handoff: handoffCode, origin: DEFAULT_PUBLISH_ORIGIN });
-    expect(res).toMatchObject({ slug: "atlas" });
+    expect(res).toMatchObject({ account: { id: "acct_1" } });
 
     await vi.waitFor(() => {
       expect(root.querySelector<HTMLAnchorElement>("a.langscape-publish-compact-link")?.href)

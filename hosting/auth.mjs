@@ -165,6 +165,7 @@ export function clearWebSessionCookie(env) {
 }
 
 export async function createWebSession(env, { accountId = null, siteSlug = null } = {}) {
+  if (!accountId) throw new Problem(401, 'Sign in to your Langscape account to continue.');
   const token = `${WEB_SESSION_PREFIX}${randomHex(32)}`;
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
@@ -194,19 +195,14 @@ export async function authenticateWebSession(request, env) {
   }
   await env.DB.prepare('UPDATE web_sessions SET last_used = ?, expires = ? WHERE token_hash = ?')
     .bind(now, now + WEB_SESSION_TTL_MS, tokenHash).run();
-  if (session.account_id) {
-    const account = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?')
-      .bind(session.account_id).first();
-    if (!account) return null;
-    return { kind: 'account', account, siteSlug: session.site_slug || '', tokenHash };
+  if (!session.account_id) {
+    await env.DB.prepare('DELETE FROM web_sessions WHERE token_hash = ?').bind(tokenHash).run().catch(() => {});
+    return null;
   }
-  if (session.site_slug) {
-    const site = await env.DB.prepare('SELECT * FROM sites WHERE slug = ?')
-      .bind(session.site_slug).first();
-    if (!site || site.suspended) return null;
-    return { kind: 'site', site, siteSlug: site.slug, tokenHash };
-  }
-  return null;
+  const account = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?')
+    .bind(session.account_id).first();
+  if (!account) return null;
+  return { kind: 'account', account, siteSlug: session.site_slug || '', tokenHash };
 }
 
 export async function revokeWebSession(request, env) {
@@ -840,14 +836,13 @@ export function legalPage(pathname, env) {
 <h2>What we collect</h2>
 <ul>
   <li><strong>Published vault content:</strong> Only the notes, assets, fonts, and settings you explicitly choose to publish or preview from Obsidian. Excluded files are not uploaded.</li>
-  <li><strong>Optional account sign-in (Google or Discord):</strong> If you sign in with Google or Discord, we store your provider user ID, email address (when provided), and display name solely to identify your account, link up to 10 published vaults on Pro, and manage your subscription.</li>
+  <li><strong>Account sign-in (Google or Discord):</strong> Signing in with Google or Discord is required to publish sites. We store your provider user ID, email address (when provided), and display name solely to identify your account, manage your published vaults (1 on Free, up to 10 on Pro), and manage your subscription.</li>
   <li><strong>Billing metadata:</strong> Payments are processed by Stripe. We store your Stripe customer ID, subscription ID, plan status, and renewal date—never your card number.</li>
-  <li><strong>Abuse prevention:</strong> Anonymous site claims store a one-way SHA-256 hash of the requesting IP address for 24 hours to enforce daily rate limits.</li>
 </ul>
 <h2>How we use your data</h2>
 <p>We use this data only to build, host, and manage your published Langscape sites and Pro subscription. We do not sell your data, run third-party ad trackers, or use your vault contents for advertising.</p>
 <h2>Cookies &amp; sessions</h2>
-<p>We use a single temporary <code>HttpOnly</code> cookie during Google or Discord OAuth sign-in to prevent CSRF attacks. It expires immediately after sign-in completes. Published sites served on <code>langscape.dev</code> set no cookies.</p>
+<p>We use a temporary <code>HttpOnly</code> cookie during Google or Discord OAuth sign-in to prevent CSRF attacks, and an <code>HttpOnly</code> session cookie on <code>api.langscape.dev</code> while you use Publish Settings. Published sites served on <code>langscape.dev</code> set no cookies.</p>
 <h2>Retention &amp; deletion</h2>
 <p>Unpublishing a site removes it from the public web immediately, and obsolete snapshots are purged automatically. You can delete sites from your account or cancel your Pro subscription anytime from Obsidian.</p>
 ${contact ? `<h2>Contact</h2><p>Questions or deletion requests: <a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>.</p>` : ''}`

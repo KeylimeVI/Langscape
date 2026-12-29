@@ -79,19 +79,19 @@ Already maintaining a site by hand? **Export settings (JSON)** saves `langscape.
 
 ## Publish with Langscape
 
-Langscape hosting builds your site with Quartz and the Langscape plugin. You don't need Git, Node.js or a hosting account.
+Langscape hosting builds your site with Quartz and the Langscape plugin. You don't need Git or Node.js—publishing uses a free Langscape account (sign in with Google or Discord), while desktop local previews work without an account.
 
-1. Open **Settings → Langscape → Publishing** or run **Langscape: Publish with Langscape**. Enable a Free site or connect an existing site with its token. Obsidian stores the token in Secret Storage. Connecting doesn't upload anything.
-2. Set the **Site title**, even on a Free site with an assigned address. To change the **Homepage**, open **Settings** and select any included Markdown note. It keeps its original URL; visitors to the site root open that note. Without a selection, Langscape uses root `index.md` if included, or generates a list of pages.
-3. Under **Files & folders → Except**, exclude individual files or whole folders. Use **Rescan** if you add or rename files while the panel is open. In **⋯**, turn off **Show Markdown properties** if you don't want a properties panel. `title` and `modified` never appear in the panel, and there is no panel if no other properties remain. This affects display only: the upload still includes properties, and Bases can still use them. The homepage, exclusions and property preference are stored in `.langscape/publish.json`.
-4. On desktop, click **Preview**. Langscape builds the site locally and opens it in your browser. For a shareable link, use **⋯ → Preview online**; on mobile, **Preview online** is the only option. Anyone with an online preview link can view it for 30 minutes. Neither preview changes your live site or catalogue listing.
-5. Click **Publish** (or **Update site**). Each publish replaces the whole previous version, so pages you remove or exclude go offline.
+1. Open **Settings → Langscape → Publishing** or run **Langscape: Publish with Langscape**.
+2. On desktop, you can click **Preview** right away—even without an account—to build the site locally and open it in your browser.
+3. To publish online, click **Publish settings**, sign in with Google or Discord, create a site, and click **Connect to Obsidian**. Obsidian stores your account session in Secret Storage. Connecting doesn't upload anything.
+4. In **Publish settings**, configure your **Site title**, **Homepage**, **Show Markdown properties**, **Exclusions**, **Appearance & theme**, and optional **Catalogue listing**.
+5. Return to Obsidian and click **Update**. Each update replaces the whole previous version, so pages you remove or exclude go offline.
 
-**Catalogue:** Sites are unlisted by default. Under **Settings**, check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, add it to `.langscape/publish.json` exclusions.
+**Catalogue:** Sites are unlisted by default. In **Publish settings**, check **List this site in the public catalogue** to add a title, description, tags and up to 12 highlighted folders. Unlisted sites and unhighlighted folders can still be viewed by anyone with the URL. To keep a page offline, add it to your exclusions list.
 
-**Appearance & tiers:** Free hosted sites use Light and Dark mode (with a top-right theme toggle) and display a small **Made with Langscape** link beneath the vault title. Pro sites unlock **Appearance & theme** in the publish modal: 10 curated theme presets (with open-license fonts, artwork, and subtle UI motion), custom accent color, solid background color or vault background image (up to 4 MB), sanitized custom CSS (up to 16 KB, with `@import` and external `url()` directives stripped), and the option to hide the Langscape link. Both tiers honor each vault font's existing header-bold setting.
+**Appearance & tiers:** Free accounts include 1 vault with Obsidian Default (custom accent & background color + default Light/Dark mode) and display a small **Made with Langscape** link beneath the vault title. Pro accounts ($3/month or $24/year) unlock up to 10 vaults, custom site addresses, 1 GB storage per vault, 11 curated theme presets (including Atreides), vault background images (up to 4 MB), sanitized custom CSS (up to 16 KB, with `@import` and external `url()` directives stripped), and the option to hide the Langscape link. Both tiers honor each vault font's existing header-bold setting.
 
-**Settings → Unpublish** takes the site offline and removes its listing. Your vault doesn't change.
+**Account → Unpublish site** takes the site offline and removes its listing. Your vault doesn't change.
 
 Limits: Free sites allow up to 10 MB, 20 MiB built output, and 750 files; Pro sites allow up to 1 GiB, 10,000 files, and themes. Sites can't run their own scripts, external CSS imports, or arbitrary Quartz plugins.
 
@@ -99,4 +99,4 @@ Limits: Free sites allow up to 10 MB, 20 MiB built output, and 750 files; Pro si
 
 The first click downloads the same pinned Quartz renderer used by online publishing. It includes its own runtime; you don't need to install Node.js, Git, or anything else. The renderer is cached on this device, so later previews can run offline. The download comes from Langscape's GitHub releases and does not send any vault content.
 
-Preview works without an account. When disconnected, it uses the default Free appearance and limits; when connected, it uses the site's tier and the current selections in the panel. The preview is only available on your device. Each preview replaces the previous one, and its link expires after 30 minutes or when you close Obsidian. If local rendering fails, Langscape never switches to online preview or uploads anything automatically.
+Preview works without an account. When signed out, it uses your local `.langscape/publish.json` settings (if any) with the default Free appearance and limits; when signed in and connected, it uses your site's tier and saved publish settings. The preview is only available on your device. Each preview replaces the previous one, and its link expires after 30 minutes or when you close Obsidian. Local rendering never uploads anything automatically.

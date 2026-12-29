@@ -70,9 +70,8 @@ export function extractSubscriptionDetails(sub) {
   const rawInterval = firstItem?.price?.recurring?.interval ?? firstItem?.plan?.interval ?? sub?.metadata?.interval ?? '';
   const interval = rawInterval === 'month' || rawInterval === 'year' ? rawInterval : '';
   const cancelAtPeriodEnd = sub?.cancel_at_period_end ? 1 : 0;
-  const slug = typeof sub?.metadata?.slug === 'string' ? sub.metadata.slug : '';
   const accountId = typeof sub?.metadata?.account_id === 'string' ? sub.metadata.account_id : '';
-  return { subscriptionId, customerId, status, periodEnd, interval, cancelAtPeriodEnd, slug, accountId };
+  return { subscriptionId, customerId, status, periodEnd, interval, cancelAtPeriodEnd, accountId };
 }
 
 function safeHttpsUrl(value) {
@@ -117,7 +116,10 @@ async function stripePost(env, path, params, fetchFn = fetch) {
   return data;
 }
 
-export async function createCheckoutSession(env, { accountId, slug, email, interval, customerId, fromWeb = false, fetchFn = fetch }) {
+export async function createCheckoutSession(env, { accountId, email, interval, customerId, fromWeb = false, fetchFn = fetch }) {
+  if (!accountId) {
+    throw new Problem(401, 'Sign in to your Langscape account to upgrade.');
+  }
   if (interval !== 'month' && interval !== 'year') {
     throw new Problem(400, 'Choose a monthly or yearly billing interval.');
   }
@@ -127,26 +129,19 @@ export async function createCheckoutSession(env, { accountId, slug, email, inter
   }
 
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
-  const ref = accountId || slug || '';
   const params = {
     mode: 'subscription',
     'line_items[0][price]': priceId,
     'line_items[0][quantity]': '1',
-    client_reference_id: ref,
+    client_reference_id: accountId,
+    'metadata[account_id]': accountId,
+    'subscription_data[metadata][account_id]': accountId,
     'metadata[interval]': interval,
     'subscription_data[metadata][interval]': interval,
     allow_promotion_codes: 'true',
     success_url: fromWeb ? `${origin}/publish?billing=success` : `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: fromWeb ? `${origin}/publish?billing=cancel` : `${origin}/billing/cancel`,
   };
-  if (accountId) {
-    params['metadata[account_id]'] = accountId;
-    params['subscription_data[metadata][account_id]'] = accountId;
-  }
-  if (slug) {
-    params['metadata[slug]'] = slug;
-    params['subscription_data[metadata][slug]'] = slug;
-  }
   if (customerId) {
     params.customer = customerId;
   } else if (email) {
@@ -164,7 +159,7 @@ export async function createPortalSession(env, { customerId, fromWeb = false, fe
     throw new Problem(503, 'Billing is not configured on this server yet.');
   }
   if (!customerId) {
-    throw new Problem(400, 'No Stripe billing account is linked to this site yet.');
+    throw new Problem(400, 'No Stripe billing account is linked to this account yet.');
   }
 
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
@@ -246,7 +241,7 @@ export function billingLandingPage(pathname) {
     '/billing/cancel': {
       title: 'Checkout canceled · Langscape Publish',
       heading: 'Checkout canceled',
-      body: 'No charge was made and your site remains on the Free plan. You can close this tab and return to Obsidian anytime.',
+      body: 'No charge was made and your account remains on the Free plan. You can close this tab and return to Obsidian anytime.',
     },
     '/billing/return': {
       title: 'Billing updated · Langscape Publish',

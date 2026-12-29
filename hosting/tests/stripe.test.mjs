@@ -23,8 +23,10 @@ const env = {
   STRIPE_PRICE_YEARLY: 'price_yearly_24usd',
 };
 
-const token = randomBytes(32).toString('hex');
-const auth = { Authorization: `Bearer ${token}` };
+const accountId = 'acct_billing_test_1';
+const sessionToken = `lsa_${randomBytes(32).toString('hex')}`;
+const auth = { Authorization: `Bearer ${sessionToken}` };
+const siteAuth = (slug = 'ls-billing1') => ({ ...auth, 'X-Langscape-Site': slug });
 
 function signStripePayload(payload, secret = WEBHOOK_SECRET, timestamp = Math.floor(Date.now() / 1000)) {
   const digest = createHmac('sha256', secret).update(`${timestamp}.${payload}`).digest('hex');
@@ -64,8 +66,13 @@ before(async () => {
     const schema = await readFile(new URL(`../migrations/${migration}`, import.meta.url), 'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm, '').replaceAll('\n', ' ').replaceAll(';', ';\n').trim());
   }
-  await env.DB.prepare('INSERT INTO sites(slug,token_hash,plan) VALUES (?,?,\'free\')')
-    .bind('ls-billing1', createHash('sha256').update(token).digest('hex')).run();
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO accounts(id,email,email_verified,display_name,plan,created,updated) VALUES (?,?,?,?,?,?,?)')
+    .bind(accountId, 'billing@example.com', 1, 'Billing User', 'free', now, now).run();
+  await env.DB.prepare('INSERT INTO account_sessions(token_hash,account_id,created,last_used,expires) VALUES (?,?,?,?,?)')
+    .bind(createHash('sha256').update(sessionToken).digest('hex'), accountId, now, now, now + 86_400_000).run();
+  await env.DB.prepare("INSERT INTO sites(slug,token_hash,plan,account_id) VALUES (?,?,'free',?)")
+    .bind('ls-billing1', createHash('sha256').update(randomBytes(32).toString('hex')).digest('hex'), accountId).run();
 });
 
 after(async () => { await mf.dispose(); });
@@ -87,16 +94,27 @@ test('verifyStripeSignature validates HMAC-SHA256, multiple v1 signatures, and t
   assert.equal(await verifyStripeSignature(body, '', WEBHOOK_SECRET, now), false);
 });
 
-test('POST /api/billing/checkout creates monthly and yearly Stripe Checkout sessions and guards auth/config', async () => {
+test('POST /api/account/billing/checkout creates monthly and yearly Stripe Checkout sessions and guards auth/config', async () => {
   // Requires authentication
-  assert.equal((await request('/api/billing/checkout', {
+  assert.equal((await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'month' }),
   })).status, 401);
 
-  // Validates interval
+  // Legacy per-site billing routes are removed
   assert.equal((await request('/api/billing/checkout', {
+    method: 'POST',
+    headers: { ...siteAuth(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ interval: 'month' }),
+  })).status, 404);
+  assert.equal((await request('/api/billing/portal', {
+    method: 'POST',
+    headers: siteAuth(),
+  })).status, 404);
+
+  // Validates interval
+  assert.equal((await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'week' }),
@@ -108,7 +126,7 @@ test('POST /api/billing/checkout creates monthly and yearly Stripe Checkout sess
     calls.push({ url, init, params: new URLSearchParams(init.body) });
     return Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
   };
-  const monthly = await request('/api/billing/checkout', {
+  const monthly = await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'month' }),
@@ -118,15 +136,16 @@ test('POST /api/billing/checkout creates monthly and yearly Stripe Checkout sess
   assert.equal(calls[0].url, 'https://api.stripe.com/v1/checkout/sessions');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer sk_test_12345');
   assert.equal(calls[0].params.get('line_items[0][price]'), 'price_monthly_3usd');
-  assert.equal(calls[0].params.get('client_reference_id'), 'ls-billing1');
-  assert.equal(calls[0].params.get('metadata[slug]'), 'ls-billing1');
-  assert.equal(calls[0].params.get('subscription_data[metadata][slug]'), 'ls-billing1');
+  assert.equal(calls[0].params.get('client_reference_id'), accountId);
+  assert.equal(calls[0].params.get('metadata[account_id]'), accountId);
+  assert.equal(calls[0].params.get('subscription_data[metadata][account_id]'), accountId);
+  assert.equal(calls[0].params.get('customer_email'), 'billing@example.com');
   assert.equal(calls[0].params.get('allow_promotion_codes'), 'true');
   assert.equal(calls[0].params.get('success_url'), 'https://catalogue.example/billing/success?session_id={CHECKOUT_SESSION_ID}');
   assert.equal(calls[0].params.get('cancel_url'), 'https://catalogue.example/billing/cancel');
 
   // Yearly checkout selects yearly price
-  const yearly = await request('/api/billing/checkout', {
+  const yearly = await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'year' }),
@@ -137,7 +156,7 @@ test('POST /api/billing/checkout creates monthly and yearly Stripe Checkout sess
 
   // Returns 503 when Stripe is not configured
   const unconfigured = await serve(
-    new Request(env.CATALOGUE_ORIGIN + '/api/billing/checkout', {
+    new Request(env.CATALOGUE_ORIGIN + '/api/account/billing/checkout', {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ interval: 'month' }),
@@ -156,7 +175,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
   assert.equal((await sendWebhook({ id: 'evt_bad', type: 'checkout.session.completed', data: { object: {} } }, { signature: 't=1,v1=bad' })).status, 400);
 
   // Portal fails before a Stripe customer exists
-  assert.equal((await request('/api/billing/portal', { method: 'POST', headers: auth })).status, 400);
+  assert.equal((await request('/api/account/billing/portal', { method: 'POST', headers: auth })).status, 400);
 
   // 1. checkout.session.completed unlocks Paid tier immediately
   const completedRes = await sendWebhook({
@@ -167,10 +186,10 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
       object: {
         mode: 'subscription',
         payment_status: 'paid',
-        client_reference_id: 'ls-billing1',
+        client_reference_id: accountId,
         customer: 'cus_123',
         subscription: 'sub_123',
-        metadata: { slug: 'ls-billing1', interval: 'year' },
+        metadata: { account_id: accountId, interval: 'year' },
       },
     },
   });
@@ -188,7 +207,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
   assert.deepEqual(await dupRes.json(), { received: true, duplicate: true });
 
   // Verify GET /api/site reflects Paid plan & billing metadata
-  const siteAfterCheckout = await (await request('/api/site', { headers: auth })).json();
+  const siteAfterCheckout = await (await request('/api/site', { headers: siteAuth() })).json();
   assert.equal(siteAfterCheckout.plan, 'paid');
   assert.equal(siteAfterCheckout.canCustomSlug, true);
   assert.equal(siteAfterCheckout.limit, 1_073_741_824);
@@ -202,7 +221,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
   });
 
   // Duplicate checkout is blocked with 409 while active
-  assert.equal((await request('/api/billing/checkout', {
+  assert.equal((await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'month' }),
@@ -211,7 +230,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
   // 2. Rename custom slug — future webhooks must still match by subscription/customer ID
   const renameRes = await request('/api/site', {
     method: 'PATCH',
-    headers: { ...auth, 'Content-Type': 'application/json' },
+    headers: { ...siteAuth(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ slug: 'kestrel-lang' }),
   });
   assert.equal(renameRes.status, 200);
@@ -228,7 +247,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
         customer: 'cus_123',
         status: 'active',
         cancel_at_period_end: true,
-        metadata: { slug: 'ls-billing1' }, // old slug before rename!
+        metadata: { account_id: accountId },
         items: {
           data: [{
             current_period_end: periodEndSec,
@@ -240,7 +259,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
   });
   assert.equal(subUpdated.status, 200);
 
-  const siteAfterUpdate = await (await request('/api/site', { headers: auth })).json();
+  const siteAfterUpdate = await (await request('/api/site', { headers: siteAuth('kestrel-lang') })).json();
   assert.equal(siteAfterUpdate.slug, 'kestrel-lang');
   assert.equal(siteAfterUpdate.plan, 'paid');
   assert.equal(siteAfterUpdate.billing.periodEnd, periodEndSec * 1000);
@@ -248,7 +267,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
 
   // 4. Customer Portal session works with stored customer ID
   let portalParams;
-  const portalRes = await request('/api/billing/portal', { method: 'POST', headers: auth }, async (url, init) => {
+  const portalRes = await request('/api/account/billing/portal', { method: 'POST', headers: auth }, async (url, init) => {
     assert.equal(url, 'https://api.stripe.com/v1/billing_portal/sessions');
     portalParams = new URLSearchParams(init.body);
     return Response.json({ url: 'https://billing.stripe.com/p/session/test_1' });
@@ -269,13 +288,13 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
         customer: 'cus_123',
         status: 'canceled',
         current_period_end: periodEndSec,
-        metadata: { slug: 'ls-billing1' },
+        metadata: { account_id: accountId },
       },
     },
   });
   assert.equal(subDeleted.status, 200);
 
-  const siteAfterCancel = await (await request('/api/site', { headers: auth })).json();
+  const siteAfterCancel = await (await request('/api/site', { headers: siteAuth('kestrel-lang') })).json();
   assert.equal(siteAfterCancel.plan, 'free');
   assert.equal(siteAfterCancel.canCustomSlug, false);
   assert.equal(siteAfterCancel.limit, 10_000_000);
@@ -284,7 +303,7 @@ test('Stripe webhooks upgrade, survive slug renames, handle portal, deduplicate,
 
   // Resubscribing reuses the existing Stripe customer ID
   let resubParams;
-  const resubRes = await request('/api/billing/checkout', {
+  const resubRes = await request('/api/account/billing/checkout', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval: 'month' }),

@@ -10,13 +10,11 @@ import {
   publishingOrigin,
   savedEndpoint,
   type AccountState,
-  type Site,
 } from "./publish-client";
 
 export interface PublishAuthEvent {
   origin: string;
   state?: AccountState;
-  site?: Site;
   slug?: string;
 }
 
@@ -75,7 +73,7 @@ export function notifyPublishAuthCompleted(event: PublishAuthEvent): boolean {
 export async function handlePublishAuthProtocol(
   app: App,
   params: Partial<ObsidianProtocolData> & Record<string, string | undefined>
-): Promise<AccountState | Site | null> {
+): Promise<AccountState | null> {
   const handoff = typeof params?.handoff === "string" ? params.handoff.trim() : "";
   const code = typeof params?.code === "string" ? params.code.trim() : "";
   if (!handoff && !code) {
@@ -97,18 +95,13 @@ export async function handlePublishAuthProtocol(
     if (handoff) {
       const result = await exchangeWebHandoffCode(app, origin, handoff);
       app.saveLocalStorage?.(ORIGIN_KEY, origin);
-      if (result.mode === "account") {
-        notifyPublishAuthCompleted({ origin, state: result.state, slug: result.slug });
-        new Notice(
-          result.slug
-            ? t("publish.connectedSiteNotice", { slug: result.slug })
-            : t("publish.authSignedInNotice", { name: result.state.account.displayName })
-        );
-        return result.state;
-      }
-      notifyPublishAuthCompleted({ origin, site: result.site, slug: result.slug });
-      new Notice(t("publish.connectedSiteNotice", { slug: result.slug }));
-      return result.site;
+      notifyPublishAuthCompleted({ origin, state: result.state, slug: result.slug });
+      new Notice(
+        result.slug
+          ? t("publish.connectedSiteNotice", { slug: result.slug })
+          : t("publish.authSignedInNotice", { name: result.state.account.displayName })
+      );
+      return result.state;
     }
 
     const state = await exchangeAuthCode(app, origin, code);

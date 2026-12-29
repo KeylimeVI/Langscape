@@ -12,7 +12,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({
   modules:true, script:'export default {fetch(){return new Response()}}', d1Databases:['DB'], r2Buckets:['FILES'],
 }));
 const env = {CATALOGUE_ORIGIN:'https://catalogue.example', SITES_ORIGIN:'https://pages.example'};
-const token = randomBytes(32).toString('hex');
+const accountId = 'acct_service_test_1';
+const sessionToken = `lsa_${randomBytes(32).toString('hex')}`;
+const legacySiteToken = randomBytes(32).toString('hex');
 const listing = {title:'Moon grammar', description:'A study', tags:['lunar'], listed:true, folders:['My Words']};
 const zip = files => zipSync(Object.fromEntries(Object.entries(files).map(([name,value]) => [name, typeof value === 'string' ? strToU8(value) : value])), {level:0});
 const input = zip({'content/index.md':'home', 'content/My Words/Detail.md':'page','content/Other/A.md':'a'});
@@ -20,7 +22,8 @@ const output = {'index.html':'home', 'my-words/index.html':'folder', 'my-words/d
 const render = async () => new Response(zip(output));
 const get = (url, options) => readSite(new Request(url,options), env);
 const request = (path, options, build=render) => serve(new Request(env.CATALOGUE_ORIGIN+path,options), env,build);
-const auth = {Authorization:`Bearer ${token}`};
+const accountAuth = {Authorization:`Bearer ${sessionToken}`};
+const auth = {...accountAuth, 'X-Langscape-Site':'alpha'};
 const upload = (path, meta=listing, build=render, body=input) => request('/api/'+path, {method:'POST', body,
   headers:{...auth,'Content-Type':'application/zip','X-Langscape-Metadata':encodeURIComponent(JSON.stringify(meta))}}, build);
 const remove = () => request('/api/site',{method:'DELETE',headers:auth});
@@ -33,13 +36,22 @@ before(async () => {
     const schema = await readFile(new URL(`../migrations/${migration}`,import.meta.url),'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm,'').replaceAll('\n',' ').replaceAll(';',';\n').trim());
   }
-  await env.DB.prepare('INSERT INTO sites(slug,token_hash) VALUES (?,?)').bind('alpha', createHash('sha256').update(token).digest('hex')).run();
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO accounts(id,email,email_verified,display_name,plan,created,updated) VALUES (?,?,?,?,?,?,?)')
+    .bind(accountId, 'alpha@example.com', 1, 'Alpha Tester', 'free', now, now).run();
+  await env.DB.prepare('INSERT INTO account_sessions(token_hash,account_id,created,last_used,expires) VALUES (?,?,?,?,?)')
+    .bind(createHash('sha256').update(sessionToken).digest('hex'), accountId, now, now, now + 86_400_000).run();
+  await env.DB.prepare('INSERT INTO sites(slug,token_hash,plan,account_id) VALUES (?,?,?,?)')
+    .bind('alpha', createHash('sha256').update(legacySiteToken).digest('hex'), 'free', accountId).run();
 });
 after(async () => { await mf.dispose(); });
 
-test('invite-scoped owner API, metadata and file limits reject bad input before building', async () => {
+test('account-scoped owner API rejects unauthenticated/token-only calls, bad metadata and file limits before building', async () => {
   assert.equal((await request('/api/site')).status,401);
   assert.equal((await request('/api/site',{headers:{Authorization:`Bearer ${'0'.repeat(64)}`}})).status,401);
+  assert.equal((await request('/api/site',{headers:{Authorization:`Bearer ${legacySiteToken}`}})).status,401);
+  assert.equal((await request('/api/site',{headers:accountAuth})).status,400);
+  assert.equal((await request('/api/claim',{method:'POST'})).status,404);
   assert.equal((await request('/api/site',{headers:auth})).status,200);
   assert.equal((await upload('publish',{...listing,listed:'true'})).status,400);
   assert.equal((await upload('publish',{...listing,folders:['Missing']})).status,400);
@@ -165,6 +177,7 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   assert.equal(afterFree.theme.defaultMode, 'light');
 
   // Upgrade to paid plan: sends plan=paid, returns paid limits, and persists sanitized theme.
+  await env.DB.prepare("UPDATE accounts SET plan='paid' WHERE id=?").bind(accountId).run();
   await env.DB.prepare("UPDATE sites SET plan='paid' WHERE slug='alpha'").run();
   const paidInfo = await (await request('/api/site', { headers: auth })).json();
   assert.equal(paidInfo.plan, 'paid');
@@ -184,54 +197,29 @@ test('plan tiers enforce free defaults and persist paid theme configuration', as
   assert.equal(afterPaid.theme.accentColor, '#7c2d12');
   assert.equal(afterPaid.theme.hideWatermark, true);
   assert.match(afterPaid.theme.customCss, /letter-spacing/);
+  await env.DB.prepare("UPDATE accounts SET plan='free' WHERE id=?").bind(accountId).run();
   await env.DB.prepare("UPDATE sites SET plan='free', theme='{}', builds=0 WHERE slug='alpha'").run();
 });
 
-test('POST /api/claim assigns random ls-* slug and enforces 5-per-day IP rate limit', async () => {
-  const claimedTokens = [];
-  for (let i = 0; i < 5; i++) {
-    const res = await request('/api/claim', {
-      method: 'POST',
-      headers: { 'CF-Connecting-IP': '203.0.113.10' },
-    });
-    assert.equal(res.status, 201);
-    const body = await res.json();
-    assert.match(body.token, /^[a-f0-9]{64}$/);
-    assert.match(body.site.slug, /^ls-[a-z0-9]{8}$/);
-    assert.equal(body.site.plan, 'free');
-    assert.equal(body.site.canCustomSlug, false);
-    assert.equal(body.site.limit, 10_000_000);
-    assert.equal(body.site.maxFiles, 750);
-    claimedTokens.push(body);
-  }
-
-  // 6th claim from same IP is rate limited
-  const limited = await request('/api/claim', {
-    method: 'POST',
-    headers: { 'CF-Connecting-IP': '203.0.113.10' },
-  });
-  assert.equal(limited.status, 429);
-
-  // Different IP succeeds and token works for authenticated owner endpoints
-  const other = await request('/api/claim', {
-    method: 'POST',
-    headers: { 'CF-Connecting-IP': '203.0.113.11' },
-  });
-  assert.equal(other.status, 201);
-  const { token: claimedToken, site: claimedSite } = await other.json();
-  const me = await request('/api/site', { headers: { Authorization: `Bearer ${claimedToken}` } });
-  assert.equal(me.status, 200);
-  assert.equal((await me.json()).slug, claimedSite.slug);
-});
-
 test('PATCH /api/site blocks free tier, validates reserved/taken slugs, and renames paid sites', async () => {
-  const claimRes = await request('/api/claim', {
+  const renameAccountId = 'acct_rename_test';
+  const renameSession = `lsa_${randomBytes(32).toString('hex')}`;
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO accounts(id,email,email_verified,display_name,plan,created,updated) VALUES (?,?,?,?,?,?,?)')
+    .bind(renameAccountId, 'rename@example.com', 1, 'Renamer', 'free', now, now).run();
+  await env.DB.prepare('INSERT INTO account_sessions(token_hash,account_id,created,last_used,expires) VALUES (?,?,?,?,?)')
+    .bind(createHash('sha256').update(renameSession).digest('hex'), renameAccountId, now, now, now + 86_400_000).run();
+
+  const createRes = await request('/api/account/sites', {
     method: 'POST',
-    headers: { 'CF-Connecting-IP': '198.51.100.5' },
+    headers: { Authorization: `Bearer ${renameSession}` },
   });
-  assert.equal(claimRes.status, 201);
-  const { token: cToken, site: cSite } = await claimRes.json();
-  const cAuth = { Authorization: `Bearer ${cToken}`, 'Content-Type': 'application/json' };
+  assert.equal(createRes.status, 201);
+  const createBody = await createRes.json();
+  assert.equal('token' in createBody, false);
+  const cSite = createBody.site;
+  assert.match(cSite.slug, /^ls-[a-z0-9]{8}$/);
+  const cAuth = { Authorization: `Bearer ${renameSession}`, 'X-Langscape-Site': cSite.slug, 'Content-Type': 'application/json' };
 
   // Blocked on Free tier
   const freePatch = await request('/api/site', {
@@ -243,13 +231,15 @@ test('PATCH /api/site blocks free tier, validates reserved/taken slugs, and rena
   assert.match((await freePatch.json()).error, /Paid plan/);
 
   // Upgrade to Paid
+  await env.DB.prepare("UPDATE accounts SET plan='paid' WHERE id=?").bind(renameAccountId).run();
   await env.DB.prepare('UPDATE sites SET plan=? WHERE slug=?').bind('paid', cSite.slug).run();
 
   // Publish something first so we can verify serving moves to the new slug
   const pubRes = await request('/api/publish', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${cToken}`,
+      Authorization: `Bearer ${renameSession}`,
+      'X-Langscape-Site': cSite.slug,
       'Content-Type': 'application/zip',
       'X-Langscape-Metadata': encodeURIComponent(JSON.stringify(listing)),
     },
@@ -299,6 +289,7 @@ test('PATCH /api/site blocks free tier, validates reserved/taken slugs, and rena
 });
 
 test('chunked R2 multipart uploads build and serve publish and preview sites without buffering', async () => {
+  await env.DB.prepare("UPDATE accounts SET plan='paid' WHERE id=?").bind(accountId).run();
   await env.DB.prepare("UPDATE sites SET plan='paid', builds=0, delisted=0 WHERE slug='alpha'").run();
 
   // Size validation on POST /api/uploads
@@ -415,7 +406,7 @@ test('chunked R2 multipart uploads build and serve publish and preview sites wit
   assert.match(previewUrl, /^https:\/\/pages\.example\/preview\//);
   assert.equal(await (await get(previewUrl)).text(), 'home');
 
-  // 3. indexZipFromR2 and readZipEntryFromR2 direct verification + collect() cleanup of stale uploads & claims
+  // 3. indexZipFromR2 and readZipEntryFromR2 direct verification + collect() cleanup of stale uploads
   const testZip = zip({ 'a.txt': 'hello', 'b/c.txt': 'world!' });
   await env.FILES.put('direct-zip-test', testZip);
   const idx = await indexZipFromR2(env.FILES, 'direct-zip-test', testZip.byteLength, 10);
@@ -426,8 +417,6 @@ test('chunked R2 multipart uploads build and serve publish and preview sites wit
   const staleMp = await env.FILES.createMultipartUpload('uploads/stale-upload-1');
   await env.DB.prepare('INSERT INTO uploads(id,r2_upload_id,slug,size,created) VALUES (?,?,?,?,?)')
     .bind('stale-upload-1', staleMp.uploadId, 'alpha', 1234, 0).run();
-  await env.DB.prepare('INSERT INTO claims(ip_hash,created) VALUES (?,?)').bind('old-ip', 0).run();
   await collect(env);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE id='stale-upload-1'").first('n'), 0);
-  assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM claims WHERE ip_hash='old-ip'").first('n'), 0);
 });

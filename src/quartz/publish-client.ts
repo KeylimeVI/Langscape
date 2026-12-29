@@ -84,7 +84,6 @@ export interface Site extends SiteMetadata {
   presets?: ThemePresetSummary[];
   billing?: SiteBilling;
   authProviders?: AuthProvidersInfo;
-  linkedAccount?: boolean;
   account?: AccountSummary;
   homepage?: string;
   showProperties?: boolean;
@@ -99,18 +98,10 @@ export interface UploadProgress {
   phase: "direct" | "init" | "chunk" | "complete";
 }
 
-interface SavedSiteTokenSecret {
-  endpoint: string;
-  token: string;
-}
-
 interface SavedAccountSiteSecret {
   endpoint: string;
   slug: string;
-  mode: "account";
 }
-
-type SavedPublisherSecret = SavedSiteTokenSecret | SavedAccountSiteSecret;
 
 function safeUrl(value: string): URL | null {
   try {
@@ -133,20 +124,14 @@ export function publishingOrigin(value: string): string {
   return url.origin;
 }
 
-function readSavedSecret(app: App): SavedPublisherSecret | null {
+function readSavedSiteSecret(app: App): SavedAccountSiteSecret | null {
   const raw = app.secretStorage?.getSecret?.(SECRET_ID);
   if (!raw) return null;
   try {
     const saved = JSON.parse(raw);
-    if (typeof saved?.endpoint !== "string") return null;
+    if (typeof saved?.endpoint !== "string" || typeof saved?.slug !== "string" || !saved.slug) return null;
     const endpoint = publishingOrigin(saved.endpoint);
-    if (saved.mode === "account" && typeof saved.slug === "string" && saved.slug) {
-      return { endpoint, slug: saved.slug, mode: "account" };
-    }
-    if (typeof saved.token === "string" && saved.token) {
-      return { endpoint, token: saved.token };
-    }
-    return null;
+    return { endpoint, slug: saved.slug };
   } catch { return null; }
 }
 
@@ -166,16 +151,9 @@ function originsMatch(a: string, b: string): boolean {
   return false;
 }
 
-// Keep the binding in SecretStorage too: editing local preferences must never redirect a saved token.
-export function savedInvite(app: App, endpoint: string): string | null {
-  const saved = readSavedSecret(app);
-  if (!saved || "mode" in saved) return null;
-  return originsMatch(saved.endpoint, publishingOrigin(endpoint)) ? saved.token : null;
-}
-
 export function savedAccountSiteSlug(app: App, endpoint: string): string | null {
-  const saved = readSavedSecret(app);
-  if (!saved || !("mode" in saved)) return null;
+  const saved = readSavedSiteSecret(app);
+  if (!saved) return null;
   return originsMatch(saved.endpoint, publishingOrigin(endpoint)) ? saved.slug : null;
 }
 
@@ -195,10 +173,10 @@ export function clearAccountSession(app: App): void {
 }
 
 export function savedEndpoint(app: App): string {
-  const saved = readSavedSecret(app);
-  if (saved) return saved.endpoint;
   const savedAccount = readSavedAccountSecret(app);
   if (savedAccount) return savedAccount.endpoint;
+  const savedSite = readSavedSiteSecret(app);
+  if (savedSite) return savedSite.endpoint;
   try {
     const local = app.loadLocalStorage?.(ORIGIN_KEY);
     if (typeof local === "string" && local.trim()) return publishingOrigin(local);
@@ -209,7 +187,6 @@ export function savedEndpoint(app: App): string {
 export function hasSavedConnection(app: App, endpoint: string): boolean {
   try {
     const origin = publishingOrigin(endpoint);
-    if (savedInvite(app, origin)) return true;
     return Boolean(savedAccountSession(app, origin) && savedAccountSiteSlug(app, origin));
   } catch {
     return false;
@@ -356,7 +333,6 @@ function validateSite(raw: unknown): Site {
       : 0,
     ...(billing ? { billing } : {}),
     ...(authProviders ? { authProviders } : {}),
-    ...(typeof candidate.linkedAccount === "boolean" ? { linkedAccount: candidate.linkedAccount } : {}),
     ...(account ? { account } : {}),
   };
 }
@@ -399,23 +375,17 @@ async function apiRequest(origin: string, token: string | null, opts: {
   return result;
 }
 
-type PublisherAuth =
-  | { kind: "token"; token: string }
-  | { kind: "account"; sessionToken: string; app: App };
-
-function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
+function buildPublisher(origin: string, sessionToken: string, app: App, site: Site) {
   const siteHeaders = (extra?: Record<string, string>): Record<string, string> => ({
-    ...(auth.kind === "account" ? { "X-Langscape-Site": site.slug } : {}),
+    "X-Langscape-Site": site.slug,
     ...(extra ?? {}),
   });
-  const bearerToken = auth.kind === "token" ? auth.token : auth.sessionToken;
 
   return {
     origin,
     site,
-    authMode: auth.kind,
     async refreshSite(): Promise<Site> {
-      const updated = validateSite(await apiRequest(origin, bearerToken, {
+      const updated = validateSite(await apiRequest(origin, sessionToken, {
         path: "site",
         method: "GET",
         headers: siteHeaders(),
@@ -425,28 +395,10 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       if (!updated.account) delete site.account;
       return site;
     },
-    async startCheckout(interval: BillingInterval): Promise<string> {
-      const result = await apiRequest(origin, bearerToken, {
-        path: "billing/checkout",
-        method: "POST",
-        headers: siteHeaders(),
-        body: JSON.stringify({ interval }),
-        contentType: "application/json",
-      });
-      return publicUrl(result?.url);
-    },
-    async openBillingPortal(): Promise<string> {
-      const result = await apiRequest(origin, bearerToken, {
-        path: "billing/portal",
-        method: "POST",
-        headers: siteHeaders(),
-      });
-      return publicUrl(result?.url);
-    },
     async renameSlug(newSlug: string): Promise<Site> {
       const slug = newSlug.trim().toLowerCase();
       if (!slug || !/^[a-z0-9-]+$/.test(slug)) throw new Error(t("publish.invalidSlug"));
-      const updated = validateSite(await apiRequest(origin, bearerToken, {
+      const updated = validateSite(await apiRequest(origin, sessionToken, {
         path: "site",
         method: "PATCH",
         headers: siteHeaders(),
@@ -454,12 +406,10 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
         contentType: "application/json",
       }));
       Object.assign(site, updated);
-      if (auth.kind === "account") {
-        auth.app.secretStorage?.setSecret?.(
-          SECRET_ID,
-          JSON.stringify({ endpoint: origin, slug: updated.slug, mode: "account" }),
-        );
-      }
+      app.secretStorage?.setSecret?.(
+        SECRET_ID,
+        JSON.stringify({ endpoint: origin, slug: updated.slug }),
+      );
       return site;
     },
     async upload(
@@ -473,7 +423,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       const chunkSize = site.chunkSize ?? DEFAULT_CHUNK_SIZE;
       if (zip.byteLength <= chunkSize) {
         onProgress?.({ uploadedBytes: 0, totalBytes: zip.byteLength, phase: "direct" });
-        const result = await apiRequest(origin, bearerToken, {
+        const result = await apiRequest(origin, sessionToken, {
           path: kind,
           method: "POST",
           headers: siteHeaders({ "X-Langscape-Metadata": encodedMetadata }),
@@ -485,7 +435,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       }
 
       onProgress?.({ uploadedBytes: 0, totalBytes: zip.byteLength, phase: "init" });
-      const init = await apiRequest(origin, bearerToken, {
+      const init = await apiRequest(origin, sessionToken, {
         path: "uploads",
         method: "POST",
         headers: siteHeaders(),
@@ -502,7 +452,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       while (offset < zip.byteLength) {
         const end = Math.min(offset + partSize, zip.byteLength);
         const slice = zip.slice(offset, end);
-        const part = await apiRequest(origin, bearerToken, {
+        const part = await apiRequest(origin, sessionToken, {
           path: `uploads/${init.uploadId}/${partNumber}`,
           method: "PUT",
           headers: siteHeaders(),
@@ -521,7 +471,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
         onProgress?.({ uploadedBytes: offset, totalBytes: zip.byteLength, phase: "chunk" });
       }
       onProgress?.({ uploadedBytes: zip.byteLength, totalBytes: zip.byteLength, phase: "complete" });
-      const complete = await apiRequest(origin, bearerToken, {
+      const complete = await apiRequest(origin, sessionToken, {
         path: `uploads/${init.uploadId}/complete`,
         method: "POST",
         headers: siteHeaders({ "X-Langscape-Metadata": encodedMetadata }),
@@ -531,7 +481,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       return publicUrl(complete?.url);
     },
     async syncManifest(manifest: VaultManifest): Promise<void> {
-      await apiRequest(origin, bearerToken, {
+      await apiRequest(origin, sessionToken, {
         path: "site/manifest",
         method: "PUT",
         headers: siteHeaders(),
@@ -540,7 +490,7 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       });
     },
     async unpublish(): Promise<void> {
-      const result = await apiRequest(origin, bearerToken, {
+      const result = await apiRequest(origin, sessionToken, {
         path: "site",
         method: "DELETE",
         headers: siteHeaders(),
@@ -550,36 +500,6 @@ function buildPublisher(origin: string, auth: PublisherAuth, site: Site) {
       site.listed = false;
     },
   };
-}
-
-export async function connectPublisher(app: App, endpoint: string, invite: string) {
-  const origin = publishingOrigin(endpoint);
-  const explicitInvite = invite.trim();
-  if (!explicitInvite) {
-    const accountSlug = savedAccountSiteSlug(app, origin);
-    const sessionToken = savedAccountSession(app, origin);
-    if (accountSlug && sessionToken) {
-      return await connectAccountSite(app, origin, accountSlug);
-    }
-  }
-  const token = explicitInvite || savedInvite(app, origin) || "";
-  if (!token || !/^[\x21-\x7e]+$/.test(token)) throw new Error(t("publish.missingInvite"));
-
-  const site = validateSite(await apiRequest(origin, token, { path: "site", method: "GET" }));
-  if (explicitInvite) app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, token }));
-  return buildPublisher(origin, { kind: "token", token }, site);
-}
-
-export async function claimPublisher(app: App, endpoint = DEFAULT_PUBLISH_ORIGIN) {
-  const origin = publishingOrigin(endpoint);
-  const result = await apiRequest(origin, null, { path: "claim", method: "POST" });
-  const token = result?.token;
-  if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) {
-    throw new Error(t("publish.invalidResponse"));
-  }
-  const site = validateSite(result?.site);
-  app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, token }));
-  return buildPublisher(origin, { kind: "token", token }, site);
 }
 
 export async function exchangeAuthCode(app: App, endpoint: string, code: string): Promise<AccountState> {
@@ -642,8 +562,8 @@ export async function connectAccountSite(app: App, endpoint: string, slug: strin
     method: "GET",
     headers: { "X-Langscape-Site": slug },
   }));
-  app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, slug: site.slug, mode: "account" }));
-  return buildPublisher(origin, { kind: "account", sessionToken, app }, site);
+  app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, slug: site.slug }));
+  return buildPublisher(origin, sessionToken, app, site);
 }
 
 export async function createAccountSite(
@@ -659,30 +579,10 @@ export async function createAccountSite(
   });
   const site = validateSite(result?.site);
   const state = validateAccountState(result);
-  app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, slug: site.slug, mode: "account" }));
+  app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, slug: site.slug }));
   return {
-    publisher: buildPublisher(origin, { kind: "account", sessionToken, app }, site),
+    publisher: buildPublisher(origin, sessionToken, app, site),
     state,
-  };
-}
-
-export async function linkSiteToAccount(
-  app: App,
-  endpoint: string,
-  siteToken: string
-): Promise<{ site: Site; state: AccountState }> {
-  const origin = publishingOrigin(endpoint);
-  const sessionToken = savedAccountSession(app, origin);
-  if (!sessionToken) throw new Error(t("publish.authSignInRequired"));
-  const result = await apiRequest(origin, sessionToken, {
-    path: "account/sites/link",
-    method: "POST",
-    body: JSON.stringify({ siteToken }),
-    contentType: "application/json",
-  });
-  return {
-    site: validateSite(result?.site),
-    state: validateAccountState(result),
   };
 }
 
@@ -752,16 +652,13 @@ export async function createWebHandoffUrl(
 ): Promise<string> {
   const origin = publishingOrigin(endpoint);
   const sessionToken = savedAccountSession(app, origin);
+  if (!sessionToken) return publishSettingsUrl(origin);
   const accountSlug = savedAccountSiteSlug(app, origin);
-  const inviteToken = savedInvite(app, origin);
-
-  const bearerToken = sessionToken || inviteToken;
-  if (!bearerToken) return publishSettingsUrl(origin);
 
   const headers: Record<string, string> = {};
-  if (sessionToken && accountSlug) headers["X-Langscape-Site"] = accountSlug;
+  if (accountSlug) headers["X-Langscape-Site"] = accountSlug;
 
-  const result = await apiRequest(origin, bearerToken, {
+  const result = await apiRequest(origin, sessionToken, {
     path: "web/handoff",
     method: "POST",
     headers,
@@ -772,9 +669,11 @@ export async function createWebHandoffUrl(
   return publicUrl(result?.url);
 }
 
-export type WebHandoffResult =
-  | { mode: "account"; slug: string; state: AccountState }
-  | { mode: "site"; slug: string; site: Site };
+export interface WebHandoffResult {
+  mode: "account";
+  slug: string;
+  state: AccountState;
+}
 
 export async function exchangeWebHandoffCode(
   app: App,
@@ -790,34 +689,25 @@ export async function exchangeWebHandoffCode(
     body: JSON.stringify({ code: cleaned }),
     contentType: "application/json",
   });
-  if (result?.mode === "account") {
-    const sessionToken = result?.sessionToken;
-    if (typeof sessionToken !== "string" || !/^lsa_[a-f0-9]{64}$/.test(sessionToken)) {
-      throw new Error(t("publish.invalidResponse"));
-    }
-    const state = validateAccountState(result);
-    saveAccountSession(app, origin, sessionToken);
-    const chosenSlug = typeof result.slug === "string" && result.slug
-      ? result.slug
-      : (state.sites.length === 1 ? state.sites[0].slug : "");
-    if (chosenSlug) {
-      app.secretStorage?.setSecret?.(
-        SECRET_ID,
-        JSON.stringify({ endpoint: origin, slug: chosenSlug, mode: "account" }),
-      );
-    }
-    return { mode: "account", slug: chosenSlug, state };
+  if (result?.mode !== "account") {
+    throw new Error(t("publish.invalidResponse"));
   }
-  if (result?.mode === "site") {
-    const siteToken = result?.siteToken;
-    if (typeof siteToken !== "string" || !/^[a-f0-9]{64}$/.test(siteToken)) {
-      throw new Error(t("publish.invalidResponse"));
-    }
-    const site = validateSite(result?.site);
-    app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, token: siteToken }));
-    return { mode: "site", slug: site.slug, site };
+  const sessionToken = result?.sessionToken;
+  if (typeof sessionToken !== "string" || !/^lsa_[a-f0-9]{64}$/.test(sessionToken)) {
+    throw new Error(t("publish.invalidResponse"));
   }
-  throw new Error(t("publish.invalidResponse"));
+  const state = validateAccountState(result);
+  saveAccountSession(app, origin, sessionToken);
+  const chosenSlug = typeof result.slug === "string" && result.slug
+    ? result.slug
+    : (state.sites.length === 1 ? state.sites[0].slug : "");
+  if (chosenSlug) {
+    app.secretStorage?.setSecret?.(
+      SECRET_ID,
+      JSON.stringify({ endpoint: origin, slug: chosenSlug }),
+    );
+  }
+  return { mode: "account", slug: chosenSlug, state };
 }
 
 export type Publisher = ReturnType<typeof buildPublisher>;

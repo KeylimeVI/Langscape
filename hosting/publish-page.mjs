@@ -1155,47 +1155,14 @@ ${ATREIDES_SAND_CANVAS_JS}
     if (providers.discord) {
       buttons.push(makeOrbitBtn(el('a', { class: 'btn btn-primary', href: '/auth/discord/start?flow=web', text: 'Sign in with Discord' })));
     }
-    buttons.push(makeOrbitBtn(el('button', {
-      class: 'btn btn-gold',
-      type: 'button',
-      text: 'Start free site without an account',
-      onclick: async (e) => {
-        e.currentTarget.disabled = true;
-        try {
-          const res = await api('/api/web/claim', { method: 'POST' });
-          selectedSlug = res.site?.slug || '';
-          banner = { kind: 'ok', text: 'Free site created. Click Connect to Obsidian to link your vault.' };
-          await loadState(true);
-        } catch (err) { setBanner('err', err.message); }
-      },
-    })));
-
-    const tokenInput = el('input', { type: 'password', placeholder: '64-character recovery token', autocomplete: 'off' });
     return el('div', {}, [
       renderBanner(),
       el('section', { class: 'card welcome-card' }, [
         el('h1', { text: 'Publish Settings' }),
-        el('p', { class: 'lead', text: 'Configure your published vaults, themes, and site address. Click Update in Obsidian whenever your notes change.' }),
-        el('div', { class: 'auth-stack' }, buttons),
-        el('details', { class: 'subtle' }, [
-          el('summary', { text: 'Use a site recovery token' }),
-          el('div', { class: 'inline-row' }, [
-            tokenInput,
-            el('button', {
-              class: 'btn btn-sm',
-              type: 'button',
-              text: 'Open',
-              onclick: async () => {
-                try {
-                  const res = await api('/api/web/token-login', { method: 'POST', body: { token: tokenInput.value.trim() } });
-                  selectedSlug = res.site?.slug || '';
-                  banner = { kind: 'ok', text: 'Connected to ' + selectedSlug + '.' };
-                  await loadState(true);
-                } catch (err) { setBanner('err', err.message); }
-              },
-            }),
-          ]),
-        ]),
+        el('p', { class: 'lead', text: 'Sign in with Google or Discord to manage your published vaults, themes, and site address. Click Update in Obsidian whenever your notes change.' }),
+        buttons.length
+          ? el('div', { class: 'auth-stack' }, buttons)
+          : el('p', { class: 'help', text: 'Sign-in providers are not configured on this server yet.' }),
       ]),
     ]);
   }
@@ -1253,7 +1220,7 @@ ${ATREIDES_SAND_CANVAS_JS}
     const sites = state.sites || [];
     const site = state.activeSite;
 
-    const switcherRow = account ? el('div', { class: 'site-switcher' }, [
+    const switcherRow = el('div', { class: 'site-switcher' }, [
       sites.length
         ? el('select', {
             'aria-label': 'Select site',
@@ -1290,7 +1257,7 @@ ${ATREIDES_SAND_CANVAS_JS}
           } catch (err) { setBanner('err', err.message); }
         },
       }),
-    ]) : null;
+    ]);
 
     if (!site) {
       return el('section', { class: 'card site-header' }, [
@@ -2083,80 +2050,6 @@ ${ATREIDES_SAND_CANVAS_JS}
         }
       }
 
-      const linkTokenInput = el('input', { type: 'password', placeholder: '64-hex site token', autocomplete: 'off' });
-      blocks.push(el('div', { class: 'section-block' }, [
-        el('details', { class: 'subtle', style: 'margin-top:0;padding-top:0;border-top:none' }, [
-          el('summary', { text: 'Link an existing site token' }),
-          el('div', { class: 'inline-row' }, [
-            linkTokenInput,
-            el('button', {
-              class: 'btn btn-sm',
-              type: 'button',
-              text: 'Link',
-              onclick: async () => {
-                try {
-                  const res = await api('/api/account/sites/link', { method: 'POST', body: { siteToken: linkTokenInput.value.trim() } });
-                  selectedSlug = res.site.slug;
-                  banner = { kind: 'ok', text: 'Linked ' + res.site.slug + '.' };
-                  await loadState(true);
-                } catch (err) { setBanner('err', err.message); }
-              },
-            }),
-          ]),
-        ]),
-      ]));
-    } else if (site) {
-      const isPro = site.plan === 'paid';
-      const billing = site.billing || {};
-      const authLinks = [];
-      if (providers.google) authLinks.push(el('a', { class: 'btn btn-primary btn-sm', href: '/auth/google/start?flow=web', text: 'Sign in with Google' }));
-      if (providers.discord) authLinks.push(el('a', { class: 'btn btn-primary btn-sm', href: '/auth/discord/start?flow=web', text: 'Sign in with Discord' }));
-      authLinks.push(el('button', {
-        class: 'btn btn-ghost btn-sm',
-        type: 'button',
-        text: 'Sign out',
-        onclick: async () => {
-          await api('/api/web/logout', { method: 'POST' }).catch(() => {});
-          selectedSlug = '';
-          obsidianBridge = null;
-          await loadState();
-        },
-      }));
-      blocks.push(el('div', { class: 'section-block' }, [
-        el('p', { class: 'help', style: 'margin-bottom:12px', text: 'Signed in with a single-site session. Link Google or Discord to manage up to 10 vaults.' }),
-        el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, authLinks),
-      ]));
-      if (billing.enabled && !isPro) {
-        blocks.push(el('div', { class: 'section-block' }, [
-          el('h2', { class: 'section-title', text: 'Upgrade This Site' }),
-          el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
-            el('button', {
-              class: 'btn btn-primary btn-sm',
-              type: 'button',
-              text: '$3 / month',
-              onclick: async (e) => {
-                e.currentTarget.disabled = true;
-                try {
-                  const res = await api('/api/billing/checkout', { method: 'POST', headers: { 'X-Langscape-Site': site.slug }, body: { interval: 'month', fromWeb: true } });
-                  window.location.href = res.url;
-                } catch (err) { e.currentTarget.disabled = false; setBanner('err', err.message); }
-              },
-            }),
-            el('button', {
-              class: 'btn btn-gold btn-sm',
-              type: 'button',
-              text: '$24 / year (save 33%)',
-              onclick: async (e) => {
-                e.currentTarget.disabled = true;
-                try {
-                  const res = await api('/api/billing/checkout', { method: 'POST', headers: { 'X-Langscape-Site': site.slug }, body: { interval: 'year', fromWeb: true } });
-                  window.location.href = res.url;
-                } catch (err) { e.currentTarget.disabled = false; setBanner('err', err.message); }
-              },
-            }),
-          ]),
-        ]));
-      }
     }
 
     if (site) {
@@ -2179,7 +2072,7 @@ ${ATREIDES_SAND_CANVAS_JS}
               } catch (err) { e.currentTarget.disabled = false; setBanner('err', err.message); }
             },
           }),
-          account ? el('button', {
+          el('button', {
             class: 'btn btn-ghost btn-sm',
             type: 'button',
             text: 'Delete site',
@@ -2194,7 +2087,7 @@ ${ATREIDES_SAND_CANVAS_JS}
                 await loadState(true);
               } catch (err) { e.currentTarget.disabled = false; setBanner('err', err.message); }
             },
-          }) : null,
+          }),
         ]),
       ]));
     }
@@ -2206,7 +2099,7 @@ ${ATREIDES_SAND_CANVAS_JS}
     if (topbarUser) {
       topbarUser.replaceChildren();
       if (state?.authenticated) {
-        const isPro = (state.account?.plan || state.activeSite?.plan) === 'paid';
+        const isPro = state.account?.plan === 'paid';
         topbarUser.appendChild(el('span', { class: isPro ? 'badge badge-pro' : 'badge', text: isPro ? 'Pro' : 'Free' }));
       }
     }
