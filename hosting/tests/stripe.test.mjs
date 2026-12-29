@@ -310,6 +310,8 @@ test('billing landing pages render on CATALOGUE_ORIGIN with noindex and strict C
     assert.match(res.headers.get('Content-Security-Policy'), /default-src 'none'/);
     const html = await res.text();
     assert.match(html, /Obsidian/);
+    assert.match(html, /class="sand-haze"/);
+    assert.match(html, /class="sand-drift"/);
   }
   // Never exposed on SITES_ORIGIN
   const onSites = await serve(new Request(env.SITES_ORIGIN + '/billing/success'), env, async () => new Response());

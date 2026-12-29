@@ -654,4 +654,7 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(atreidesCss.includes('width: 376px;'));
   assert(atreidesCss.includes('at-banner-fall-near'));
   assert(atreidesCss.includes('at-banner-fall-far'));
+  assert(atreidesCss.includes('at-sand-veil-a'));
+  assert(atreidesCss.includes('at-sand-veil-b'));
+  assert(atreidesCss.includes('at-dust-drift'));
 });

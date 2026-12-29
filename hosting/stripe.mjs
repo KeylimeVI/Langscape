@@ -1,6 +1,14 @@
 import { Problem } from './archive.mjs';
 
-import { ATREIDES_ORBIT_BTN_CSS, lamAlifSvg, orbitButtonSvg } from './brand-mark.mjs';
+import {
+  ATREIDES_ORBIT_BTN_CSS,
+  ATREIDES_SAND_CSS_PARTICLES_CSS,
+  ATREIDES_SAND_HAZE_CSS,
+  ATREIDES_SAND_HTML,
+  ATREIDES_SAND_TOKENS_DARK_CSS,
+  lamAlifSvg,
+  orbitButtonSvg,
+} from './brand-mark.mjs';
 import { ATREIDES_FONT_FACES_CSS, ATREIDES_FONT_PRELOADS } from './ui-fonts.mjs';
 
 const STRIPE_API_BASE = 'https://api.stripe.com/v1';
@@ -259,12 +267,14 @@ export function billingLandingPage(pathname) {
 ${ATREIDES_FONT_PRELOADS}
 <style>
 ${ATREIDES_FONT_FACES_CSS}
-:root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+:root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;${ATREIDES_SAND_TOKENS_DARK_CSS}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#050607;color:#d3cec3;
-background-image:radial-gradient(ellipse 72% 44rem at 22% 0%,#0c0e0f,transparent 72%),radial-gradient(ellipse 46% 36rem at 82% 10%,rgba(21,41,34,.55),transparent 74%)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
-main{max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
+background-image:radial-gradient(ellipse 72% 46rem at 24% 0%,#090a0b,#050607 52%,transparent 86%),radial-gradient(ellipse 52% 38rem at 82% 8%,rgba(18,34,28,.38),transparent 74%),radial-gradient(ellipse 82% 38rem at 28% 100%,var(--sand-floor),transparent 76%);background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
+main{position:relative;z-index:1;max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
+${ATREIDES_SAND_HAZE_CSS}
+${ATREIDES_SAND_CSS_PARTICLES_CSS}
 .kicker{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 .kicker svg{color:#c4b08b;flex:0 0 auto}
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
@@ -276,6 +286,7 @@ ${ATREIDES_ORBIT_BTN_CSS}
 </style>
 </head>
 <body>
+${ATREIDES_SAND_HTML}
 <main>
 <p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${page.heading}</h1>

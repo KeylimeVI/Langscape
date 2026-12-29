@@ -100,6 +100,11 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
   assert.match(html, /Default Color Mode/);
   assert.match(html, /pub-banner-fall-near/);
   assert.match(html, /pub-banner-fall-far/);
+  assert.match(html, /class="sand-haze"/);
+  assert.match(html, /class="sand-drift"/);
+  assert.match(html, /at-sand-veil-a/);
+  assert.match(html, /--sand-floor:/);
+  assert.match(html, /mkStreak/);
   assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
 
   for (const fontFile of ['marcellus.woff2', 'inter.woff2', 'ibm-plex-mono.woff2']) {

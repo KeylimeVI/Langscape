@@ -89,6 +89,22 @@ export const ATREIDES_PRESET = {
   --at-line-strong: rgba(135, 109, 63, 0.5);
   --at-shadow: 0 8px 28px rgba(20, 23, 22, 0.07);
   --at-glow: 0 0 0 1px rgba(135, 109, 63, 0.35), 0 10px 26px rgba(29, 69, 56, 0.1);
+  --at-sand-floor: rgba(116, 110, 98, 0.06);
+  --at-sand-glow: rgba(116, 110, 98, 0.085);
+  --at-sand-glow-mid: rgba(102, 96, 86, 0.042);
+  --at-sand-side: rgba(108, 102, 92, 0.052);
+  --at-sand-veil-a1: rgba(112, 106, 95, 0.068);
+  --at-sand-veil-a2: rgba(98, 92, 82, 0.054);
+  --at-sand-veil-a3: rgba(116, 110, 98, 0.048);
+  --at-sand-veil-a4: rgba(90, 85, 76, 0.04);
+  --at-sand-veil-b1: rgba(120, 114, 102, 0.055);
+  --at-sand-veil-b2: rgba(92, 87, 78, 0.042);
+  --at-sand-veil-b3: rgba(106, 100, 90, 0.046);
+  --at-dust-cloud: rgba(102, 96, 86, 0.052);
+  --at-dust-cloud-deep: rgba(90, 85, 76, 0.058);
+  --at-dust-wisp: rgba(116, 110, 98, 0.042);
+  --at-dust-grain: rgba(90, 85, 76, 0.11);
+  --at-dust-grain-mid: rgba(116, 110, 98, 0.09);
   --at-source: #1d4538;
   --at-step: #876d3f;
   --at-stage: #a68852;
@@ -108,7 +124,7 @@ export const ATREIDES_PRESET = {
   --highlight: rgba(196, 176, 139, 0.13);
   --textHighlight: rgba(196, 176, 139, 0.24);
 
-  --at-bg-lift: #0c0e0f;
+  --at-bg-lift: #090a0b;
   --at-sheet: rgba(10, 11, 12, 0.94);
   --at-sidebar: rgba(8, 9, 10, 0.84);
   --at-surface: #0a0b0c;
@@ -126,6 +142,22 @@ export const ATREIDES_PRESET = {
   --at-line-strong: rgba(196, 176, 139, 0.42);
   --at-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
   --at-glow: 0 0 0 1px rgba(228, 215, 188, 0.38), 0 12px 30px rgba(0, 0, 0, 0.5);
+  --at-sand-floor: rgba(61, 59, 56, 0.08);
+  --at-sand-glow: rgba(69, 67, 64, 0.095);
+  --at-sand-glow-mid: rgba(44, 43, 41, 0.047);
+  --at-sand-side: rgba(58, 57, 55, 0.063);
+  --at-sand-veil-a1: rgba(74, 72, 69, 0.086);
+  --at-sand-veil-a2: rgba(56, 55, 53, 0.07);
+  --at-sand-veil-a3: rgba(70, 68, 65, 0.063);
+  --at-sand-veil-a4: rgba(52, 51, 49, 0.055);
+  --at-sand-veil-b1: rgba(78, 76, 72, 0.07);
+  --at-sand-veil-b2: rgba(50, 49, 47, 0.055);
+  --at-sand-veil-b3: rgba(68, 66, 63, 0.059);
+  --at-dust-cloud: rgba(62, 60, 57, 0.07);
+  --at-dust-cloud-deep: rgba(48, 47, 45, 0.08);
+  --at-dust-wisp: rgba(76, 74, 70, 0.055);
+  --at-dust-grain: rgba(90, 87, 81, 0.14);
+  --at-dust-grain-mid: rgba(76, 74, 70, 0.11);
   --at-source: #7ea394;
   --at-step: #c4b08b;
   --at-stage: #e4d7bc;
@@ -135,6 +167,7 @@ export const ATREIDES_PRESET = {
 html,
 body {
   background-color: var(--light);
+  overflow-x: clip;
 }
 
 .page {
@@ -147,11 +180,79 @@ body {
   font-size: 1rem;
   line-height: 1.72;
   -webkit-font-smoothing: antialiased;
-  /* Deep Atreides charcoal field with subtle ambient warmth */
+  /* Deep Atreides charcoal field with subtle pine-teal & charcoal-ash wash */
   background-image:
-    radial-gradient(ellipse 72% 44rem at 72% 0%, var(--at-bg-lift), transparent 72%),
-    radial-gradient(ellipse 42% 36rem at 16% 12%, var(--at-teal-banner), transparent 74%);
+    radial-gradient(ellipse 72% 46rem at 72% 0%, var(--at-bg-lift), var(--light) 52%, transparent 86%),
+    radial-gradient(ellipse 42% 36rem at 16% 12%, var(--at-teal-banner), transparent 74%),
+    radial-gradient(ellipse 82% 38rem at 28% 100%, var(--at-sand-floor), transparent 76%);
   background-attachment: fixed;
+}
+
+/* Unobtrusive dark charcoal-ash haze & drifting fine dust layers matching langscape.dev */
+@keyframes at-sand-veil-a {
+  from { transform: translate3d(-3.5%, 1.5%, 0); }
+  to { transform: translate3d(3.5%, -1.5%, 0); }
+}
+
+@keyframes at-sand-veil-b {
+  from { transform: translate3d(3%, -1.2%, 0); }
+  to { transform: translate3d(-3%, 1.8%, 0); }
+}
+
+@keyframes at-dust-drift {
+  from { transform: rotate(-7.5deg) translate3d(0, 0, 0); }
+  to { transform: rotate(-7.5deg) translate3d(420px, 0, 0); }
+}
+
+html::before,
+html::after {
+  content: "";
+  position: fixed;
+  inset: -24%;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+html::before {
+  background:
+    radial-gradient(ellipse 96% 46% at 54% 92%, var(--at-sand-glow) 0%, var(--at-sand-glow-mid) 48%, transparent 76%),
+    radial-gradient(ellipse 68% 36% at 14% 64%, var(--at-sand-side) 0%, transparent 72%),
+    radial-gradient(ellipse 60% 28% at 24% 72%, var(--at-sand-veil-a1) 0%, transparent 70%),
+    radial-gradient(ellipse 52% 24% at 76% 34%, var(--at-sand-veil-a2) 0%, transparent 72%),
+    linear-gradient(104deg, transparent 10%, var(--at-sand-veil-a3) 36%, transparent 55%, var(--at-sand-veil-a4) 74%, transparent 94%);
+  animation: at-sand-veil-a 52s ease-in-out infinite alternate;
+}
+
+html::after {
+  background:
+    radial-gradient(ellipse 56% 26% at 68% 82%, var(--at-sand-veil-b1) 0%, transparent 68%),
+    radial-gradient(ellipse 50% 24% at 20% 28%, var(--at-sand-veil-b2) 0%, transparent 70%),
+    linear-gradient(112deg, transparent 16%, var(--at-sand-veil-b3) 46%, transparent 72%);
+  animation: at-sand-veil-b 78s ease-in-out infinite alternate;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: -34%;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+  background-repeat: repeat;
+  background-image:
+    radial-gradient(ellipse 130px 54px at 18% 72%, var(--at-dust-cloud) 0%, transparent 70%),
+    radial-gradient(ellipse 104px 42px at 74% 38%, var(--at-dust-cloud-deep) 0%, transparent 72%),
+    radial-gradient(ellipse 68px 6px at 42% 62%, var(--at-dust-wisp) 0%, transparent 70%),
+    radial-gradient(circle 1.4px at 17% 23%, var(--at-dust-grain) 0%, transparent 100%),
+    radial-gradient(circle 1.1px at 63% 71%, var(--at-dust-grain-mid) 0%, transparent 100%),
+    radial-gradient(circle 1.6px at 39% 54%, var(--at-dust-grain) 0%, transparent 100%),
+    radial-gradient(circle 1.0px at 82% 19%, var(--at-dust-grain-mid) 0%, transparent 100%),
+    radial-gradient(circle 1.3px at 28% 86%, var(--at-dust-grain) 0%, transparent 100%),
+    radial-gradient(ellipse 2.2px 1.1px at 51% 14%, var(--at-dust-grain) 0%, transparent 100%),
+    radial-gradient(ellipse 1.8px 0.9px at 11% 67%, var(--at-dust-grain-mid) 0%, transparent 100%);
+  background-size: 420px 311px, 210px 257px, 210px 193px, 420px 263px, 210px 197px, 140px 173px, 140px 149px, 105px 127px, 420px 229px, 210px 163px;
+  animation: at-dust-drift 26s linear infinite;
 }
 
 /* Animated Atreides gold lines streaming down the outsides of the pine-teal banner
@@ -987,6 +1088,11 @@ a.langscape-lash-chip:hover {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  html::before,
+  html::after,
+  body::after {
+    animation: none !important;
   }
   *,
   *::before,

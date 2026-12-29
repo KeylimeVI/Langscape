@@ -119,10 +119,15 @@ test('reports configured providers, serves legal pages, and redirects legacy /au
   const privacyHtml = await privacy.text();
   assert.match(privacyHtml, /Langscape Publish Privacy Policy/);
   assert.match(privacyHtml, /abuse@langscape\.dev/);
+  assert.match(privacyHtml, /class="sand-haze"/);
+  assert.match(privacyHtml, /class="sand-drift"/);
 
   const terms = await request('/terms');
   assert.equal(terms.status, 200);
-  assert.match(await terms.text(), /Up to 10 published vaults/);
+  const termsHtml = await terms.text();
+  assert.match(termsHtml, /Up to 10 published vaults/);
+  assert.match(termsHtml, /class="sand-haze"/);
+  assert.match(termsHtml, /class="sand-drift"/);
 
   // Catalogue footer links to Privacy and Terms
   const catalogueRes = await request('/');

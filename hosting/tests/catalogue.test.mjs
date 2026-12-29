@@ -19,6 +19,16 @@ test('renders a standalone accessible page with tags, unlinked folder labels and
   assert.match(html, /<time datetime="2026-01-02T00:00:00.000Z">Updated 2 Jan 2026<\/time>/);
   assert.match(html, /href="mailto:abuse\+test@example.org\?subject=[^"]*test-vault"/);
   assert.doesNotMatch(catalogue([{ ...site, tags: [], folders: [] }]), /mailto:|class="tags"|Featured folders/);
+  // House Atreides theme & charcoal-ash haze/dust background parity
+  assert.match(html, /#050607/);
+  assert.match(html, /#1a3129/);
+  assert.match(html, /#c4b08b/);
+  assert.match(html, /class="sand-haze"/);
+  assert.match(html, /class="sand-drift"/);
+  assert.match(html, /at-sand-veil-a/);
+  assert.match(html, /at-dust-grains/);
+  assert.match(html, /at-orbit-fx/);
+  assert.doesNotMatch(html, /#f8f5eb|#7a342c|122,\s*52,\s*44/i);
 });
 
 test('links featured folders only when the vault supplies a valid same-origin target', () => {
