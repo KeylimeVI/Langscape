@@ -1,10 +1,27 @@
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
-import { open, stat } from 'node:fs/promises';
+import { open, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { limitsForPlan, validBaseUrl, validPlan, validTitle } from './options.mjs';
 import { assertEnginePrepared, createBuildProject, runBuildChild } from './job.mjs';
+import { validateBuildOverride } from './input.mjs';
+
+const OVERRIDE_LIMIT = 65_536;
+const OVERRIDE_HEADER_LIMIT = Math.ceil(OVERRIDE_LIMIT / 3) * 4;
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function decodeBuildOverride(header) {
+  // Buffer's base64url decoder also accepts non-URL-safe characters and bad
+  // padding. Permit only canonical base64url, with or without its padding.
+  if (typeof header !== 'string' || !header.length || header.length > OVERRIDE_HEADER_LIMIT ||
+      !/^[A-Za-z0-9_-]+={0,2}$/.test(header)) throw new Error('Invalid override header');
+  const unpadded = header.replace(/=+$/, '');
+  const bytes = Buffer.from(header, 'base64url');
+  if (bytes.length > OVERRIDE_LIMIT || bytes.toString('base64url') !== unpadded ||
+      (unpadded !== header && header.length % 4 !== 0)) throw new Error('Invalid override header');
+  return validateBuildOverride(JSON.parse(utf8.decode(bytes)));
+}
 
 function fail(res, status, error) {
   if (res.headersSent || res.destroyed) return;
@@ -65,7 +82,7 @@ async function streamFileToResponse(filePath, fileSize, res, onSent) {
   }
 }
 
-async function runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy) {
+async function runBuild(req, res, baseUrl, pageTitle, plan, override, releaseBusy) {
   const limits = limitsForPlan(plan);
   const project = await createBuildProject();
   try {
@@ -76,6 +93,9 @@ async function runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy) {
       return fail(res, 413, plan === 'paid' ? 'Export exceeds 1 GiB.' : 'Export exceeds 10 MB.');
     }
     if (res.destroyed) return;
+    if (override !== null) {
+      await writeFile(join(project.dir, 'override.json'), JSON.stringify(override), { flag: 'wx' });
+    }
 
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -130,7 +150,9 @@ async function runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy) {
 
 export function createRunner() {
   let busy = false;
-  const server = createServer({ requestTimeout: 300_000, headersTimeout: 15_000 }, async (req, res) => {
+  // Leave room for the encoded override plus the ordinary request headers.
+  const server = createServer({ requestTimeout: 300_000, headersTimeout: 15_000,
+    maxHeaderSize: OVERRIDE_HEADER_LIMIT + 16 * 1024 }, async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end('{"ok":true}');
@@ -160,10 +182,18 @@ export function createRunner() {
     if (Number(req.headers['content-length']) > limits.inputLimit) {
       return fail(res, 413, plan === 'paid' ? 'Export exceeds 1 GiB.' : 'Export exceeds 10 MB.');
     }
+    let override = null;
+    if (req.headers['x-langscape-override'] !== undefined) {
+      try {
+        override = decodeBuildOverride(req.headers['x-langscape-override']);
+      } catch {
+        return fail(res, 400, 'Invalid build override.');
+      }
+    }
     busy = true;
     const releaseBusy = () => { busy = false; };
     try {
-      await runBuild(req, res, baseUrl, pageTitle, plan, releaseBusy);
+      await runBuild(req, res, baseUrl, pageTitle, plan, override, releaseBusy);
     } catch {
       releaseBusy();
       fail(res, 500, 'Site build unavailable.');

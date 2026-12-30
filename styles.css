@@ -4579,6 +4579,12 @@ body.langscape-v-dragging * {
   min-width: 0;
 }
 
+.langscape-publish-compact-select {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: var(--font-ui-small);
+}
+
 .langscape-publish-compact-link {
   font-weight: var(--font-medium);
   word-break: break-all;

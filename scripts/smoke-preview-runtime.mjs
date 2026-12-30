@@ -91,6 +91,7 @@ async function requireRuntime(root, platform) {
     'hosting/runner/gloss/LICENSE',
     'hosting/runner/homepage.mjs',
     'hosting/runner/syntax-trees.mjs',
+    'hosting/runner/visibility.mjs',
     'hosting/runner/themes/registry.mjs',
     'hosting/runner/themes/assets/a-marcellus.woff2',
     'hosting/runner/themes/assets/b-carina-nebula.webp',

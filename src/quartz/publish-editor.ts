@@ -8,7 +8,7 @@ import {
   planQuartzExport,
   quartzArchive,
   readPublishConfig,
-  selectQuartzFiles,
+  selectVisibleQuartzFiles,
   type QuartzExport,
   type ThemeArchiveOptions,
 } from "./export";
@@ -21,6 +21,7 @@ import {
   savedAccountSession,
   savedAccountSiteSlug,
   savedEndpoint,
+  type AccountSiteSummary,
   type Publisher,
   type Site,
   type SiteMetadata,
@@ -82,6 +83,7 @@ function buildVaultManifest(plan: QuartzExport, images: TFile[]): VaultManifest 
   const allFiles = [...plan.notes, ...plan.views];
   return {
     notes: plan.notes.map((n) => n.path).sort(),
+    views: plan.views.map((v) => v.path).sort(),
     folders: folderPaths(allFiles),
     images: images.map((f) => f.path).sort(),
   };
@@ -90,13 +92,6 @@ function buildVaultManifest(plan: QuartzExport, images: TFile[]): VaultManifest 
 function defaultSiteTitle(app: App): string {
   const vaultName = (app.vault.getName?.() ?? "").trim();
   return (vaultName || "Langscape").slice(0, 80);
-}
-
-function filterValidFeaturedFolders(plan: QuartzExport, folders: string[]): string[] {
-  const activeFiles = [...plan.notes, ...plan.views];
-  return folders.filter((folder) =>
-    activeFiles.some((file) => file.path.startsWith(`${folder}/`))
-  );
 }
 
 export function renderPublishPanel(
@@ -116,6 +111,7 @@ export function renderPublishPanel(
   let updating = false;
   let loading = false;
   let publisher: Publisher | null = null;
+  let accountSites: AccountSiteSummary[] = [];
   let statusText = "";
   let previewUrl = "";
   let statusError = false;
@@ -150,6 +146,24 @@ export function renderPublishPanel(
 
     if (publisher) {
       const { site } = publisher;
+      if (accountSites.length > 1) {
+        const select = siteRow.createEl("select", {
+          cls: "dropdown langscape-publish-compact-select",
+          attr: { "aria-label": t("publish.siteSelect") },
+        });
+        for (const s of accountSites) {
+          const option = select.createEl("option", {
+            text: `${s.title || s.slug} (/sites/${s.slug})`,
+            attr: { value: s.slug },
+          });
+          if (s.slug === site.slug) option.selected = true;
+        }
+        select.value = site.slug;
+        select.disabled = busy || loading;
+        select.addEventListener("change", () => {
+          void switchSite(select.value);
+        });
+      }
       siteRow.createEl("a", {
         cls: "langscape-publish-compact-link",
         text: site.url,
@@ -203,12 +217,14 @@ export function renderPublishPanel(
     ]);
     const manifest = buildVaultManifest(plan, images);
 
+    let include = site?.include;
     let exclude = site?.exclude ?? [];
     let homepage = site?.homepage ?? "";
     let showProperties = site ? site.showProperties !== false : true;
     let fallbackTitle = "";
 
     if (!site || !site.settingsUpdated) {
+      if (include === undefined) include = ["*"];
       try {
         const localCfg = await readPublishConfig(app);
         if (!exclude.length && localCfg.exclude.length) exclude = localCfg.exclude;
@@ -221,7 +237,7 @@ export function renderPublishPanel(
       }
     }
 
-    const selected = selectQuartzFiles(plan, [], exclude);
+    const selected = selectVisibleQuartzFiles(plan, include, exclude);
     const totalFiles = selected.notes.length + selected.media.length + selected.views.length +
       selected.fonts.length + selected.assets.length;
     if (!totalFiles) {
@@ -270,6 +286,7 @@ export function renderPublishPanel(
     const endpoint = origin();
     if (!savedAccountSession(app, endpoint)) {
       publisher = null;
+      accountSites = [];
       loading = false;
       render();
       return;
@@ -281,34 +298,45 @@ export function renderPublishPanel(
     render();
 
     try {
-      const savedSlug = savedAccountSiteSlug(app, endpoint);
-      if (savedSlug) {
-        try {
-          publisher = await connectAccountSite(app, endpoint, savedSlug);
-        } catch (error) {
-          const accountState = await fetchAccountState(app, endpoint);
-          if (!accountState) {
-            disconnectPublisher(app);
-            publisher = null;
-          } else if (accountState.sites.length > 0 && accountState.sites[0].slug !== savedSlug) {
-            publisher = await connectAccountSite(app, endpoint, accountState.sites[0].slug);
-          } else if (accountState.sites.length === 0) {
-            disconnectPublisher(app);
-            publisher = null;
-          } else {
-            throw error;
-          }
-        }
+      const accountState = await fetchAccountState(app, endpoint);
+      if (!accountState) {
+        accountSites = [];
+        disconnectPublisher(app);
+        publisher = null;
       } else {
-        const accountState = await fetchAccountState(app, endpoint);
-        if (accountState && accountState.sites.length > 0) {
-          publisher = await connectAccountSite(app, endpoint, accountState.sites[0].slug);
+        accountSites = accountState.sites;
+        const savedSlug = savedAccountSiteSlug(app, endpoint);
+        const activeSlug = savedSlug && accountSites.some((s) => s.slug === savedSlug)
+          ? savedSlug
+          : accountSites[0]?.slug;
+        if (activeSlug) {
+          publisher = await connectAccountSite(app, endpoint, activeSlug);
         } else {
+          disconnectPublisher(app);
           publisher = null;
         }
       }
     } catch (error) {
       publisher = null;
+      accountSites = [];
+      statusText = describeError(error);
+      statusError = true;
+    } finally {
+      loading = false;
+      render();
+    }
+  };
+
+  const switchSite = async (nextSlug: string) => {
+    if (busy || loading || !nextSlug || nextSlug === publisher?.site.slug) return;
+    loading = true;
+    previewUrl = "";
+    statusText = "";
+    statusError = false;
+    render();
+    try {
+      publisher = await connectAccountSite(app, origin(), nextSlug);
+    } catch (error) {
       statusText = describeError(error);
       statusError = true;
     } finally {
@@ -397,7 +425,7 @@ export function renderPublishPanel(
       try {
         const active = publisher!;
         const site = await active.refreshSite();
-        const { zip, selected, manifest, title } = await packageVault(site);
+        const { zip, manifest, title } = await packageVault(site);
         await active.syncManifest(manifest).catch(() => {
           // Non-fatal: older servers or transient errors should not block publishing.
         });
@@ -407,7 +435,6 @@ export function renderPublishPanel(
           description: site.description || "",
           tags: site.tags || [],
           listed: Boolean(site.listed),
-          folders: site.listed ? filterValidFeaturedFolders(selected, site.folders || []) : [],
         };
 
         const onProgress = (progress: UploadProgress) => {
@@ -430,6 +457,12 @@ export function renderPublishPanel(
         const url = await active.upload("publish", zip, metadata, onProgress);
         site.url = url;
         site.published = true;
+        const summary = accountSites.find((s) => s.slug === site.slug);
+        if (summary) {
+          summary.url = url;
+          summary.title = title;
+          summary.published = true;
+        }
         statusText = t("publish.updatedNotice");
         statusError = false;
         new Notice(t("publish.updatedNotice"));

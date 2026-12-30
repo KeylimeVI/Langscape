@@ -62,6 +62,7 @@ before(async () => {
     '0004_stripe_billing.sql',
     '0005_accounts_and_oauth.sql',
     '0006_web_publish_settings.sql',
+    '0007_publish_overhaul.sql',
   ]) {
     const schema = await readFile(new URL(`../migrations/${migration}`, import.meta.url), 'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm, '').replaceAll('\n', ' ').replaceAll(';', ';\n').trim());

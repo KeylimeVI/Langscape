@@ -865,16 +865,148 @@ button.darkmode > .nightIcon { display: inline; animation: at-seal-turn 0.36s cu
 }
 .chip button:hover { color: var(--gold-bright); }
 
-.folder-checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 4px 10px;
-  max-height: 150px;
-  overflow-y: auto;
-  padding: 8px 10px;
+.vis-tree-box {
   border: 1px solid var(--line);
   border-radius: 2px;
   background: var(--surface-input);
+  overflow: hidden;
+}
+.vis-tree-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-alt);
+  flex-wrap: wrap;
+}
+.vis-tree-summary {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+.vis-tree-search {
+  flex: 1;
+  min-width: 150px;
+  max-width: 240px;
+  padding: 5px 8px !important;
+  font-size: 0.8rem !important;
+}
+.vis-tree-list {
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 6px 4px;
+}
+.vis-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 2px;
+  font-size: 0.85rem;
+  color: var(--ink-body);
+  transition: background-color 0.12s ease;
+}
+.vis-row:hover { background: var(--teal-tint); }
+.vis-row.is-root { font-weight: 500; color: var(--ink); }
+.vis-toggle {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gold);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  flex: 0 0 auto;
+}
+.vis-toggle:hover { color: var(--gold-bright); }
+.vis-toggle-spacer { width: 20px; height: 20px; flex: 0 0 auto; }
+.vis-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  font-family: var(--sans) !important;
+  font-size: 0.85rem !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: inherit !important;
+}
+.vis-check input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--gold);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.vis-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--gold);
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+.vis-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vis-count {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.vis-copy-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-alt);
+}
+.vis-copy-bar select { flex: 1; min-width: 160px; }
+
+.banner-upload-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.banner-preview {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 16 / 7;
+  border-radius: 2px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-input);
+  overflow: hidden;
+}
+.banner-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.promo-input {
+  font-family: var(--mono) !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 details.subtle {
@@ -922,6 +1054,7 @@ details.subtle[open] summary { margin-bottom: 12px; }
   gap: 12px;
   flex-wrap: wrap;
 }
+.save-bar[hidden] { display: none; }
 .save-hint { font-size: 0.84rem; color: var(--ink-body); }
 .save-actions { display: flex; gap: 8px; }
 
@@ -980,7 +1113,13 @@ ${ATREIDES_SAND_CANVAS_JS}
   let banner = null;
   let obsidianBridge = null;
   let dirty = false;
+  let savedSnapshot = '';
   let draft = null;
+  let rebuilding = false;
+  let bannerBusy = false;
+  let treeFilter = '';
+  let promoCodeInput = '';
+  const expandedFolders = new Set(['*']);
 
   const query = new URLSearchParams(window.location.search);
   const billingParam = query.get('billing');
@@ -1004,6 +1143,8 @@ ${ATREIDES_SAND_CANVAS_JS}
   function el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'hidden') { node.hidden = Boolean(v); continue; }
+      if (k === 'indeterminate') { node.indeterminate = Boolean(v); continue; }
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') node.className = v;
       else if (k === 'text') node.textContent = v;
@@ -1074,9 +1215,70 @@ ${ATREIDES_SAND_CANVAS_JS}
     catch { return new Date(ms).toISOString().slice(0, 10); }
   }
 
+  function ruleMatchDepth(rule, path) {
+    if (rule === '*') return 0;
+    if (rule === '/') return path.includes('/') ? -1 : 1;
+    if (rule.endsWith('/')) {
+      return path.startsWith(rule) ? rule.slice(0, -1).split('/').length * 2 : -1;
+    }
+    if (path === rule) return rule.split('/').length * 2 + 1;
+    if (path.startsWith(rule + '/')) return rule.split('/').length * 2;
+    return -1;
+  }
+
+  function rawPathVisible(path, include, exclude) {
+    let maxInc = -1;
+    for (const r of include) maxInc = Math.max(maxInc, ruleMatchDepth(r, path));
+    if (maxInc < 0) return false;
+    let maxExc = -1;
+    for (const r of exclude) maxExc = Math.max(maxExc, ruleMatchDepth(r, path));
+    return maxInc > maxExc;
+  }
+
+  function normalizeDraftVisibility(includeRaw, excludeRaw) {
+    let inc = [...new Set(Array.isArray(includeRaw) ? includeRaw : [])].sort();
+    let exc = [...new Set(Array.isArray(excludeRaw) ? excludeRaw : [])].sort();
+    if (!inc.length && !exc.includes('*')) inc = ['*'];
+    if (inc.length > 0) exc = exc.filter(r => r !== '*');
+    else if (!exc.includes('*')) exc = ['*', ...exc].sort();
+    return { include: inc, exclude: exc };
+  }
+
+  function canonicalDraft(d) {
+    if (!d) return '';
+    const vis = normalizeDraftVisibility(d.include, d.exclude);
+    return JSON.stringify({
+      slugInput: (d.slugInput || '').trim().toLowerCase(),
+      title: (d.title || '').trim(),
+      description: (d.description || '').trim(),
+      tags: (d.tagsText || '').split(',').map(s => s.trim()).filter(Boolean),
+      listed: Boolean(d.listed),
+      homepage: (d.homepage || '').trim(),
+      showProperties: Boolean(d.showProperties),
+      include: vis.include,
+      exclude: vis.exclude,
+      theme: {
+        preset: d.theme?.preset || '',
+        accentColor: (d.theme?.accentColor || '').trim(),
+        backgroundColor: (d.theme?.backgroundColor || '').trim(),
+        backgroundImage: d.theme?.backgroundImage || '',
+        customCss: d.theme?.customCss || '',
+        hideWatermark: Boolean(d.theme?.hideWatermark),
+        defaultMode: d.theme?.defaultMode || '',
+      },
+    });
+  }
+
+  function syncDirty() {
+    dirty = Boolean(draft && canonicalDraft(draft) !== savedSnapshot);
+    const bar = document.getElementById('save-bar');
+    if (bar) bar.hidden = !dirty;
+  }
+
   function initDraft(site) {
-    if (!site) { draft = null; dirty = false; return; }
+    if (!site) { draft = null; savedSnapshot = ''; dirty = false; return; }
     const theme = site.theme || {};
+    const vis = normalizeDraftVisibility(site.include, site.exclude);
     draft = {
       slug: site.slug,
       slugInput: site.slug,
@@ -1084,10 +1286,10 @@ ${ATREIDES_SAND_CANVAS_JS}
       description: site.description || '',
       tagsText: (site.tags || []).join(', '),
       listed: Boolean(site.listed),
-      folders: [...(site.folders || [])],
       homepage: site.homepage || '',
       showProperties: site.showProperties !== false,
-      exclude: [...(site.exclude || [])],
+      include: vis.include,
+      exclude: vis.exclude,
       theme: {
         preset: theme.preset || '',
         accentColor: theme.accentColor || '',
@@ -1098,6 +1300,7 @@ ${ATREIDES_SAND_CANVAS_JS}
         defaultMode: theme.defaultMode === 'light' || theme.defaultMode === 'dark' ? theme.defaultMode : '',
       },
     };
+    savedSnapshot = canonicalDraft(draft);
     dirty = false;
   }
 
@@ -1111,6 +1314,7 @@ ${ATREIDES_SAND_CANVAS_JS}
         initDraft(state.activeSite);
       } else {
         draft = null;
+        savedSnapshot = '';
         dirty = false;
       }
     } catch (err) {
@@ -1126,10 +1330,7 @@ ${ATREIDES_SAND_CANVAS_JS}
   }
 
   function markDirty() {
-    if (dirty) return;
-    dirty = true;
-    const bar = document.getElementById('save-bar');
-    if (bar) bar.hidden = false;
+    syncDirty();
   }
 
   function renderBanner() {
@@ -1167,23 +1368,28 @@ ${ATREIDES_SAND_CANVAS_JS}
     ]);
   }
 
-  async function saveAllSettings(btn) {
+  async function saveAllSettings(btn, opts = {}) {
     const site = state.activeSite;
-    if (!site || !draft) return;
+    if (!site || !draft) return null;
     const isPro = site.plan === 'paid';
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
     try {
       const tags = draft.tagsText.split(',').map(s => s.trim()).filter(Boolean);
+      const vis = normalizeDraftVisibility(draft.include, draft.exclude);
       const body = {
         title: draft.title.trim() || site.slug,
         description: draft.description.trim(),
         tags,
         listed: draft.listed,
-        folders: draft.listed ? draft.folders : [],
         homepage: draft.homepage.trim(),
         showProperties: draft.showProperties,
-        exclude: draft.exclude,
+        include: vis.include,
+        exclude: vis.exclude,
       };
+      if (isPro) {
+        const nextSlug = draft.slugInput.trim().toLowerCase();
+        if (nextSlug && nextSlug !== site.slug) body.slug = nextSlug;
+      }
       if (isPro) {
         body.theme = draft.theme;
       } else {
@@ -1197,21 +1403,86 @@ ${ATREIDES_SAND_CANVAS_JS}
           defaultMode: draft.theme.defaultMode || '',
         };
       }
+      const oldSlug = site.slug;
       const updated = await api('/api/site', {
         method: 'PATCH',
-        headers: { 'X-Langscape-Site': site.slug },
+        headers: { 'X-Langscape-Site': oldSlug },
         body,
       });
+      if (updated.slug !== oldSlug) {
+        selectedSlug = updated.slug;
+        obsidianBridge = null;
+        const u = new URL(window.location.href);
+        if (u.searchParams.has('site')) {
+          u.searchParams.set('site', updated.slug);
+          window.history.replaceState({}, '', u.pathname + u.search);
+        }
+      }
       state.activeSite = updated;
       if (Array.isArray(state.sites)) {
-        const item = state.sites.find(s => s.slug === updated.slug);
-        if (item) { item.title = updated.title || updated.slug; item.listed = updated.listed; }
+        const item = state.sites.find(s => s.slug === oldSlug || s.slug === updated.slug);
+        if (item) {
+          item.slug = updated.slug;
+          item.url = updated.url;
+          item.title = updated.title || updated.slug;
+          item.listed = updated.listed;
+        }
       }
       initDraft(updated);
-      setBanner('ok', 'Saved. Click Update in Obsidian to publish with these settings.');
+      if (!opts.silent) {
+        setBanner(
+          'ok',
+          updated.hasSource
+            ? 'Settings saved. Click Update to rebuild your live site, or Update in Obsidian if your notes changed.'
+            : 'Settings saved. Click Update in Obsidian to publish with these settings.',
+        );
+      }
+      return updated;
     } catch (err) {
-      btn.disabled = false;
+      if (btn) btn.disabled = false;
       setBanner('err', err.message);
+      if (opts.rethrow) throw err;
+      return null;
+    }
+  }
+
+  async function updateSiteNow() {
+    if (rebuilding || !state?.activeSite) return;
+    if (!state.activeSite.hasSource) {
+      setBanner('info', 'Publish once from Obsidian first so Langscape has your vault notes to rebuild from.');
+      return;
+    }
+    rebuilding = true;
+    render();
+    try {
+      if (dirty) {
+        await saveAllSettings(null, { silent: true, rethrow: true });
+      }
+      const site = state.activeSite;
+      const res = await api('/api/site/rebuild', {
+        method: 'POST',
+        headers: { 'X-Langscape-Site': site.slug },
+      });
+      if (res.site) {
+        state.activeSite = res.site;
+        if (Array.isArray(state.sites)) {
+          const item = state.sites.find(s => s.slug === res.site.slug);
+          if (item) {
+            item.title = res.site.title || res.site.slug;
+            item.published = true;
+            item.updated = res.site.updated;
+            item.hasSource = Boolean(res.site.hasSource);
+          }
+        }
+        initDraft(res.site);
+      }
+      banner = { kind: 'ok', text: 'Site updated and live at ' + (res.url || site.url) };
+    } catch (err) {
+      banner = { kind: 'err', text: err.message || 'Could not update site.' };
+    } finally {
+      rebuilding = false;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }
 
@@ -1319,7 +1590,17 @@ ${ATREIDES_SAND_CANVAS_JS}
         ]),
         el('div', { class: 'site-actions' }, [
           el('button', {
-            class: 'btn btn-primary btn-sm',
+            class: site.hasSource ? 'btn btn-primary btn-sm' : 'btn btn-sm',
+            type: 'button',
+            disabled: rebuilding || !site.hasSource,
+            title: site.hasSource
+              ? 'Rebuild your live site with your latest settings'
+              : 'Publish once from Obsidian first to enable web updates',
+            text: rebuilding ? 'Updating…' : 'Update',
+            onclick: () => updateSiteNow(),
+          }),
+          el('button', {
+            class: site.hasSource ? 'btn btn-sm' : 'btn btn-primary btn-sm',
             type: 'button',
             text: 'Connect to Obsidian',
             onclick: async (e) => {
@@ -1332,27 +1613,148 @@ ${ATREIDES_SAND_CANVAS_JS}
               } catch (err) { setBanner('err', err.message); }
             },
           }),
-          site.published ? el('a', { class: 'btn btn-sm', href: site.url, target: '_blank', rel: 'noopener noreferrer', text: 'Visit ↗' }) : null,
         ]),
       ]),
       bridgeNode,
     ]);
   }
 
+  function buildVisibilityTree(manifest, include, exclude) {
+    const rootNode = { id: '*', name: 'Vault root', path: '', isRoot: true, isFolder: true, folderMap: new Map(), files: new Set() };
+    const ensureFolder = (folderPath) => {
+      if (!folderPath) return rootNode;
+      const parts = folderPath.split('/').filter(Boolean);
+      let cur = rootNode;
+      let acc = '';
+      for (const part of parts) {
+        acc = acc ? (acc + '/' + part) : part;
+        if (!cur.folderMap.has(part)) {
+          cur.folderMap.set(part, { id: acc + '/', name: part, path: acc, isRoot: false, isFolder: true, folderMap: new Map(), files: new Set() });
+        }
+        cur = cur.folderMap.get(part);
+      }
+      return cur;
+    };
+    const addFile = (filePath) => {
+      if (!filePath || filePath === '*' || filePath === '/') return;
+      const idx = filePath.lastIndexOf('/');
+      const dir = idx === -1 ? '' : filePath.slice(0, idx);
+      const parent = ensureFolder(dir);
+      parent.files.add(filePath);
+    };
+    for (const f of (manifest.folders || [])) ensureFolder(f);
+    for (const n of (manifest.notes || [])) addFile(n);
+    for (const v of (manifest.views || [])) addFile(v);
+    for (const rule of [...include, ...exclude]) {
+      if (!rule || rule === '*' || rule === '/') continue;
+      if (rule.endsWith('/')) ensureFolder(rule.slice(0, -1));
+      else addFile(rule);
+    }
+    const finalize = (node) => {
+      const childFolders = [...node.folderMap.values()].sort((a, b) => a.name.localeCompare(b.name)).map(finalize);
+      const childFiles = [...node.files].sort((a, b) => a.localeCompare(b)).map(fp => {
+        const idx = fp.lastIndexOf('/');
+        return { id: fp, name: idx === -1 ? fp : fp.slice(idx + 1), path: fp, isRoot: false, isFolder: false, children: [] };
+      });
+      return { id: node.id, name: node.name, path: node.path, isRoot: node.isRoot, isFolder: true, children: [...childFolders, ...childFiles] };
+    };
+    return finalize(rootNode);
+  }
+
+  function computeTreeState(node, include, exclude, stateMap) {
+    if (!node.isFolder) {
+      const vis = rawPathVisible(node.path, include, exclude);
+      const res = { total: 1, visible: vis ? 1 : 0, state: vis ? 'checked' : 'unchecked' };
+      stateMap.set(node.id, res);
+      return res;
+    }
+    let total = 0;
+    let visible = 0;
+    for (const child of node.children) {
+      const cs = computeTreeState(child, include, exclude, stateMap);
+      total += cs.total;
+      visible += cs.visible;
+    }
+    let st;
+    if (total === 0) {
+      const probe = node.isRoot ? '__probe__' : (node.path + '/__probe__');
+      st = rawPathVisible(probe, include, exclude) ? 'checked' : 'unchecked';
+    } else if (visible === 0) {
+      st = 'unchecked';
+    } else if (visible === total) {
+      st = 'checked';
+    } else {
+      st = 'indeterminate';
+    }
+    const res = { total, visible, state: st };
+    stateMap.set(node.id, res);
+    return res;
+  }
+
+  function toggleVisibilityNode(node, wantChecked) {
+    if (!draft) return;
+    if (node.isRoot) {
+      draft.include = wantChecked ? ['*'] : [];
+      draft.exclude = wantChecked ? [] : ['*'];
+      syncDirty();
+      render();
+      return;
+    }
+    const prefix = node.isFolder ? (node.path + '/') : '';
+    const matchesSubtree = (r) => node.isFolder
+      ? (r === prefix || r === node.path || r.startsWith(prefix))
+      : (r === node.path);
+    let inc = draft.include.filter(r => !matchesSubtree(r));
+    let exc = draft.exclude.filter(r => !matchesSubtree(r));
+    const probe = node.isFolder ? (prefix + '__probe__') : node.path;
+    const inherited = rawPathVisible(probe, inc, exc);
+    const rule = node.isFolder ? prefix : node.path;
+    if (wantChecked && !inherited) inc.push(rule);
+    else if (!wantChecked && inherited) exc.push(rule);
+    const norm = normalizeDraftVisibility(inc, exc);
+    draft.include = norm.include;
+    draft.exclude = norm.exclude;
+    syncDirty();
+    render();
+  }
+
+  function svgIcon(kind) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'vis-icon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.4');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute(
+      'd',
+      kind === 'folder'
+        ? 'M1.8 4.2A1.2 1.2 0 0 1 3 3h3l1.3 1.4H13a1.2 1.2 0 0 1 1.2 1.2v6.2A1.2 1.2 0 0 1 13 13H3a1.2 1.2 0 0 1-1.2-1.2V4.2Z'
+        : 'M4 2.2h5.2L12.5 5.5v8.3H4V2.2Zm5 0v3.5h3.5',
+    );
+    svg.appendChild(p);
+    return svg;
+  }
+
   function renderSiteTab() {
     const site = state.activeSite;
     const isPro = site.plan === 'paid';
-    const manifest = site.vaultManifest || { notes: [], folders: [], images: [] };
+    const manifest = site.vaultManifest || { notes: [], views: [], folders: [], images: [] };
     const manifestNotes = Array.isArray(manifest.notes) ? manifest.notes : [];
+    const manifestViews = Array.isArray(manifest.views) ? manifest.views : [];
     const manifestFolders = Array.isArray(manifest.folders) ? manifest.folders : [];
+    const hasManifest = manifestNotes.length > 0 || manifestViews.length > 0 || manifestFolders.length > 0;
     const siteHeaders = { 'X-Langscape-Site': site.slug };
 
     const slugInput = el('input', {
+      id: 'site-slug',
       type: 'text',
       value: draft.slugInput,
       disabled: !isPro,
       placeholder: 'my-language',
-      oninput: (e) => { draft.slugInput = e.target.value; },
+      oninput: (e) => { draft.slugInput = e.target.value; syncDirty(); },
     });
 
     const homeOptions = [el('option', { value: '', text: 'Default (index.md)' })];
@@ -1360,31 +1762,143 @@ ${ATREIDES_SAND_CANVAS_JS}
       homeOptions.push(el('option', { value: notePath, text: notePath, selected: draft.homepage === notePath ? 'selected' : null }));
     }
 
-    const excludeInput = el('input', { type: 'text', placeholder: 'e.g. Private/ or Draft.md' });
-    const addExclude = (raw) => {
-      const cleaned = raw.trim().replace(/\\\\/g, '/').replace(/^\\.\\//, '').replace(/^\\/+/, '');
-      if (!cleaned || draft.exclude.includes(cleaned)) return;
-      draft.exclude.push(cleaned);
-      draft.exclude.sort();
-      dirty = true;
-      render();
+    const treeRoot = buildVisibilityTree(manifest, draft.include, draft.exclude);
+    const stateMap = new Map();
+    const rootState = computeTreeState(treeRoot, draft.include, draft.exclude, stateMap);
+    const filterNeedle = treeFilter.trim().toLowerCase();
+
+    const nodeMatchesFilter = (node) => {
+      if (!filterNeedle) return true;
+      if (node.isRoot) return true;
+      if (node.path.toLowerCase().includes(filterNeedle) || node.name.toLowerCase().includes(filterNeedle)) return true;
+      return node.children.some(nodeMatchesFilter);
     };
 
-    const quickPick = (manifestFolders.length || manifestNotes.length)
-      ? el('select', {
-          style: 'margin-bottom:8px',
-          onchange: (e) => {
-            if (e.target.value) addExclude(e.target.value);
-            e.target.value = '';
-          },
-        }, [
-          el('option', { value: '', text: 'Add from vault…' }),
-          ...manifestFolders.map(f => el('option', { value: f + '/', text: f + '/' })),
-          ...manifestNotes.map(n => el('option', { value: n, text: n })),
+    const treeRows = [];
+    const appendRows = (node, depth) => {
+      if (!nodeMatchesFilter(node)) return;
+      const st = stateMap.get(node.id) || { total: 0, visible: 0, state: 'unchecked' };
+      const hasKids = node.isFolder && node.children.length > 0;
+      const isOpen = hasKids && (Boolean(filterNeedle) || expandedFolders.has(node.id));
+      treeRows.push(el('div', {
+        class: 'vis-row' + (node.isRoot ? ' is-root' : ''),
+        style: 'padding-left:' + (8 + depth * 18) + 'px',
+      }, [
+        hasKids
+          ? el('button', {
+              class: 'vis-toggle',
+              type: 'button',
+              'aria-label': (isOpen ? 'Collapse ' : 'Expand ') + node.name,
+              'aria-expanded': isOpen ? 'true' : 'false',
+              text: isOpen ? '▾' : '▸',
+              onclick: () => {
+                if (expandedFolders.has(node.id)) expandedFolders.delete(node.id);
+                else expandedFolders.add(node.id);
+                render();
+              },
+            })
+          : el('span', { class: 'vis-toggle-spacer', 'aria-hidden': 'true' }),
+        el('label', { class: 'vis-check' }, [
+          el('input', {
+            type: 'checkbox',
+            checked: st.state === 'checked',
+            indeterminate: st.state === 'indeterminate',
+            onchange: () => toggleVisibilityNode(node, st.state !== 'checked'),
+          }),
+          svgIcon(node.isFolder ? 'folder' : 'file'),
+          el('span', { class: 'vis-name', text: node.name, title: node.isRoot ? 'Vault root (all folders and files)' : node.path }),
+        ]),
+        node.isFolder && st.total > 0
+          ? el('span', { class: 'vis-count', text: st.visible + '/' + st.total })
+          : null,
+      ]));
+      if (isOpen) {
+        for (const child of node.children) appendRows(child, depth + 1);
+      }
+    };
+    appendRows(treeRoot, 0);
+
+    const summaryText = rootState.total > 0
+      ? (rootState.visible === rootState.total
+          ? 'All ' + rootState.total + ' files visible'
+          : rootState.visible === 0
+            ? 'No files selected'
+            : rootState.visible + ' of ' + rootState.total + ' files visible')
+      : (rootState.state === 'checked' ? 'Whole vault visible' : 'Nothing selected');
+
+    const otherManifestSites = (state.sites || []).filter(s => s.slug !== site.slug && s.hasManifest);
+    let copySelectVal = otherManifestSites[0]?.slug || '';
+    const copyManifestBar = (!hasManifest && otherManifestSites.length > 0)
+      ? el('div', { class: 'vis-copy-bar' }, [
+          el('span', { class: 'help', style: 'margin:0', text: 'Same vault as another site?' }),
+          el('select', {
+            'aria-label': 'Copy vault file list from site',
+            onchange: (e) => { copySelectVal = e.target.value; },
+          }, otherManifestSites.map(s => el('option', { value: s.slug, text: (s.title || s.slug) + ' (/sites/' + s.slug + ')' }))),
+          el('button', {
+            class: 'btn btn-sm',
+            type: 'button',
+            text: 'Load folders',
+            onclick: async (e) => {
+              if (!copySelectVal) return;
+              e.currentTarget.disabled = true;
+              try {
+                const updated = await api('/api/site/manifest/copy', {
+                  method: 'POST',
+                  headers: siteHeaders,
+                  body: { fromSlug: copySelectVal },
+                });
+                state.activeSite = updated;
+                const item = (state.sites || []).find(s => s.slug === updated.slug);
+                if (item) item.hasManifest = true;
+                render();
+              } catch (err) {
+                e.currentTarget.disabled = false;
+                setBanner('err', err.message);
+              }
+            },
+          }),
         ])
       : null;
 
-    const folderChoices = [...new Set([...manifestFolders, ...draft.folders])].sort();
+    const bannerInput = el('input', {
+      type: 'file',
+      accept: 'image/png,image/jpeg,image/webp,image/gif',
+      hidden: true,
+      onchange: async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) {
+          setBanner('err', 'Banner image must be 2 MB or smaller.');
+          return;
+        }
+        bannerBusy = true;
+        render();
+        try {
+          const res = await fetch('/api/site/banner', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'X-Langscape-Web': '1',
+              'X-Langscape-Site': site.slug,
+              'Content-Type': file.type || 'application/octet-stream',
+            },
+            body: file,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || ('Upload failed (HTTP ' + res.status + ')'));
+          if (data.site) state.activeSite.bannerUrl = data.site.bannerUrl;
+          else state.activeSite.bannerUrl = data.bannerUrl || '';
+          banner = { kind: 'ok', text: 'Catalogue banner updated.' };
+        } catch (err) {
+          banner = { kind: 'err', text: err.message || 'Could not upload banner image.' };
+        } finally {
+          bannerBusy = false;
+          render();
+        }
+      },
+    });
 
     return el('section', { class: 'card' }, [
       el('div', { class: 'section-block' }, [
@@ -1401,31 +1915,8 @@ ${ATREIDES_SAND_CANVAS_JS}
             }),
           ]),
           el('div', { class: 'field' }, [
-            el('label', { text: isPro ? 'Site Address' : 'Site Address (Pro)' }),
-            el('div', { class: 'inline-row' }, [
-              slugInput,
-              el('button', {
-                class: 'btn btn-sm',
-                type: 'button',
-                disabled: !isPro,
-                text: 'Rename',
-                onclick: async (e) => {
-                  const nextSlug = draft.slugInput.trim().toLowerCase();
-                  if (!nextSlug || nextSlug === site.slug) return;
-                  e.currentTarget.disabled = true;
-                  try {
-                    const updated = await api('/api/site', { method: 'PATCH', headers: siteHeaders, body: { slug: nextSlug } });
-                    selectedSlug = updated.slug;
-                    obsidianBridge = null;
-                    banner = { kind: 'ok', text: 'Renamed address to ' + updated.url };
-                    await loadState(true);
-                  } catch (err) {
-                    e.currentTarget.disabled = false;
-                    setBanner('err', err.message);
-                  }
-                },
-              }),
-            ]),
+            el('label', { for: 'site-slug', text: isPro ? 'Site Address' : 'Site Address (Pro)' }),
+            slugInput,
           ]),
         ]),
       ]),
@@ -1454,32 +1945,29 @@ ${ATREIDES_SAND_CANVAS_JS}
 
       el('div', { class: 'section-block' }, [
         el('div', { class: 'field' }, [
-          el('label', { text: 'Excluded Folders & Files' }),
-          draft.exclude.length
-            ? el('div', { class: 'chips' }, draft.exclude.map(rule => el('span', { class: 'chip' }, [
-                el('span', { text: rule }),
-                el('button', {
-                  type: 'button',
-                  'aria-label': 'Remove ' + rule,
-                  text: '×',
-                  onclick: () => {
-                    draft.exclude = draft.exclude.filter(x => x !== rule);
-                    dirty = true;
-                    render();
-                  },
-                }),
-              ])))
-            : null,
-          quickPick,
-          el('div', { class: 'inline-row' }, [
-            excludeInput,
-            el('button', {
-              class: 'btn btn-sm',
-              type: 'button',
-              text: 'Add',
-              onclick: () => { addExclude(excludeInput.value); excludeInput.value = ''; },
-            }),
+          el('label', { text: 'Visible folders and files' }),
+          el('div', { class: 'vis-tree-box' }, [
+            el('div', { class: 'vis-tree-toolbar' }, [
+              el('span', { class: 'vis-tree-summary', text: summaryText }),
+              rootState.total > 6
+                ? el('input', {
+                    type: 'text',
+                    class: 'vis-tree-search',
+                    value: treeFilter,
+                    placeholder: 'Filter folders and files…',
+                    'aria-label': 'Filter folders and files',
+                    oninput: (e) => { treeFilter = e.target.value; render(); },
+                  })
+                : null,
+            ]),
+            el('div', { class: 'vis-tree-list', role: 'tree', 'aria-label': 'Visible folders and files' }, treeRows),
+            copyManifestBar,
           ]),
+          !hasManifest
+            ? el('p', { class: 'help', text: 'Open Publish Settings from Obsidian or publish once to browse your vault’s folders and files here.' })
+            : (rootState.visible === 0
+                ? el('p', { class: 'help', style: 'color:var(--err)', text: 'Select at least one folder or file to publish.' })
+                : el('p', { class: 'help', text: 'Checked folders and files are included on your site. Uncheck Vault root to choose only specific language folders.' })),
         ]),
       ]),
 
@@ -1488,11 +1976,54 @@ ${ATREIDES_SAND_CANVAS_JS}
           el('input', {
             type: 'checkbox',
             checked: draft.listed,
-            onchange: (e) => { draft.listed = e.target.checked; dirty = true; render(); },
+            onchange: (e) => { draft.listed = e.target.checked; syncDirty(); render(); },
           }),
-          el('span', { text: 'List in the public Conlang Catalogue' }),
+          el('span', { text: 'List in the public Langscape Catalogue' }),
         ]),
         draft.listed ? el('div', { style: 'margin-top:14px' }, [
+          el('div', { class: 'field' }, [
+            el('label', { text: 'Catalogue Banner Image' }),
+            el('div', { class: 'banner-upload-wrap' }, [
+              site.bannerUrl
+                ? el('div', { class: 'banner-preview' }, [
+                    el('img', { src: site.bannerUrl, alt: 'Catalogue banner preview' }),
+                  ])
+                : null,
+              bannerInput,
+              el('div', { class: 'banner-actions' }, [
+                el('button', {
+                  class: 'btn btn-sm',
+                  type: 'button',
+                  disabled: bannerBusy,
+                  text: bannerBusy ? 'Uploading…' : (site.bannerUrl ? 'Change banner' : 'Upload banner image'),
+                  onclick: () => bannerInput.click(),
+                }),
+                site.bannerUrl
+                  ? el('button', {
+                      class: 'btn btn-ghost btn-sm',
+                      type: 'button',
+                      disabled: bannerBusy,
+                      text: 'Remove banner',
+                      onclick: async () => {
+                        bannerBusy = true;
+                        render();
+                        try {
+                          await api('/api/site/banner', { method: 'DELETE', headers: siteHeaders });
+                          state.activeSite.bannerUrl = '';
+                          banner = { kind: 'info', text: 'Catalogue banner removed.' };
+                        } catch (err) {
+                          banner = { kind: 'err', text: err.message };
+                        } finally {
+                          bannerBusy = false;
+                          render();
+                        }
+                      },
+                    })
+                  : null,
+              ]),
+            ]),
+            el('p', { class: 'help', text: 'Optional landscape image (PNG, JPEG, WebP, or GIF, up to 2 MB) displayed on your Langscape Catalogue card.' }),
+          ]),
           el('div', { class: 'field' }, [
             el('label', { text: 'Description' }),
             el('textarea', {
@@ -1510,34 +2041,6 @@ ${ATREIDES_SAND_CANVAS_JS}
               placeholder: 'a-priori, agglutinative, tonal',
               oninput: (e) => { draft.tagsText = e.target.value; markDirty(); },
             }),
-          ]),
-          el('div', { class: 'field' }, [
-            el('label', { text: 'Featured Folders' }),
-            folderChoices.length
-              ? el('div', { class: 'folder-checks' }, folderChoices.map(folder => el('label', { class: 'check-row', style: 'margin:2px 0;font-size:0.83rem' }, [
-                  el('input', {
-                    type: 'checkbox',
-                    checked: draft.folders.includes(folder),
-                    onchange: (e) => {
-                      if (e.target.checked) {
-                        if (!draft.folders.includes(folder)) draft.folders.push(folder);
-                      } else {
-                        draft.folders = draft.folders.filter(f => f !== folder);
-                      }
-                      markDirty();
-                    },
-                  }),
-                  el('span', { text: folder }),
-                ])))
-              : el('input', {
-                  type: 'text',
-                  value: draft.folders.join(', '),
-                  placeholder: 'Phonology, Grammar, Lexicon',
-                  oninput: (e) => {
-                    draft.folders = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
-                    markDirty();
-                  },
-                }),
           ]),
         ]) : null,
       ]),
@@ -1802,7 +2305,7 @@ ${ATREIDES_SAND_CANVAS_JS}
             class: 'btn btn-ghost btn-sm',
             type: 'button',
             text: 'Clear',
-            onclick: () => { draft.theme[key] = ''; dirty = true; render(); },
+            onclick: () => { draft.theme[key] = ''; syncDirty(); render(); },
           }) : null,
         ]),
       ]);
@@ -1840,7 +2343,7 @@ ${ATREIDES_SAND_CANVAS_JS}
             class: 'mode-btn' + ((draft.theme.defaultMode || '') === opt.value ? ' active' : ''),
             'aria-pressed': (draft.theme.defaultMode || '') === opt.value ? 'true' : 'false',
             text: opt.label,
-            onclick: () => { draft.theme.defaultMode = opt.value; dirty = true; render(); },
+            onclick: () => { draft.theme.defaultMode = opt.value; syncDirty(); render(); },
           }))),
           el('p', { class: 'help', text: 'Sets whether first-time visitors see Light mode, Dark mode, or their device preference.' }),
         ]),
@@ -1864,7 +2367,7 @@ ${ATREIDES_SAND_CANVAS_JS}
                   return;
                 }
                 draft.theme.preset = p.id;
-                dirty = true;
+                syncDirty();
                 render();
               },
               onfocus: (e) => showThemePreview(p, e.currentTarget, locked),
@@ -1980,6 +2483,10 @@ ${ATREIDES_SAND_CANVAS_JS}
           el('span', { class: 'kv-label', text: 'Plan' }),
           el('span', { class: isPro ? 'badge badge-pro' : 'badge', text: isPro ? 'Pro' : 'Free' }),
         ]),
+        account.proGrantedUntil > Date.now() ? el('div', { class: 'kv-row' }, [
+          el('span', { class: 'kv-label', text: 'Pro access' }),
+          el('span', { class: 'kv-value', text: 'Active until ' + formatDate(account.proGrantedUntil) }),
+        ]) : null,
         el('div', { class: 'kv-row' }, [
           el('span', { class: 'kv-label', text: 'Vaults' }),
           el('span', { class: 'kv-value', text: account.siteCount + ' / ' + account.siteLimit }),
@@ -1993,7 +2500,8 @@ ${ATREIDES_SAND_CANVAS_JS}
 
       const billing = account.billing || {};
       if (billing.enabled) {
-        if (isPro) {
+        const hasStripeSub = Boolean(billing.hasCustomer && (billing.status === 'active' || billing.status === 'trialing' || billing.status === 'past_due'));
+        if (isPro && hasStripeSub) {
           const detail = billing.cancelAtPeriodEnd && billing.periodEnd
             ? ('Cancels ' + formatDate(billing.periodEnd))
             : billing.periodEnd
@@ -2016,9 +2524,9 @@ ${ATREIDES_SAND_CANVAS_JS}
               }) : null,
             ]),
           ]));
-        } else {
+        } else if (!isPro || account.proGrantedUntil > Date.now()) {
           blocks.push(el('div', { class: 'section-block' }, [
-            el('h2', { class: 'section-title', text: 'Upgrade to Pro' }),
+            el('h2', { class: 'section-title', text: isPro ? 'Subscribe to keep Pro' : 'Upgrade to Pro' }),
             el('p', { class: 'help', style: 'margin-bottom:12px', text: 'Up to 10 vaults, custom URLs, 1 GB per vault, and all 11 themes.' }),
             el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
               el('button', {
@@ -2050,6 +2558,44 @@ ${ATREIDES_SAND_CANVAS_JS}
         }
       }
 
+      const promoField = el('input', {
+        type: 'text',
+        class: 'promo-input',
+        value: promoCodeInput,
+        placeholder: 'LSPRO-XXXX-XXXX-XXXX',
+        maxlength: 40,
+        'aria-label': 'Pro promo code',
+        oninput: (e) => { promoCodeInput = e.target.value; },
+      });
+      blocks.push(el('div', { class: 'section-block' }, [
+        el('h2', { class: 'section-title', text: 'Redeem Pro Code' }),
+        el('p', { class: 'help', style: 'margin-bottom:10px', text: 'Enter a one-time giveaway or promo code to unlock Pro on your account.' }),
+        el('div', { class: 'inline-row' }, [
+          promoField,
+          el('button', {
+            class: 'btn btn-gold btn-sm',
+            type: 'button',
+            text: 'Redeem',
+            onclick: async (e) => {
+              const code = promoCodeInput.trim();
+              if (!code) { setBanner('err', 'Enter a promo code first.'); return; }
+              e.currentTarget.disabled = true;
+              try {
+                const res = await api('/api/account/redeem', { method: 'POST', body: { code } });
+                promoCodeInput = '';
+                banner = {
+                  kind: 'ok',
+                  text: 'Pro unlocked for ' + res.durationDays + ' days (active until ' + formatDate(res.proGrantedUntil) + ').',
+                };
+                await loadState(true);
+              } catch (err) {
+                e.currentTarget.disabled = false;
+                setBanner('err', err.message);
+              }
+            },
+          }),
+        ]),
+      ]));
     }
 
     if (site) {

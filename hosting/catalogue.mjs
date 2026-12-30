@@ -15,10 +15,15 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => entities
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 });
+const SAFE_SLUG_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
+const SAFE_BANNER_URL_RE = /^\/api\/catalogue\/banner\/[a-z][a-z0-9-]{1,30}[a-z0-9](?:\?v=[A-Za-z0-9_-]{1,32})?$/;
 
-function catalogueLink(query, page) {
+const STAR_SVG = '<svg class="star-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2.5l2.9 5.88 6.5.94-4.7 4.58 1.11 6.48L12 17.32 6.19 20.38l1.11-6.48-4.7-4.58 6.5-.94L12 2.5z"/></svg>';
+
+function catalogueLink(query, page, sort = 'top') {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
+  if (sort === 'newest') params.set('sort', 'newest');
   if (page) params.set('page', page);
   return params.size ? `/catalogue?${escape(params)}` : '/catalogue';
 }
@@ -44,45 +49,144 @@ function reportLink(contact, slug) {
   return `<a href="mailto:${contact}?subject=Report%20Langscape%20vault%3A%20${slug}">Report<span class="sr"> ${slug}</span></a>`;
 }
 
-function entry({ slug, url, title, description, tags, folders, folderURLs, updated }, contact) {
+function starControl({ slug, starCount, starred, isOwn }, viewer) {
+  const count = Number.isSafeInteger(starCount) && starCount >= 0 ? starCount : 0;
+  const safeSlug = typeof slug === 'string' && SAFE_SLUG_RE.test(slug) ? slug : '';
+  if (!safeSlug) {
+    return `<span class="star-btn is-own">${STAR_SVG}<span class="star-count">${count}</span></span>`;
+  }
+  if (isOwn) {
+    return `<button type="button" class="star-btn is-own" disabled aria-label="Your listing (${count} stars)" title="You cannot star your own listing">${STAR_SVG}<span class="star-count">${count}</span></button>`;
+  }
+  if (viewer) {
+    const active = Boolean(starred);
+    const label = active ? `Remove star (${count} stars)` : `Star this vault (${count} stars)`;
+    return `<button type="button" class="star-btn${active ? ' is-starred' : ''}" data-star-slug="${safeSlug}" data-starred="${active ? '1' : '0'}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${label}" title="${active ? 'Remove star' : 'Star this vault'}">${STAR_SVG}<span class="star-count">${count}</span></button>`;
+  }
+  return `<button type="button" class="star-btn needs-auth" data-star-slug="${safeSlug}" data-auth-required="1" aria-label="Sign in to star (${count} stars)" title="Sign in to star">${STAR_SVG}<span class="star-count">${count}</span></button>`;
+}
+
+function entry({ slug, url, title, description, tags = [], updated, bannerUrl = '', starCount = 0, starred = false, isOwn = false }, contact, sort, viewer) {
   const site = siteURL(url);
   const date = new Date(updated);
-  const links = tags.map(tag => `<a href="${catalogueLink(tag)}" dir="auto">${escape(tag)}</a>`);
-  const highlights = folders.map(folder => {
-    const target = folderURLs && Object.hasOwn(folderURLs, folder) ? siteURL(folderURLs[folder]) : null;
-    return vaultLink(target && target.origin === site?.origin ? target : null, folder);
-  });
-  return `<article>
-    <h3>${vaultLink(site, title || slug, '<span aria-hidden="true">↗</span>')}</h3>
-    ${description ? `<p dir="auto">${escape(description)}</p>` : ''}
-    ${links.length ? `<div class="tags">${links.join(' ')}</div>` : ''}
-    ${highlights.length ? `<p class="folders"><strong>Featured folders</strong> ${highlights.join(' · ')}</p>` : ''}
-    <div class="meta">${Number.isFinite(date.getTime()) ? `<time datetime="${date.toISOString()}">Updated ${dateFormat.format(date)}</time>` : ''}
-      ${reportLink(contact, slug)}</div>
+  const links = tags.map(tag => `<a href="${catalogueLink(tag, 0, sort)}" dir="auto">${escape(tag)}</a>`);
+  const safeBanner = typeof bannerUrl === 'string' && SAFE_BANNER_URL_RE.test(bannerUrl) ? bannerUrl : '';
+  const bannerHtml = safeBanner
+    ? `<div class="card-banner">${site ? `<a href="${escape(site.href)}" rel="ugc noreferrer" tabindex="-1" aria-hidden="true">` : ''}<img src="${escape(safeBanner)}" alt="" loading="lazy" decoding="async">${site ? '</a>' : ''}</div>`
+    : '';
+  return `<article${safeBanner ? ' class="has-banner"' : ''}>
+    ${bannerHtml}
+    <div class="card-body">
+      <h3>${vaultLink(site, title || slug, '<span aria-hidden="true">↗</span>')}</h3>
+      ${description ? `<p class="desc" dir="auto">${escape(description)}</p>` : ''}
+      ${links.length ? `<div class="tags">${links.join(' ')}</div>` : ''}
+      <div class="meta">
+        ${starControl({ slug, starCount, starred, isOwn }, viewer)}
+        ${Number.isFinite(date.getTime()) ? `<time datetime="${date.toISOString()}">Updated ${dateFormat.format(date)}</time>` : ''}
+        ${reportLink(contact, slug)}
+      </div>
+    </div>
   </article>`;
 }
 
-function pagination(query, page, more) {
+function pagination(query, page, more, sort) {
   if (page === 1 && !more) return '';
   return `<nav aria-label="Catalogue pages">
-    ${page > 1 ? `<a rel="prev" href="${catalogueLink(query, page - 1)}">← Previous</a>` : ''}
+    ${page > 1 ? `<a rel="prev" href="${catalogueLink(query, page - 1, sort)}">← Previous</a>` : ''}
     <span aria-current="page">Page ${page}</span>
-    ${more ? `<a rel="next" href="${catalogueLink(query, page + 1)}">Next →</a>` : ''}
+    ${more ? `<a rel="next" href="${catalogueLink(query, page + 1, sort)}">Next →</a>` : ''}
   </nav>`;
 }
 
-// The Worker handles filtering and pagination before rendering this page.
-export function catalogue(sites, { query = '', page = 1, more = false, contact } = {}) {
+function authHeaderControl(viewer, providers) {
+  if (viewer && viewer.displayName) {
+    return `<span class="viewer-pill" title="Signed in to Langscape">${escape(viewer.displayName)}</span>`;
+  }
+  const hasGoogle = Boolean(providers?.google);
+  const hasDiscord = Boolean(providers?.discord);
+  if (!hasGoogle && !hasDiscord) return '';
+  return `<details class="signin-menu" id="cat-signin"><summary>Sign in</summary>
+    <div class="signin-panel">
+      <p>Sign in with your Langscape account to star vaults in the catalogue.</p>
+      <div class="signin-links">
+        ${hasGoogle ? '<a class="signin-btn" href="/auth/google/start?flow=catalogue">Sign in with Google</a>' : ''}
+        ${hasDiscord ? '<a class="signin-btn" href="/auth/discord/start?flow=catalogue">Sign in with Discord</a>' : ''}
+      </div>
+    </div>
+  </details>`;
+}
+
+const STAR_SCRIPT = `(() => {
+  document.addEventListener('click', async (event) => {
+    const btn = event.target && event.target.closest ? event.target.closest('.star-btn[data-star-slug]') : null;
+    if (!btn || btn.disabled) return;
+    if (btn.dataset.authRequired === '1') {
+      const menu = document.getElementById('cat-signin');
+      if (menu) {
+        menu.open = true;
+        const summary = menu.querySelector('summary');
+        if (summary) summary.focus();
+      } else {
+        window.location.href = '/publish';
+      }
+      return;
+    }
+    const slug = btn.dataset.starSlug;
+    if (!slug) return;
+    const isStarred = btn.dataset.starred === '1';
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/catalogue/stars/' + encodeURIComponent(slug), {
+        method: isStarred ? 'DELETE' : 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Langscape-Web': '1' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        btn.dataset.authRequired = '1';
+        const menu = document.getElementById('cat-signin');
+        if (menu) menu.open = true;
+        return;
+      }
+      if (!res.ok) return;
+      const nextStarred = Boolean(data.starred);
+      const nextCount = Number.isSafeInteger(data.starCount) ? data.starCount : 0;
+      btn.dataset.starred = nextStarred ? '1' : '0';
+      btn.classList.toggle('is-starred', nextStarred);
+      btn.setAttribute('aria-pressed', nextStarred ? 'true' : 'false');
+      btn.setAttribute('aria-label', (nextStarred ? 'Remove star' : 'Star this vault') + ' (' + nextCount + ' stars)');
+      btn.setAttribute('title', nextStarred ? 'Remove star' : 'Star this vault');
+      const countEl = btn.querySelector('.star-count');
+      if (countEl) countEl.textContent = String(nextCount);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();`;
+
+// The Worker handles filtering, sorting, auth lookup, and pagination before rendering this page.
+export function catalogue(sites, {
+  query = '',
+  page = 1,
+  more = false,
+  sort = 'top',
+  contact,
+  viewer = null,
+  providers = null,
+  nonce = '',
+} = {}) {
   if (!Number.isSafeInteger(page) || page < 1) page = 1;
+  const activeSort = sort === 'newest' ? 'newest' : 'top';
   const heading = query ? `Results for “<bdi>${escape(query)}</bdi>”` : 'Public vaults';
   const empty = page > 1 ? 'No more vaults on this page.' : query ? 'No matches. Try another name or tag.' : 'No vaults are listed yet.';
+  const safeNonce = typeof nonce === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(nonce) ? nonce : '';
   return `<!doctype html>
 <html lang="en"><head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#050607">
-  <title>${query ? `${escape(query)} · ` : ''}The Conlang Catalogue · Langscape${page > 1 ? ` · Page ${escape(page)}` : ''}</title>
+  <title>${query ? `${escape(query)} · ` : ''}Langscape Catalogue${page > 1 ? ` · Page ${escape(page)}` : ''}</title>
   <style>${styles}</style>
 </head><body id="top">
   ${ATREIDES_SAND_HTML}
@@ -91,9 +195,10 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
     <header>
       <a class="brand" href="/catalogue">${lamAlifSvg({ className: 'brand-mark', width: 20, height: 29, strokeWidth: 2.5 })}<span class="brand-title">Langscape</span><span class="brand-sub">Catalogue</span></a>
       <div class="header-actions">
+        ${authHeaderControl(viewer, providers)}
         <a class="header-link" href="/publish">Publish Settings</a>
         <details><summary>For publishers</summary>
-          <p>In Langscape, choose the notes and folders to publish. Turn on catalogue listing and select any folders to feature here. To keep a folder private, exclude it from publishing. Hiding it here won’t remove it from your website.</p>
+          <p>In Langscape, choose which folders and files are visible on your site, turn on Langscape Catalogue listing, and add an optional banner image, description, and tags.</p>
         </details>
       </div>
     </header>
@@ -101,7 +206,7 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
       <div class="intro">
         <div class="intro-copy">
           <p class="eyebrow">Public Archive</p>
-          <h1>The Conlang <em>Catalogue</em></h1>
+          <h1>Langscape <em>Catalogue</em></h1>
           <p class="lede">Explore constructed languages in vaults shared by their creators.</p>
         </div>
         ${illustration}
@@ -109,17 +214,29 @@ export function catalogue(sites, { query = '', page = 1, more = false, contact }
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <label class="sr" for="query">Search vaults or tags</label>
           <input type="search" id="query" name="q" value="${escape(query)}" dir="auto" placeholder="Search vaults or tags">
+          ${activeSort === 'newest' ? '<input type="hidden" name="sort" value="newest">' : ''}
           <button type="submit" class="at-orbit-btn">${orbitButtonSvg('cat-search')}Search</button>
         </form>
       </div>
       <section id="results" aria-labelledby="heading">
-        <div class="heading"><h2 id="heading">${heading}</h2>${query || page > 1 ? '<a href="/catalogue">All vaults</a>' : ''}</div>
-        ${sites.length ? `<div class="grid">${sites.map(site => entry(site, contact)).join('')}</div>` : `<p class="empty">${empty}</p>`}
-        ${pagination(query, page, more)}
+        <div class="heading">
+          <h2 id="heading">${heading}</h2>
+          <div class="heading-rule" aria-hidden="true"></div>
+          <div class="heading-controls">
+            <div class="sort-tabs" role="group" aria-label="Sort listings">
+              <a class="sort-tab${activeSort === 'top' ? ' active' : ''}" href="${catalogueLink(query, 0, 'top')}"${activeSort === 'top' ? ' aria-current="true"' : ''}>Top</a>
+              <a class="sort-tab${activeSort === 'newest' ? ' active' : ''}" href="${catalogueLink(query, 0, 'newest')}"${activeSort === 'newest' ? ' aria-current="true"' : ''}>Newest</a>
+            </div>
+            ${query || page > 1 ? '<a class="all-link" href="/catalogue">All vaults</a>' : ''}
+          </div>
+        </div>
+        ${sites.length ? `<div class="grid">${sites.map(site => entry(site, contact, activeSort, viewer)).join('')}</div>` : `<p class="empty">${empty}</p>`}
+        ${pagination(query, page, more, activeSort)}
       </section>
     </main>
     <footer><span class="footer-brand">${lamAlifSvg({ className: 'brand-mark-sm', width: 12, height: 18, strokeWidth: 2.7 })}<span>Langscape Catalogue</span></span><span class="footer-links"><a href="/publish">Publish Settings</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#top">Back to top ↑</a></span></footer>
   </div>
+  ${safeNonce ? `<script nonce="${safeNonce}">${STAR_SCRIPT}</script>` : ''}
 </body></html>`;
 }
 
@@ -245,29 +362,35 @@ h1,h2,h3,p{margin:0}
 h1,h2,h3,.brand-title{font-family:var(--serif);font-weight:400;color:var(--ink)}
 a,summary{color:var(--gold);text-decoration:none;transition:color .28s ease}
 summary,button{cursor:pointer}
-.brand,.header-link,footer a,.heading a,h3 a,.meta a,nav a,.folders a{position:relative}
-.brand::after,.header-link::after,footer a::after,.heading a::after,h3 a::after,.meta a::after,nav a::after,.folders a::after{content:"";position:absolute;bottom:-2px;left:0;right:0;margin-inline:auto;width:0;height:3px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--gold-bright),transparent) center/100% 1px no-repeat,radial-gradient(ellipse 48% 100% at 50% 50%,var(--link-glow) 0%,transparent 100%);transition:width .35s ease}
+.brand,.header-link,footer a,.all-link,h3 a,.meta a,nav a{position:relative}
+.brand::after,.header-link::after,footer a::after,.all-link::after,h3 a::after,.meta a::after,nav a::after{content:"";position:absolute;bottom:-2px;left:0;right:0;margin-inline:auto;width:0;height:3px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--gold-bright),transparent) center/100% 1px no-repeat,radial-gradient(ellipse 48% 100% at 50% 50%,var(--link-glow) 0%,transparent 100%);transition:width .35s ease}
 a:hover,summary:hover,.brand:is(:hover,:focus-visible){color:var(--gold-bright);text-decoration:none}
-.brand:is(:hover,:focus-visible)::after,.header-link:is(:hover,:focus-visible)::after,footer a:is(:hover,:focus-visible)::after,.heading a:is(:hover,:focus-visible)::after,h3 a:is(:hover,:focus-visible)::after,.meta a:is(:hover,:focus-visible)::after,nav a:is(:hover,:focus-visible)::after,.folders a:is(:hover,:focus-visible)::after{width:100%}
+.brand:is(:hover,:focus-visible)::after,.header-link:is(:hover,:focus-visible)::after,footer a:is(:hover,:focus-visible)::after,.all-link:is(:hover,:focus-visible)::after,h3 a:is(:hover,:focus-visible)::after,.meta a:is(:hover,:focus-visible)::after,nav a:is(:hover,:focus-visible)::after{width:100%}
 :focus-visible{outline:1.5px solid var(--gold-bright);outline-offset:3px}
 .sr,.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip:focus{position:fixed;top:12px;left:12px;z-index:90;padding:.55rem .9rem;background:var(--bg);color:var(--gold-bright);border:1px solid var(--line-strong);border-radius:2px}
-header,footer,.brand,.header-actions,.footer-brand,.footer-links,form,.heading,h3 a,.meta,nav{display:flex;align-items:center;gap:.75rem}
+header,footer,.brand,.header-actions,.footer-brand,.footer-links,form,.heading,.heading-controls,.sort-tabs,h3 a,.meta,nav{display:flex;align-items:center;gap:.75rem}
 .footer-brand{gap:.45rem}
 .footer-links{gap:1.1rem;flex-wrap:wrap}
-header,footer,.heading,h3 a,.meta{justify-content:space-between}
+header,footer,.heading,h3 a{justify-content:space-between}
 header{padding:1.35rem 0 1.05rem;border-bottom:1px solid var(--line);position:relative;z-index:20}
 .brand{color:var(--ink);gap:.65rem;align-items:center}
 .brand-title{font-size:1.25rem;letter-spacing:.14em;text-transform:uppercase}
 .brand-sub{font:400 .68rem/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--gold);padding-left:.65rem;border-left:1px solid var(--line)}
 .brand svg,.footer-brand svg{align-self:center;color:var(--gold);flex:0 0 auto}
-.header-actions{gap:1.2rem;flex-wrap:wrap;justify-content:flex-end}
+.header-actions{gap:1rem;flex-wrap:wrap;justify-content:flex-end}
 .header-link,summary{font:400 .72rem/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.viewer-pill{font:400 .72rem/1.4 var(--mono);letter-spacing:.08em;color:var(--ink);padding:.3rem .65rem;border:1px solid var(--line);border-radius:2px;background:var(--teal-tint)}
 details{position:relative;font-size:.88rem}
 summary{list-style:none;display:inline-flex;align-items:center;gap:.4rem;color:var(--gold);padding:.35rem .65rem;border:1px solid var(--line);border-radius:2px;background:rgba(10,11,12,.72);transition:border-color .22s ease,color .22s ease,background-color .22s ease}
 summary::-webkit-details-marker{display:none}
 summary:hover,details[open] summary{border-color:var(--line-strong);color:var(--gold-bright);background:var(--teal-tint)}
-details p{position:absolute;right:0;top:calc(100% + 10px);width:min(24rem,86vw);padding:1rem 1.15rem;background:rgba(10,11,12,.97);border:1px solid var(--line-strong);border-radius:3px;box-shadow:var(--shadow);color:var(--ink-body);line-height:1.6;z-index:30}
+details>p,.signin-panel{position:absolute;right:0;top:calc(100% + 10px);width:min(24rem,86vw);padding:1rem 1.15rem;background:rgba(10,11,12,.97);border:1px solid var(--line-strong);border-radius:3px;box-shadow:var(--shadow);color:var(--ink-body);line-height:1.6;z-index:30}
+.signin-panel{width:min(20rem,86vw);display:flex;flex-direction:column;gap:.8rem}
+.signin-panel p{color:var(--muted);font-size:.86rem}
+.signin-links{display:flex;flex-direction:column;gap:.5rem}
+.signin-btn{display:flex;align-items:center;justify-content:center;padding:.55rem .9rem;border:1px solid var(--line-strong);border-radius:2px;background:var(--teal);color:var(--ink);font:400 .72rem/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;transition:background-color .18s ease,border-color .18s ease,color .18s ease}
+.signin-btn:hover{background:var(--teal-hover);border-color:var(--gold-bright);color:var(--gold-bright)}
 .eyebrow{display:flex;gap:.9rem;align-items:center;margin-bottom:1rem;font:400 .72rem/1.4 var(--mono);text-transform:uppercase;letter-spacing:.22em;color:var(--gold)}
 .eyebrow::before{content:"";width:3rem;height:1px;background:linear-gradient(90deg,var(--gold-bright),var(--line-strong))}
 .eyebrow::after{content:"";order:-1;width:5px;height:5px;border-radius:50%;background:var(--gold-bright);margin-right:-.9rem;box-shadow:0 0 0 3px rgba(196,176,139,.14)}
@@ -285,29 +408,45 @@ input,button{font:inherit;min-width:0;border:0;border-radius:2px;color:inherit;b
 input{flex:1;padding:.45rem 0;color:var(--ink)}
 input:focus{outline:none}
 input::placeholder{color:var(--muted)}
-button{padding:.62rem 1.3rem;border:1px solid rgba(196,176,139,.44);background:var(--teal);color:var(--ink);font:400 .74rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;transition:background-color .18s ease,border-color .18s ease,color .18s ease}
-button:hover{background:var(--teal-hover);border-color:var(--gold-bright);color:var(--gold-bright)}
-.heading{margin-bottom:1.25rem;gap:1rem}
-.heading::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line-strong),var(--line) 70%,transparent)}
-.heading a{order:1;flex:none;font:400 .72rem/1.4 var(--mono);letter-spacing:.15em;text-transform:uppercase}
+form button{padding:.62rem 1.3rem;border:1px solid rgba(196,176,139,.44);background:var(--teal);color:var(--ink);font:400 .74rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;transition:background-color .18s ease,border-color .18s ease,color .18s ease}
+form button:hover{background:var(--teal-hover);border-color:var(--gold-bright);color:var(--gold-bright)}
+.heading{margin-bottom:1.25rem;gap:1rem;flex-wrap:wrap}
+.heading-rule{flex:1;min-width:2rem;height:1px;background:linear-gradient(90deg,var(--line-strong),var(--line) 70%,transparent)}
+.heading-controls{gap:.9rem;flex-wrap:wrap}
+.sort-tabs{gap:0;border:1px solid var(--line);border-radius:2px;background:rgba(7,8,9,.85);padding:2px}
+.sort-tab{padding:.34rem .78rem;border-radius:2px;font:400 .7rem/1.2 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);transition:background-color .18s ease,color .18s ease}
+.sort-tab:hover{color:var(--gold-bright)}
+.sort-tab.active{background:var(--teal);color:var(--gold-bright);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.all-link{flex:none;font:400 .72rem/1.4 var(--mono);letter-spacing:.15em;text-transform:uppercase}
 h2{font-size:clamp(1.35rem,2.2vw,1.7rem);letter-spacing:.01em}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.35rem}
-article{display:flex;flex-direction:column;gap:.85rem;padding:1.45rem 1.55rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-top:2px solid var(--teal-hover);border-radius:3px;box-shadow:var(--shadow);transition:border-color .22s ease,transform .22s ease,box-shadow .22s ease}
+article{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-top:2px solid var(--teal-hover);border-radius:3px;box-shadow:var(--shadow);overflow:hidden;transition:border-color .22s ease,transform .22s ease,box-shadow .22s ease}
 article:hover{border-color:var(--line-strong);border-top-color:var(--gold);transform:translateY(-2px);box-shadow:0 18px 42px rgba(0,0,0,.66)}
+.card-banner{position:relative;width:100%;aspect-ratio:16/7;background:var(--surface-alt);border-bottom:1px solid var(--line);overflow:hidden}
+.card-banner a{display:block;width:100%;height:100%}
+.card-banner img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .38s ease}
+article:hover .card-banner img{transform:scale(1.02)}
+.card-banner::after{content:"";position:absolute;inset:auto 0 0;height:36%;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(5,6,7,.65))}
+.card-body{display:flex;flex-direction:column;gap:.85rem;padding:1.4rem 1.55rem 1.1rem;flex:1}
+article.has-banner .card-body{padding-top:1.15rem}
 h3{font-size:1.55rem;line-height:1.2;letter-spacing:-.01em}
 h3 a{color:var(--ink);align-items:baseline;width:100%}
 h3 span{color:var(--gold);font:400 1.05rem var(--sans);flex:0 0 auto;transition:transform .22s ease,color .22s ease}
 h3 a:hover span{color:var(--gold-bright);transform:translate(2px,-2px)}
-article>p{color:var(--ink-body);font-size:.94rem;line-height:1.62}
+.desc{color:var(--ink-body);font-size:.94rem;line-height:1.62}
 .tags{display:flex;gap:.45rem;flex-wrap:wrap}
 .tags a{padding:.18rem .56rem;background:var(--teal-tint);border:1px solid var(--line);border-radius:2px;font:400 .72rem/1.4 var(--mono);letter-spacing:.08em;color:var(--gold-bright);transition:background-color .2s ease,border-color .2s ease,color .2s ease}
 .tags a:hover{background:var(--teal-hover);border-color:var(--gold);color:var(--ink)}
-.folders{color:var(--muted);font-size:.86rem;line-height:1.55}
-.folders strong{font:400 .68rem/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-right:.45rem}
 .meta,footer{font:400 .76rem/1.5 var(--mono);letter-spacing:.06em;color:var(--muted);border-top:1px solid var(--line)}
-.meta{padding-top:.8rem;margin-top:auto;font-size:.73rem}
+.meta{padding-top:.8rem;margin-top:auto;font-size:.73rem;gap:.75rem;flex-wrap:wrap}
 .meta a{margin-left:auto;color:var(--muted)}
 .meta a:hover{color:var(--gold-bright)}
+.star-btn{display:inline-flex;align-items:center;gap:.38rem;padding:.24rem .58rem;border:1px solid var(--line);border-radius:2px;background:rgba(15,17,18,.88);color:var(--muted);font:400 .73rem/1 var(--mono);letter-spacing:.06em;transition:border-color .18s ease,color .18s ease,background-color .18s ease}
+.star-btn .star-icon{fill:none;stroke:var(--gold);stroke-width:1.8;transition:fill .18s ease,stroke .18s ease}
+.star-btn:not(:disabled):hover{border-color:var(--gold);color:var(--gold-bright);background:var(--teal-tint)}
+.star-btn.is-starred{border-color:var(--gold);background:rgba(196,176,139,.14);color:var(--gold-bright)}
+.star-btn.is-starred .star-icon{fill:var(--gold-bright);stroke:var(--gold-bright)}
+.star-btn.is-own,.star-btn:disabled{cursor:default;opacity:.72}
 .empty{text-align:center;padding:3.8rem 1.5rem;background:var(--surface);border:1px solid var(--line);border-radius:3px;color:var(--muted);font:400 1.25rem/1.45 var(--serif)}
 nav{justify-content:center;gap:1.5rem;margin-top:2.2rem;font:400 .76rem/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase}
 nav span[aria-current]{color:var(--muted)}
@@ -321,10 +460,11 @@ ${ATREIDES_ORBIT_BTN_CSS}
 }
 @media(max-width:46rem){
   .grid{grid-template-columns:100%}.intro{grid-template-columns:1fr 32%;gap:1.35rem 1rem}.plate{grid-row:1;max-width:9.5rem}form{grid-column:1/-1}
-  h1{font-size:clamp(2rem,7.4vw,2.9rem)}.intro .lede{font-size:.98rem}article{padding:1.2rem}h3{font-size:clamp(1.4rem,6.5vw,1.65rem)}
+  h1{font-size:clamp(2rem,7.4vw,2.9rem)}.intro .lede{font-size:.98rem}.card-body{padding:1.2rem}h3{font-size:clamp(1.4rem,6.5vw,1.65rem)}
   header{flex-wrap:wrap}.brand-title{font-size:1.12rem}
 }
 @media(max-width:31rem){
-  .intro{grid-template-columns:1fr}.plate{display:none}form{gap:.45rem;padding-left:.65rem}form svg{display:none}button{padding:.62rem .9rem}
-  nav{gap:.85rem}.meta,footer{font-size:.7rem}details p{left:0;right:auto}
-}`;
+  .intro{grid-template-columns:1fr}.plate{display:none}form{gap:.45rem;padding-left:.65rem}form svg{display:none}form button{padding:.6rem .9rem}
+  footer{flex-direction:column;align-items:flex-start}
+}
+`;

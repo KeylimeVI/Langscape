@@ -149,6 +149,16 @@ export function siteLimitForPlan(plan) {
   return plan === 'paid' ? MAX_PRO_SITES : MAX_FREE_SITES;
 }
 
+export function hasActiveProGrant(account, now = Date.now()) {
+  const until = Number(account?.pro_granted_until || 0);
+  return Number.isSafeInteger(until) && until > now;
+}
+
+export function effectivePlanFor(account, now = Date.now()) {
+  if (!account) return 'free';
+  return account.plan === 'paid' || hasActiveProGrant(account, now) ? 'paid' : 'free';
+}
+
 export function extractSessionToken(request) {
   const match = /^Bearer (lsa_[a-f0-9]{64})$/.exec(request.headers.get('Authorization') ?? '');
   return match ? match[1] : null;
@@ -280,16 +290,33 @@ export async function listAccountProviders(env, accountId) {
 
 export async function listAccountSites(env, accountId) {
   const { results } = await env.DB.prepare(
-    'SELECT slug, title, live, listed, updated FROM sites WHERE account_id = ? ORDER BY updated DESC, slug ASC'
+    'SELECT slug, title, live, listed, updated, vault_manifest, source_key FROM sites WHERE account_id = ? ORDER BY updated DESC, slug ASC'
   ).bind(accountId).all();
-  return results.map(row => ({
-    slug: row.slug,
-    url: siteURL(env, row.slug),
-    title: row.title || row.slug,
-    published: Boolean(row.live),
-    listed: Boolean(row.listed),
-    updated: Number(row.updated || 0),
-  }));
+  return results.map(row => {
+    let hasManifest = false;
+    if (typeof row.vault_manifest === 'string' && row.vault_manifest.length > 2) {
+      try {
+        const parsed = JSON.parse(row.vault_manifest);
+        hasManifest = Boolean(
+          (Array.isArray(parsed?.notes) && parsed.notes.length) ||
+          (Array.isArray(parsed?.folders) && parsed.folders.length) ||
+          (Array.isArray(parsed?.views) && parsed.views.length),
+        );
+      } catch {
+        hasManifest = false;
+      }
+    }
+    return {
+      slug: row.slug,
+      url: siteURL(env, row.slug),
+      title: row.title || row.slug,
+      published: Boolean(row.live),
+      listed: Boolean(row.listed),
+      updated: Number(row.updated || 0),
+      hasManifest,
+      hasSource: Boolean(row.source_key),
+    };
+  });
 }
 
 export async function countAccountSites(env, accountId) {
@@ -299,7 +326,9 @@ export async function countAccountSites(env, accountId) {
 }
 
 export async function accountPayload(env, account, { sites, providers } = {}) {
-  const plan = account.plan === 'paid' ? 'paid' : 'free';
+  const now = Date.now();
+  const plan = effectivePlanFor(account, now);
+  const proGrantedUntil = hasActiveProGrant(account, now) ? Number(account.pro_granted_until) : 0;
   const [resolvedProviders, siteCount] = await Promise.all([
     providers ? Promise.resolve(providers) : listAccountProviders(env, account.id),
     sites ? Promise.resolve(sites.length) : countAccountSites(env, account.id),
@@ -310,6 +339,7 @@ export async function accountPayload(env, account, { sites, providers } = {}) {
     displayName: account.display_name || account.email || 'Langscape user',
     providers: resolvedProviders,
     plan,
+    proGrantedUntil,
     siteCount,
     siteLimit: siteLimitForPlan(plan),
     billing: billingPayload(account, env),
@@ -347,7 +377,8 @@ export async function startOAuth(request, env, provider) {
   const origin = env.CATALOGUE_ORIGIN.replace(/\/$/, '');
   const url = new URL(request.url);
   const linkToken = url.searchParams.get('link') || '';
-  let flow = url.searchParams.get('flow') === 'web' ? 'web' : 'obsidian';
+  const rawFlow = url.searchParams.get('flow');
+  let flow = rawFlow === 'web' || rawFlow === 'catalogue' ? rawFlow : 'obsidian';
   let linkAccountId = null;
   if (linkToken) {
     const now = Date.now();
@@ -622,10 +653,13 @@ export async function handleOAuthCallback(request, env, provider, fetchFn = fetc
     const identity = await fetchProviderIdentity(cfg, provider, code, stateRow.code_verifier, redirectUri, fetchFn);
     const accountId = await resolveOrCreateAccount(env, identity, stateRow.account_id || null);
 
-    if (stateRow.flow === 'web') {
+    if (stateRow.flow === 'web' || stateRow.flow === 'catalogue') {
       const webSession = await createWebSession(env, { accountId });
+      const targetPath = stateRow.flow === 'catalogue'
+        ? '/catalogue'
+        : `/publish${stateRow.account_id ? `?linked=${encodeURIComponent(provider)}` : ''}`;
       const headers = new Headers({
-        Location: `${origin}/publish${stateRow.account_id ? `?linked=${encodeURIComponent(provider)}` : ''}`,
+        Location: `${origin}${targetPath}`,
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
       });

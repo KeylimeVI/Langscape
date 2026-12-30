@@ -21,6 +21,7 @@ import {
 import { createRunner } from '../server.mjs';
 import { sanitizeCustomCss } from '../themes/css-sanitize.mjs';
 import { THEME_PRESETS } from '../themes/registry.mjs';
+import { isExplicitlyExcluded, isPathVisible, normalizeVisibilityList, normalizeVisibilityRule, ruleMatchDepth } from '../visibility.mjs';
 
 const note = body => strToU8(`---\npublish: true\ntitle: Demo\n---\n${body}`);
 const config = (fonts = [], treeAlignment = 'left', extra = {}) =>
@@ -28,6 +29,54 @@ const config = (fonts = [], treeAlignment = 'left', extra = {}) =>
 const archive = (files = {}, level = 0) => Buffer.from(zipSync({
   'langscape.json': config(), 'content/index.md': note('Home'), ...files,
 }, { level }));
+const overrideHeader = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+
+test('visibility rules normalize portable paths and reject a malformed rule or list', () => {
+  assert.equal(normalizeVisibilityRule('  *  '), '*');
+  assert.equal(normalizeVisibilityRule('/'), '/');
+  assert.equal(normalizeVisibilityRule('  ///Ōka\\Grammar//  '), 'Ōka/Grammar/');
+  assert.equal(normalizeVisibilityRule('  '), '');
+  for (const rule of [null, 42, '.', '..', 'one/../two', 'one/./two', 'one/ /two', 'x\n',
+    'one\0two', 'name?.md', 'name#.md', 'name*.md', 'X:/note.md', '%2e%2e/note.md', 'x'.repeat(257)]) {
+    assert.equal(normalizeVisibilityRule(rule), null, String(rule));
+  }
+  assert.deepEqual(normalizeVisibilityList(undefined, { defaultRules: ['*'] }), ['*']);
+  assert.deepEqual(normalizeVisibilityList([' /B/', 'A\\Note.md', 'B///', '', '/']), ['/', 'A/Note.md', 'B/']);
+  assert.equal(normalizeVisibilityList(['A', 'a'], { maxItems: 1 }), null);
+  for (const raw of ['A/', null, ['A/', '../wrong'], [null]]) assert.equal(normalizeVisibilityList(raw), null);
+});
+
+test('visibility chooses the deepest rule, with exclusion winning ties', () => {
+  assert(isPathVisible('index.md'));
+  assert(isPathVisible('ConlangA/Words.md', [], []));
+  assert(!isPathVisible('ConlangA/Words.md', ['*'], ['*']));
+  assert(!isPathVisible('ConlangA/Words.md', [], ['*']));
+  assert(isPathVisible('ConlangA/Words.md', ['ConlangA/'], ['*']));
+  const selected = ['ConlangA/', 'ConlangB/Subfolder/'];
+  assert(isPathVisible('ConlangA/Words.md', selected, []));
+  assert(isPathVisible('ConlangB/Subfolder/Words.md', selected, []));
+  assert(!isPathVisible('ConlangB/Words.md', selected, []));
+  assert(!isPathVisible('index.md', selected, []));
+
+  const include = ['*', 'ConlangA/Private/Share/', 'ConlangA/Private/One.md'];
+  const exclude = ['ConlangA/Private/', 'ConlangA/Private/Share/Hidden.md'];
+  assert(!isPathVisible('ConlangA/Private/Secret.md', include, exclude));
+  assert(isPathVisible('ConlangA/Private/One.md', include, exclude));
+  assert(isPathVisible('ConlangA/Private/Share/Nested/Words.md', include, exclude));
+  assert(!isPathVisible('ConlangA/Private/Share/Hidden.md', include, exclude));
+  assert(!isExplicitlyExcluded('Other/pic.png', ['*', ...exclude]));
+  assert(isExplicitlyExcluded('ConlangA/Private/pic.png', ['*', ...exclude]));
+
+  assert(isPathVisible('index.md', ['/'], []));
+  assert(!isPathVisible('Folder/index.md', ['/'], []));
+  assert(!isPathVisible('index.md', ['/'], ['/']));
+  assert(isPathVisible('index.md', ['index.md'], ['/']));
+  assert(isPathVisible('Folder/Note.md', ['Folder'], []));
+  assert(!isPathVisible('Folder/Note.md', ['Folder'], ['Folder/']));
+  assert.equal(ruleMatchDepth('Folder/Note.md', 'Folder/Note.md'), 5);
+  assert.equal(ruleMatchDepth('Folder', 'Folder/Note.md'), 2);
+  assert.equal(ruleMatchDepth('Folder', 'FolderA/Note.md'), -1);
+});
 
 test('the base URL is a host[:port] and optional plain mount, never a scheme or query', () => {
   for (const base of ['example.com', 'localhost:8888', '127.0.0.1:8787/sites/my-language']) assert(validBaseUrl(base));
@@ -116,6 +165,32 @@ test('extractExportFromFile validates CRCs, paths, and per-plan limits directly 
   await assert.rejects(() => extractExportFromFile(badPath, badDest, 'paid'), InvalidExport);
 });
 
+test('narrowing visibility refreshes an existing generated index without replacing an authored homepage', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'langscape-visibility-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const docs = {
+    'content/Grammar Book/Ŋ & Words.md': note('Visible note'),
+    'content/Private/Removed.md': note('Hidden note'),
+    'content/Grammar Book/Dictionary.base': strToU8('views: []'),
+  };
+  const generated = '---\ntitle: "Startseite"\n---\n\n' +
+    '- [Grammar Book/Ŋ \\& Words](<Grammar%20Book/%C5%8A%20%26%20Words.md>)\n' +
+    '- [Private/Removed](<Private/Removed.md>)\n' +
+    '- [Grammar Book/Dictionary.base](<Grammar%20Book/Dictionary.base>)\n';
+  const authored = '---\ntitle: "Startseite"\n---\n\nMy homepage.\n';
+  for (const [key, index] of Object.entries({ generated, authored })) {
+    const zip = join(dir, `${key}.zip`);
+    const dest = join(dir, key);
+    await mkdir(dest);
+    await writeFile(zip, archive({ ...docs, 'content/index.md': strToU8(index) }));
+    await extractExportFromFile(zip, dest, 'free', { include: ['*'], exclude: ['Private/'] });
+    const extracted = await readFile(join(dest, 'content/index.md'), 'utf8');
+    if (key === 'generated') assert.equal(extracted, generated.replace('- [Private/Removed](<Private/Removed.md>)\n', ''));
+    else assert.match(extracted, /My homepage\./);
+    await assert.rejects(readFile(join(dest, 'content/Private/Removed.md')), { code: 'ENOENT' });
+  }
+});
+
 test('only referenced local fonts and controlled metadata are accepted', () => {
   const path = 'langscape-fonts/Fonts/Type.woff';
   const font = { path, alias: 'Type', nickname: 'T', direction: 'rtl-native', disableHeaderBold: true };
@@ -192,9 +267,10 @@ async function start(t) {
       `${origin}/build?baseUrl=${encodeURIComponent(target)}`,
       { method: 'POST', headers: { 'content-type': type }, body },
     ),
-    postWithTitle: (body, target, title, plan) => fetch(
+    postWithTitle: (body, target, title, plan, override) => fetch(
       `${origin}/build?baseUrl=${encodeURIComponent(target)}&title=${encodeURIComponent(title)}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}`,
-      { method: 'POST', headers: { 'content-type': 'application/zip' }, body },
+      { method: 'POST', headers: { 'content-type': 'application/zip',
+        ...(override === undefined ? {} : { 'x-langscape-override': override }) }, body },
     ),
   };
 }
@@ -212,6 +288,113 @@ test('HTTP health and public errors do not expose source text or absolute paths'
     assert.deepEqual(Object.keys(json), ['error']);
     assert.doesNotMatch(json.error, /SECRET|\/tmp|projects|\.md/);
   }
+});
+
+test('HTTP rejects malformed, non-object, invalid, and oversized build overrides', async t => {
+  const { postWithTitle } = await start(t);
+  const invalid = [
+    '', 'not+base64url', `${overrideHeader({})}==`, `${overrideHeader({})}, ${overrideHeader({})}`,
+    Buffer.from('{"include":').toString('base64url'),
+    Buffer.concat([Buffer.from('{"homepage":"'), Buffer.of(0xff), Buffer.from('"}')]).toString('base64url'),
+    ...[null, [], 'string', { include: '*' }, { exclude: ['Folder/../Other'] },
+      { showProperties: 'false' }, { keepBackground: 1 }, { homepage: 7 }, { homepage: '../Secret.md' },
+      { baseUrl: 'example.org/sites/elsewhere' }, { theme: null }, { theme: { unknownKey: true } },
+      { theme: { accentColor: 'red' } }, { theme: { backgroundImage: 'https://example.org/bg.jpg' } },
+      { theme: { hideWatermark: 1 } }, { theme: { customCss: ' '.repeat(16_385) } },
+    ].map(overrideHeader),
+    Buffer.from('{"homepage":""}'.padEnd(65_537)).toString('base64url'),
+  ];
+  for (const header of invalid) {
+    const response = await postWithTitle(archive(), 'demo.example.org', 'Demo', 'paid', header);
+    assert.equal(response.status, 400, header.slice(0, 64));
+    assert.deepEqual(await response.json(), { error: 'Invalid build override.' });
+  }
+});
+
+test('HTTP rebuild overrides visibility, homepage, properties, and theme at a renamed site URL', async t => {
+  const { postWithTitle } = await start(t);
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const source = archive({
+    'langscape.json': config([], 'left', { homepage: 'Private/Secret.md' }),
+    'content/index.md': note('OLDHOMEPRIVATE'),
+    'content/ConlangA/Start Here.md': strToU8('---\ntitle: New Homepage\nword: elen\n---\nStart page\n\n![[Attachments/Map.png]]'),
+    'content/ConlangA/Dictionary.base': strToU8('views:\n  - type: table\n    name: Dictionary\n'),
+    'content/ConlangB/Grammar/Word.md': note('Second conlang'),
+    'content/ConlangB/Other.md': note('OUTSIDETHESELECTION'),
+    'content/Private/Public.md': note('Explicitly included inside an exclusion'),
+    'content/Private/Secret.md': note('SECRETPRIVATEBODY'),
+    'content/Private/Secret.base': strToU8('views: []'),
+    'content/Private/Secret.png': pixel,
+    'content/Attachments/Map.png': pixel,
+    'content/Attachments/Data.json': strToU8('{"notSelected":true}'),
+    'langscape-theme.json': strToU8(JSON.stringify({ accentColor: '#112233', backgroundImage: 'langscape-theme/bg.PNG' })),
+    'langscape-theme/bg.PNG': pixel,
+  });
+  const base = 'demo.example.org/sites/renamed';
+  const opts = {
+    include: ['ConlangA/', 'ConlangB/Grammar/', 'Private/Public.md'],
+    exclude: ['Private/'],
+    theme: {
+      preset: 'atreides', accentColor: '#4b7b69', backgroundColor: '#102131',
+      backgroundImage: 'Attachments/Original.jpg', customCss: 'article h1 { letter-spacing: 0.075em; }',
+      hideWatermark: true, defaultMode: 'dark',
+    },
+  };
+  const request = async (plan, header) => {
+    const response = await postWithTitle(source, base, 'Renamed Site', plan, header);
+    assert.equal(response.status, 200, response.ok ? '' : await response.text());
+    return unzipSync(new Uint8Array(await response.arrayBuffer()));
+  };
+  const removed = await request('paid', overrideHeader({ ...opts,
+    homepage: ' /ConlangA\\Start Here.md ', showProperties: false, keepBackground: false,
+  }));
+  const startPath = 'conlanga/start-here.html';
+  const redirected = strFromU8(removed['index.html']);
+  const startHtml = strFromU8(removed[startPath]);
+  const theme = strFromU8(removed['static/theme.css']);
+  assert.match(redirected, /content="0; url=\/sites\/renamed\/conlanga\/start-here"/);
+  assert.match(startHtml, /Renamed Site/);
+  assert.match(startHtml, /src="\/sites\/renamed\/attachments\/map\.png"/);
+  assert.doesNotMatch(startHtml, /note-properties|data-property-key|langscape-watermark/);
+  assert.match(theme, /Langscape theme preset: atreides/);
+  assert.match(theme, /#4b7b69/);
+  assert.match(theme, /#102131/);
+  assert.match(theme, /letter-spacing:\s*0\.075em/);
+  assert.doesNotMatch(theme, /theme-bg\.png|#112233/);
+  assert.equal(removed['static/theme-bg.png'], undefined);
+
+  // A valid override at the exact decoded byte limit is accepted. Its selected
+  // homepage is filtered out, so the generated index is the rendered landing page.
+  const keepJson = JSON.stringify({ ...opts, homepage: 'Private/Secret.md', showProperties: true, keepBackground: true });
+  const kept = await request('paid', `${Buffer.from(keepJson.padEnd(65_536)).toString('base64url')}==`);
+  const home = strFromU8(kept['index.html']);
+  assert.match(home, /<title>Home<\/title>/);
+  const homeList = /<ul class="has-list-bullet">([\s\S]*?)<\/ul>/.exec(home)?.[1] ?? '';
+  assert.match(homeList, /href="\/sites\/renamed\/conlanga\/start-here"[^>]*>ConlangA\/Start Here<\/a>/);
+  assert.match(homeList, /href="\/sites\/renamed\/conlanga\/dictionary\.base"[^>]*>Dictionary\.base<\/a>/);
+  assert.doesNotMatch(home, /http-equiv="refresh"|OLDHOMEPRIVATE|SECRETPRIVATEBODY|OUTSIDETHESELECTION/);
+  assert.match(strFromU8(kept[startPath]), /data-property-key="word"/);
+  assert.match(strFromU8(kept['static/theme.css']), /url\("\.\/theme-bg\.png"\)/);
+  assert.deepEqual(Buffer.from(kept['static/theme-bg.png']), pixel);
+  assert(kept['attachments/map.png']);
+  assert(kept['conlangb/grammar/word.html']);
+  assert(kept['private/public.html']);
+  for (const path of ['conlangb/other.html', 'private/secret.html', 'private/secret.base.html', 'private/secret.png', 'attachments/data.json']) {
+    assert.equal(kept[path], undefined, path);
+  }
+  const search = strFromU8(kept['static/contentIndex.json']);
+  assert.match(search, /conlanga\/start-here/);
+  assert.match(search, /private\/public/);
+  assert.doesNotMatch(search, /OLDHOMEPRIVATE|SECRETPRIVATEBODY|OUTSIDETHESELECTION|private\/secret/i);
+
+  const free = await request('free', overrideHeader({ ...opts, homepage: '', keepBackground: true }));
+  assert.match(strFromU8(free['index.html']), /class="langscape-watermark"/);
+  assert.doesNotMatch(strFromU8(free['static/theme.css']), /theme preset: atreides|letter-spacing:\s*0\.075em/);
+  assert.equal(free['static/theme-bg.png'], undefined);
+
+  const empty = await postWithTitle(source, base, 'Renamed Site', 'paid', overrideHeader({ include: [], exclude: ['*'] }));
+  assert.equal(empty.status, 400);
+  assert.match((await empty.json()).error, /^Invalid Langscape export\./);
 });
 
 test('the output file limit includes generated pages and assets, and paid plan raises the limit to 10,000 files and >10 MB uploads', async t => {

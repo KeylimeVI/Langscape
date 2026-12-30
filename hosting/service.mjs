@@ -10,9 +10,11 @@ import {
   createAccountSessionForAccount,
   createProviderLinkToken,
   createWebSession,
+  effectivePlanFor,
   exchangeAuthCode,
   extractSessionToken,
   handleOAuthCallback,
+  hasActiveProGrant,
   legalPage,
   listAccountSites,
   revokeAccountSession,
@@ -21,6 +23,7 @@ import {
   siteLimitForPlan,
   startOAuth,
 } from './auth.mjs';
+import { normalizeVisibilityList } from './runner/visibility.mjs';
 import { filterThemeForPlan, hasPaidOnlyThemeOptions, normalizeStoredTheme, THEME_PRESET_SUMMARIES } from './presets.mjs';
 import { publishSettingsPage } from './publish-page.mjs';
 import { readSite, siteURL } from './reader.mjs';
@@ -48,6 +51,8 @@ const SLUG_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const RESERVED_SLUG_RE = /^(?:p-|ls-|www$|api$|admin$|catalogue$|preview$|sites$|mail$|assets$|static$)/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_64_RE = /^[a-f0-9]{64}$/;
+const MAX_BANNER_BYTES = 2 * 1024 * 1024;
+const ALLOWED_BANNER_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 const PLAN_LIMITS = {
   free: {
@@ -87,13 +92,14 @@ function safeJsonArray(raw) {
 }
 
 function safeVaultManifest(raw) {
-  const empty = { notes: [], folders: [], images: [], updated: 0 };
+  const empty = { notes: [], views: [], folders: [], images: [], updated: 0 };
   if (typeof raw !== 'string' || !raw) return empty;
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty;
     return {
       notes: Array.isArray(parsed.notes) ? parsed.notes.filter(v => typeof v === 'string') : [],
+      views: Array.isArray(parsed.views) ? parsed.views.filter(v => typeof v === 'string') : [],
       folders: Array.isArray(parsed.folders) ? parsed.folders.filter(v => typeof v === 'string') : [],
       images: Array.isArray(parsed.images) ? parsed.images.filter(v => typeof v === 'string') : [],
       updated: Number.isSafeInteger(parsed.updated) && parsed.updated > 0 ? parsed.updated : 0,
@@ -101,6 +107,51 @@ function safeVaultManifest(raw) {
   } catch {
     return empty;
   }
+}
+
+function normalizedInclude(site) {
+  const exclude = safeJsonArray(site?.exclude);
+  const raw = safeJsonArray(site?.include_paths);
+  if (!raw.length && !exclude.includes('*')) return ['*'];
+  return raw;
+}
+
+function base64Url(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function encodeOverrideHeader(override) {
+  return base64Url(new TextEncoder().encode(JSON.stringify(override)));
+}
+
+function sniffRasterImage(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return null;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+    return 'image/png';
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+      (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+    return 'image/gif';
+  }
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function siteBannerUrl(slug, bannerKey) {
+  if (typeof bannerKey !== 'string' || !bannerKey || typeof slug !== 'string' || !SLUG_RE.test(slug)) return '';
+  const ver = bannerKey.replace(/[^A-Za-z0-9_-]/g, '').slice(-12);
+  return `/api/catalogue/banner/${encodeURIComponent(slug)}${ver ? `?v=${ver}` : ''}`;
 }
 
 function normalizeRelativePath(raw, { allowTrailingSlash = false, maxLength = 256 } = {}) {
@@ -142,6 +193,7 @@ function normalizeVaultManifestInput(raw) {
   };
   return {
     notes: sanitizeList(raw.notes, 2000),
+    views: sanitizeList(raw.views, 500),
     folders: sanitizeList(raw.folders, 500),
     images: sanitizeList(raw.images, 500),
     updated: Date.now(),
@@ -162,7 +214,7 @@ function mergePublishedTheme(site, zipTheme) {
 }
 
 function planFor(account) {
-  return account?.plan === 'paid' ? 'paid' : 'free';
+  return effectivePlanFor(account);
 }
 
 function limitsFor(plan) {
@@ -268,7 +320,7 @@ async function owner(request, env) {
 
 function metadata(request) {
   const raw = request.headers.get('X-Langscape-Metadata');
-  const invalid = () => { throw new Problem(400, 'Check site title, description, tags and featured folders.'); };
+  const invalid = () => { throw new Problem(400, 'Check site title, description and tags.'); };
   if (!raw || raw.length > 8192) invalid();
   let input;
   try { input = JSON.parse(decodeURIComponent(raw)); } catch { invalid(); }
@@ -289,7 +341,6 @@ function metadata(request) {
     title,
     description: text(input.description, 400),
     tags: list(input.tags, 8, 30),
-    folders: list(input.folders, 12, 160),
     listed: input.listed,
   };
 }
@@ -301,12 +352,10 @@ function describe(site, env) {
     url,
     title: site.title,
     description: site.description,
-    tags: JSON.parse(site.tags),
-    folders: JSON.parse(site.folders),
-    updated: site.updated,
-    folderURLs: Object.fromEntries(
-      Object.entries(JSON.parse(site.folder_links)).map(([name, path]) => [name, url + path]),
-    ),
+    tags: safeJsonArray(site.tags),
+    updated: Number(site.updated || 0),
+    bannerUrl: siteBannerUrl(site.slug, site.banner_key),
+    starCount: Number(site.star_count || 0),
   };
 }
 
@@ -322,7 +371,9 @@ async function sitePayload(site, env, account) {
     listed: !!site.listed,
     homepage: typeof site.homepage === 'string' ? site.homepage : '',
     showProperties: site.show_properties !== 0,
+    include: normalizedInclude(site),
     exclude: safeJsonArray(site.exclude),
+    hasSource: Boolean(site.source_key),
     vaultManifest: safeVaultManifest(site.vault_manifest),
     settingsUpdated: Number(site.settings_updated || 0),
     limit: limits.uploadLimit,
@@ -338,22 +389,72 @@ async function sitePayload(site, env, account) {
   };
 }
 
-async function directory(url, env) {
+async function directory(request, url, env) {
   const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+  const sort = url.searchParams.get('sort') === 'newest' ? 'newest' : 'top';
   const page = Math.min(10000, Math.max(1, parseInt(url.searchParams.get('page'), 10) || 1));
   const pageSize = 24;
-  const { results } = await env.DB.prepare(`SELECT slug,title,description,tags,folders,folder_links,updated FROM sites
-    WHERE live IS NOT NULL AND listed=1 AND suspended=0 AND delisted=0
-    AND instr(lower(title || ' ' || slug || ' ' || description || ' ' || tags || ' ' || folders),lower(?)) > 0
-    ORDER BY updated DESC,slug LIMIT ? OFFSET ?`).bind(query, pageSize + 1, (page - 1) * pageSize).all();
-  const html = catalogue(results.slice(0, pageSize).map(site => describe(site, env)), {
-    query, page, more: results.length > pageSize, contact: env.ABUSE_EMAIL,
+  const now = Date.now();
+  const offset = (page - 1) * pageSize;
+  const { results } = sort === 'newest'
+    ? await env.DB.prepare(
+        `SELECT s.slug, s.account_id, s.title, s.description, s.tags, s.updated, s.banner_key, s.star_count
+         FROM sites s
+         WHERE s.live IS NOT NULL AND s.listed = 1 AND s.suspended = 0 AND s.delisted = 0
+           AND instr(lower(s.title || ' ' || s.slug || ' ' || s.description || ' ' || s.tags), lower(?)) > 0
+         ORDER BY s.updated DESC, s.slug ASC
+         LIMIT ? OFFSET ?`
+      ).bind(query, pageSize + 1, offset).all()
+    : await env.DB.prepare(
+        `SELECT s.slug, s.account_id, s.title, s.description, s.tags, s.updated, s.banner_key, s.star_count
+         FROM sites s
+         LEFT JOIN accounts a ON a.id = s.account_id
+         WHERE s.live IS NOT NULL AND s.listed = 1 AND s.suspended = 0 AND s.delisted = 0
+           AND instr(lower(s.title || ' ' || s.slug || ' ' || s.description || ' ' || s.tags), lower(?)) > 0
+         ORDER BY (CASE WHEN s.plan = 'paid' OR a.plan = 'paid' OR COALESCE(a.pro_granted_until, 0) > ? THEN 1 ELSE 0 END) DESC,
+                  s.star_count DESC,
+                  s.updated DESC,
+                  s.slug ASC
+         LIMIT ? OFFSET ?`
+      ).bind(query, now, pageSize + 1, offset).all();
+
+  const webSession = await authenticateWebSession(request, env).catch(() => null);
+  const viewerAccount = webSession?.kind === 'account' ? webSession.account : null;
+  const pageRows = results.slice(0, pageSize);
+  const starredSlugs = new Set();
+  if (viewerAccount && pageRows.length) {
+    const slugs = pageRows.map(row => row.slug);
+    const placeholders = slugs.map(() => '?').join(',');
+    const { results: starRows } = await env.DB.prepare(
+      `SELECT site_slug FROM site_stars WHERE account_id = ? AND site_slug IN (${placeholders})`
+    ).bind(viewerAccount.id, ...slugs).all();
+    for (const row of starRows) starredSlugs.add(row.site_slug);
+  }
+  const viewer = viewerAccount
+    ? { id: viewerAccount.id, displayName: viewerAccount.display_name || viewerAccount.email || 'Langscape user' }
+    : null;
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  const providers = configuredAuthProviders(env);
+  const cards = pageRows.map(row => ({
+    ...describe(row, env),
+    starred: starredSlugs.has(row.slug),
+    isOwn: Boolean(viewerAccount && row.account_id && row.account_id === viewerAccount.id),
+  }));
+  const html = catalogue(cards, {
+    query,
+    page,
+    more: results.length > pageSize,
+    sort,
+    contact: env.ABUSE_EMAIL,
+    viewer,
+    providers,
+    nonce,
   });
   return new Response(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -369,9 +470,14 @@ function buildEndpoint(url, title, plan) {
   return endpoint;
 }
 
-async function invokeBuilder(build, endpoint, body, contentLength) {
+async function invokeBuilder(build, endpoint, body, contentLength, extraHeaders = null) {
   const headers = { 'Content-Type': 'application/zip' };
   if (contentLength !== undefined) headers['Content-Length'] = String(contentLength);
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v !== undefined && v !== null) headers[k] = String(v);
+    }
+  }
   const init = { method: 'POST', body, headers };
   if (body && typeof body.getReader === 'function') init.duplex = 'half';
   let result;
@@ -414,26 +520,6 @@ function extractThemeFromZip(bytes, sourceIndex) {
   return parseThemeBytes(bytes.subarray(offset, offset + size));
 }
 
-function validateFolders(sourceIndex, folders) {
-  const source = Object.keys(sourceIndex);
-  for (const folder of folders) {
-    if (!source.some(name => name.startsWith(`content/${folder}/`) && /\.(?:md|base|phonstats|lash|lsc)$/i.test(name))) {
-      throw new Problem(400, 'Only folders containing published notes can appear in the catalogue.');
-    }
-  }
-}
-
-function buildFolderLinks(files, folders) {
-  const folderLinks = Object.create(null);
-  for (const folder of folders) {
-    const path = folder.toLowerCase().replace(/\s/g, '-');
-    if (files[`${path}/index.html`]) {
-      folderLinks[folder] = path.split('/').map(encodeURIComponent).join('/') + '/';
-    }
-  }
-  return folderLinks;
-}
-
 async function claimBuildSlot(env, site, limits) {
   const hour = Math.floor(Date.now() / HOUR);
   const claim = await env.DB.prepare(
@@ -445,21 +531,32 @@ async function claimBuildSlot(env, site, limits) {
   }
 }
 
-async function commitSnapshotPointer(env, site, meta, id, folderLinks, themeJson, preview, now) {
+async function commitSnapshotPointer(env, site, meta, id, themeJson, preview, now, sourceInfo = null) {
   const change = preview
     ? env.DB.prepare('UPDATE sites SET preview=?,preview_until=?,revision=revision+1 WHERE slug=? AND revision=?')
       .bind(id, now + HOUR / 2, site.slug, site.revision)
-    : env.DB.prepare(`UPDATE sites SET live=?,preview=NULL,title=?,description=?,tags=?,folders=?,folder_links=?,
-        listed=?,theme=?,updated=?,revision=revision+1 WHERE slug=? AND revision=?`)
-      .bind(id, meta.title, meta.description, JSON.stringify(meta.tags), JSON.stringify(meta.folders),
-        JSON.stringify(folderLinks), Number(meta.listed), themeJson, now, site.slug, site.revision);
+    : env.DB.prepare(`UPDATE sites SET live=?,preview=NULL,title=?,description=?,tags=?,folders='[]',folder_links='{}',
+        listed=?,theme=?,updated=?,source_key=?,source_bg_path=?,revision=revision+1 WHERE slug=? AND revision=?`)
+      .bind(
+        id,
+        meta.title,
+        meta.description,
+        JSON.stringify(meta.tags),
+        Number(meta.listed),
+        themeJson,
+        now,
+        sourceInfo?.sourceKey ?? (site.source_key || ''),
+        sourceInfo?.sourceBgPath ?? (site.source_bg_path || ''),
+        site.slug,
+        site.revision,
+      );
   if (!(await change.run()).meta.changes) {
     throw new Problem(409, 'Site changed during build. Reconnect before retrying.');
   }
 }
 
 async function createAccountSite(env, account) {
-  const plan = account.plan === 'paid' ? 'paid' : 'free';
+  const plan = planFor(account);
   const siteLimit = siteLimitForPlan(plan);
   const currentCount = await countAccountSites(env, account.id);
   if (currentCount >= siteLimit) {
@@ -495,11 +592,14 @@ async function createAccountSite(env, account) {
 
 async function deleteAccountSite(env, account, slug) {
   if (!SLUG_RE.test(slug)) throw new Problem(404, 'Site not found in this account.');
-  const site = await env.DB.prepare('SELECT slug FROM sites WHERE slug=? AND account_id=?')
+  const site = await env.DB.prepare('SELECT slug, source_key, banner_key FROM sites WHERE slug=? AND account_id=?')
     .bind(slug, account.id).first();
   if (!site) throw new Problem(404, 'Site not found in this account.');
   await env.DB.prepare('DELETE FROM uploads WHERE slug=?').bind(slug).run();
+  await env.DB.prepare('DELETE FROM site_stars WHERE site_slug=?').bind(slug).run();
   await env.DB.prepare('DELETE FROM sites WHERE slug=? AND account_id=?').bind(slug, account.id).run();
+  if (site.source_key) await env.FILES.delete(site.source_key).catch(() => {});
+  if (site.banner_key) await env.FILES.delete(site.banner_key).catch(() => {});
   const sites = await listAccountSites(env, account.id);
   return json({
     ok: true,
@@ -530,6 +630,7 @@ async function renameSiteRecord(env, site, account, newSlug) {
   }
   await env.DB.prepare('UPDATE uploads SET slug=? WHERE slug=?').bind(newSlug, site.slug).run();
   await env.DB.prepare('UPDATE web_sessions SET site_slug=? WHERE site_slug=?').bind(newSlug, site.slug).run();
+  await env.DB.prepare('UPDATE site_stars SET site_slug=? WHERE site_slug=?').bind(newSlug, site.slug).run();
   return await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
     .bind(newSlug, account.id).first();
 }
@@ -561,7 +662,7 @@ function validateSettingsList(values, maxItems, maxLength, label) {
 async function patchSite(request, env, site, account) {
   const body = await parseJsonBody(request, 65_536);
   let current = site;
-  const hasSettingsFields = ['title', 'description', 'tags', 'listed', 'folders', 'homepage', 'showProperties', 'exclude', 'theme']
+  const hasSettingsFields = ['title', 'description', 'tags', 'listed', 'folders', 'homepage', 'showProperties', 'include', 'exclude', 'theme']
     .some(key => Object.hasOwn(body, key));
 
   if (Object.hasOwn(body, 'slug')) {
@@ -592,15 +693,12 @@ async function patchSite(request, env, site, account) {
     }
     listed = body.listed;
   }
-  let folders = Object.hasOwn(body, 'folders')
-    ? validateSettingsList(body.folders, 12, 160, 'featured folders')
-    : safeJsonArray(current.folders);
-  if (!listed) folders = [];
-
   let homepage = typeof current.homepage === 'string' ? current.homepage : '';
   if (Object.hasOwn(body, 'homepage')) {
     const cleanHome = normalizeRelativePath(body.homepage, { allowTrailingSlash: false, maxLength: 512 });
-    if (cleanHome === null) throw new Problem(400, 'Invalid homepage note path.');
+    if (cleanHome === null || (cleanHome && !cleanHome.toLowerCase().endsWith('.md'))) {
+      throw new Problem(400, 'Invalid homepage note path.');
+    }
     homepage = cleanHome;
   }
 
@@ -612,20 +710,25 @@ async function patchSite(request, env, site, account) {
 
   let exclude = safeJsonArray(current.exclude);
   if (Object.hasOwn(body, 'exclude')) {
-    if (!Array.isArray(body.exclude) || body.exclude.length > 200) {
+    const cleanExclude = normalizeVisibilityList(body.exclude, { maxItems: 200 });
+    if (cleanExclude === null) {
       throw new Problem(400, 'Invalid exclusions list.');
     }
-    const cleanExclude = [];
-    const seen = new Set();
-    for (const rule of body.exclude) {
-      const clean = normalizeRelativePath(rule, { allowTrailingSlash: true, maxLength: 256 });
-      if (clean === null) throw new Problem(400, 'Invalid exclusion path.');
-      if (clean && !seen.has(clean)) {
-        seen.add(clean);
-        cleanExclude.push(clean);
-      }
+    exclude = cleanExclude;
+  }
+
+  let include = normalizedInclude(current);
+  if (Object.hasOwn(body, 'include')) {
+    const cleanInclude = normalizeVisibilityList(body.include, { maxItems: 200 });
+    if (cleanInclude === null) {
+      throw new Problem(400, 'Invalid visible folders/files list.');
     }
-    exclude = cleanExclude.sort();
+    include = cleanInclude;
+  }
+  if (include.length > 0 && exclude.includes('*')) {
+    exclude = exclude.filter(rule => rule !== '*');
+  } else if (include.length === 0 && !exclude.includes('*')) {
+    exclude = ['*', ...exclude].sort();
   }
 
   let themeJson = current.theme || '{}';
@@ -639,17 +742,17 @@ async function patchSite(request, env, site, account) {
   const now = Date.now();
   await env.DB.prepare(
     `UPDATE sites
-     SET title=?, description=?, tags=?, folders=?, listed=?, homepage=?, show_properties=?,
-         exclude=?, theme=?, settings_updated=?, revision=revision+1
+     SET title=?, description=?, tags=?, folders='[]', folder_links='{}', listed=?, homepage=?, show_properties=?,
+         include_paths=?, exclude=?, theme=?, settings_updated=?, revision=revision+1
      WHERE slug=? AND account_id=?`
   ).bind(
     title,
     description,
     JSON.stringify(tags),
-    JSON.stringify(folders),
     Number(listed),
     homepage,
     showProperties ? 1 : 0,
+    JSON.stringify(include),
     JSON.stringify(exclude),
     themeJson,
     now,
@@ -670,6 +773,265 @@ async function updateSiteManifest(request, env, site, account) {
   return json({ ok: true, updated: manifest.updated });
 }
 
+async function copyVaultManifest(request, env, site, account) {
+  const body = await parseJsonBody(request, 4096);
+  const fromSlug = typeof body.fromSlug === 'string' ? body.fromSlug.trim() : '';
+  if (!SLUG_RE.test(fromSlug)) throw new Problem(400, 'Choose a valid source site.');
+  const source = await env.DB.prepare('SELECT vault_manifest FROM sites WHERE slug=? AND account_id=?')
+    .bind(fromSlug, account.id).first();
+  if (!source) throw new Problem(404, 'Source site not found in this account.');
+  const manifest = safeVaultManifest(source.vault_manifest);
+  if (!manifest.notes.length && !manifest.folders.length && !manifest.views.length) {
+    throw new Problem(400, 'Selected site does not have a synced vault file list yet.');
+  }
+  manifest.updated = Date.now();
+  await env.DB.prepare('UPDATE sites SET vault_manifest=? WHERE slug=? AND account_id=?')
+    .bind(JSON.stringify(manifest), site.slug, account.id).run();
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(site.slug, account.id).first();
+  return json(await sitePayload(updated, env, account));
+}
+
+async function uploadSiteBanner(request, env, site, account) {
+  const bytes = await readLimited(request, MAX_BANNER_BYTES);
+  if (!bytes.byteLength) throw new Problem(400, 'Choose an image file to upload.');
+  const mime = sniffRasterImage(bytes);
+  if (!mime) {
+    throw new Problem(400, 'Upload a PNG, JPEG, WebP, or GIF image (up to 2 MB).');
+  }
+  const newKey = `catalogue-banners/${crypto.randomUUID()}`;
+  await env.FILES.put(newKey, bytes);
+  const previousKey = site.banner_key || '';
+  try {
+    const res = await env.DB.prepare(
+      'UPDATE sites SET banner_key=?, banner_mime=?, revision=revision+1 WHERE slug=? AND account_id=?'
+    ).bind(newKey, mime, site.slug, account.id).run();
+    if (!res.meta.changes) throw new Problem(409, 'Please reconnect.');
+  } catch (error) {
+    await env.FILES.delete(newKey).catch(() => {});
+    throw error;
+  }
+  if (previousKey && previousKey !== newKey) {
+    await env.FILES.delete(previousKey).catch(() => {});
+  }
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(site.slug, account.id).first();
+  return json({
+    bannerUrl: siteBannerUrl(updated.slug, updated.banner_key),
+    site: await sitePayload(updated, env, account),
+  });
+}
+
+async function deleteSiteBanner(env, site, account) {
+  const previousKey = site.banner_key || '';
+  await env.DB.prepare(
+    "UPDATE sites SET banner_key='', banner_mime='', revision=revision+1 WHERE slug=? AND account_id=?"
+  ).bind(site.slug, account.id).run();
+  if (previousKey) {
+    await env.FILES.delete(previousKey).catch(() => {});
+  }
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(site.slug, account.id).first();
+  return json({ ok: true, site: await sitePayload(updated, env, account) });
+}
+
+async function serveCatalogueBanner(request, env, slug) {
+  if (!SLUG_RE.test(slug)) return new Response('Not found', { status: 404 });
+  const row = await env.DB.prepare(
+    'SELECT slug, account_id, live, listed, suspended, delisted, banner_key, banner_mime FROM sites WHERE slug=?'
+  ).bind(slug).first();
+  if (!row || !row.banner_key || !ALLOWED_BANNER_MIMES.has(row.banner_mime)) {
+    return new Response('Not found', { status: 404 });
+  }
+  const isPublic = Boolean(row.live && row.listed && !row.suspended && !row.delisted);
+  if (!isPublic) {
+    let viewerAccountId = '';
+    if (extractSessionToken(request)) {
+      const acct = await authenticateAccount(request, env).catch(() => null);
+      viewerAccountId = acct?.id || '';
+    } else {
+      const sess = await authenticateWebSession(request, env).catch(() => null);
+      viewerAccountId = sess?.account?.id || '';
+    }
+    if (!viewerAccountId || viewerAccountId !== row.account_id) {
+      return new Response('Not found', { status: 404 });
+    }
+  }
+  const headers = {
+    'Content-Type': row.banner_mime,
+    'Cache-Control': isPublic ? 'public, max-age=3600' : 'private, no-store',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  };
+  if (request.method === 'HEAD') {
+    const head = await env.FILES.head(row.banner_key);
+    if (!head) return new Response('Not found', { status: 404 });
+    headers['Content-Length'] = String(head.size);
+    return new Response(null, { status: 200, headers });
+  }
+  const obj = await env.FILES.get(row.banner_key);
+  if (!obj || !obj.body) return new Response('Not found', { status: 404 });
+  headers['Content-Length'] = String(obj.size);
+  return new Response(obj.body, { status: 200, headers });
+}
+
+async function handleCatalogueStar(request, env, slug, add) {
+  if (!SLUG_RE.test(slug)) throw new Problem(404, 'Listing not found.');
+  const { account } = await resolveAccountAuth(request, env);
+  const site = await env.DB.prepare(
+    'SELECT slug, account_id, live, listed, suspended, delisted, star_count FROM sites WHERE slug=?'
+  ).bind(slug).first();
+  if (!site) throw new Problem(404, 'Listing not found.');
+  if (add) {
+    if (!site.live || !site.listed || site.suspended || site.delisted) {
+      throw new Problem(404, 'Listing not found.');
+    }
+    if (site.account_id && site.account_id === account.id) {
+      throw new Problem(403, 'You cannot star your own listing.');
+    }
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO site_stars(account_id, site_slug, created) VALUES (?,?,?)'
+    ).bind(account.id, slug, Date.now()).run();
+  } else {
+    await env.DB.prepare('DELETE FROM site_stars WHERE account_id=? AND site_slug=?')
+      .bind(account.id, slug).run();
+  }
+  await env.DB.prepare(
+    'UPDATE sites SET star_count = (SELECT COUNT(*) FROM site_stars WHERE site_slug = ?) WHERE slug = ?'
+  ).bind(slug, slug).run();
+  const updated = await env.DB.prepare('SELECT star_count FROM sites WHERE slug=?').bind(slug).first();
+  return json({
+    slug,
+    starred: Boolean(add),
+    starCount: Number(updated?.star_count || 0),
+  });
+}
+
+async function redeemPromoCode(request, env, account) {
+  const body = await parseJsonBody(request, 4096);
+  const rawCode = typeof body.code === 'string' ? body.code : '';
+  const canonical = rawCode.trim().toUpperCase().replace(/[\s-]+/g, '');
+  if (canonical.length < 6 || canonical.length > 64 || !/^[A-Z0-9]+$/.test(canonical)) {
+    throw new Problem(400, 'Enter a valid promo code.');
+  }
+  const codeHash = await sha256Hex(canonical);
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT * FROM promo_codes WHERE code_hash=?').bind(codeHash).first();
+  if (!row) throw new Problem(404, 'Invalid promo code.');
+  if (row.redeemed_by) throw new Problem(409, 'This promo code has already been redeemed.');
+  if (Number(row.expires_at) > 0 && Number(row.expires_at) <= now) {
+    throw new Problem(410, 'This promo code has expired.');
+  }
+  const claim = await env.DB.prepare(
+    `UPDATE promo_codes
+     SET redeemed_by=?, redeemed_at=?
+     WHERE code_hash=? AND redeemed_by IS NULL AND (expires_at=0 OR expires_at>?)`
+  ).bind(account.id, now, codeHash, now).run();
+  if (!claim.meta.changes) {
+    throw new Problem(409, 'This promo code has already been redeemed.');
+  }
+  const durationDays = Number(row.duration_days);
+  const baseUntil = Math.max(now, Number(account.pro_granted_until || 0));
+  const grantedUntil = baseUntil + durationDays * DAY;
+  await env.DB.prepare('UPDATE accounts SET pro_granted_until=?, updated=? WHERE id=?')
+    .bind(grantedUntil, now, account.id).run();
+  await env.DB.prepare("UPDATE sites SET plan='paid', revision=revision+1 WHERE account_id=?")
+    .bind(account.id).run();
+  const updatedAccount = await env.DB.prepare('SELECT * FROM accounts WHERE id=?').bind(account.id).first();
+  const sites = await listAccountSites(env, account.id);
+  return json({
+    ok: true,
+    durationDays,
+    proGrantedUntil: grantedUntil,
+    account: await accountPayload(env, updatedAccount, { sites }),
+    sites,
+  });
+}
+
+async function rebuildSite(request, env, build, site, account) {
+  if (!site.source_key) {
+    throw new Problem(409, 'Publish once from Obsidian first so Langscape has your vault notes to rebuild from.');
+  }
+  const head = await env.FILES.head(site.source_key);
+  if (!head) {
+    throw new Problem(409, 'Publish once from Obsidian first so Langscape has your vault notes to rebuild from.');
+  }
+  const plan = planFor(account);
+  const limits = limitsFor(plan);
+  if (head.size > limits.uploadLimit) {
+    throw new Problem(413, `Expected a ZIP of at most ${limits.uploadLimit} bytes.`);
+  }
+  await claimBuildSlot(env, site, limits);
+
+  const theme = filterThemeForPlan(site.theme, plan);
+  const keepBackground = Boolean(
+    plan === 'paid' &&
+    theme.backgroundImage &&
+    site.source_bg_path &&
+    theme.backgroundImage === site.source_bg_path,
+  );
+  const override = {
+    include: normalizedInclude(site),
+    exclude: safeJsonArray(site.exclude),
+    homepage: typeof site.homepage === 'string' ? site.homepage : '',
+    showProperties: site.show_properties !== 0,
+    theme,
+    keepBackground,
+  };
+
+  const obj = await env.FILES.get(site.source_key);
+  if (!obj || !obj.body) {
+    throw new Problem(409, 'Publish once from Obsidian first so Langscape has your vault notes to rebuild from.');
+  }
+
+  const snapshotId = crypto.randomUUID();
+  const url = siteURL(env, site.slug, false);
+  const endpoint = buildEndpoint(url, site.title || site.slug, plan);
+  const result = await invokeBuilder(build, endpoint, obj.body, head.size, {
+    'X-Langscape-Override': encodeOverrideHeader(override),
+  });
+
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO snapshots(id,created,files) VALUES (?,?,?)')
+    .bind(snapshotId, now, '{}').run();
+
+  let outSize;
+  const rawLen = result.headers.get('content-length');
+  const contentLength = rawLen !== null && rawLen !== '' ? Number(rawLen) : NaN;
+  if (typeof FixedLengthStream === 'function' && Number.isSafeInteger(contentLength) && contentLength >= 0) {
+    if (contentLength > limits.outputLimit) {
+      await result.body?.cancel();
+      throw new Problem(413, `Built site exceeds ${limits.outputLimit} bytes.`);
+    }
+    const fls = new FixedLengthStream(contentLength);
+    await Promise.all([
+      result.body.pipeTo(fls.writable),
+      env.FILES.put(snapshotId, fls.readable),
+    ]);
+    outSize = contentLength;
+  } else {
+    const output = await readLimited(result, limits.outputLimit);
+    outSize = output.byteLength;
+    await env.FILES.put(snapshotId, output);
+  }
+
+  const files = await indexZipFromR2(env.FILES, snapshotId, outSize, limits.maxFiles);
+  if (!files['index.html']) throw new Problem(502, 'The generated site has no homepage.');
+  await env.DB.prepare('UPDATE snapshots SET files=? WHERE id=?')
+    .bind(JSON.stringify(files), snapshotId).run();
+
+  const change = await env.DB.prepare(
+    'UPDATE sites SET live=?, preview=NULL, theme=?, updated=?, revision=revision+1 WHERE slug=? AND revision=?'
+  ).bind(snapshotId, JSON.stringify(theme), now, site.slug, site.revision).run();
+  if (!change.meta.changes) {
+    throw new Problem(409, 'Site changed during build. Refresh and retry.');
+  }
+  const updated = await env.DB.prepare('SELECT * FROM sites WHERE slug=? AND account_id=?')
+    .bind(site.slug, account.id).first();
+  return json({ url, updated: now, site: await sitePayload(updated, env, account) });
+}
+
 async function publish(request, env, build, site, account, preview) {
   const meta = metadata(request);
   const plan = planFor(account);
@@ -680,20 +1042,43 @@ async function publish(request, env, build, site, account, preview) {
 
   const bytes = await readLimited(request, Math.min(limits.uploadLimit, DIRECT_LIMIT_MAX));
   const sourceIndex = indexZip(bytes, limits.maxFiles);
-  validateFolders(sourceIndex, meta.folders);
-  const themeJson = JSON.stringify(
-    filterThemeForPlan(mergePublishedTheme(site, extractThemeFromZip(bytes, sourceIndex)), plan),
-  );
+  const zipTheme = extractThemeFromZip(bytes, sourceIndex);
+  const mergedTheme = filterThemeForPlan(mergePublishedTheme(site, zipTheme), plan);
+  const themeJson = JSON.stringify(mergedTheme);
+  const sourceBgPath = plan === 'paid' && /^langscape-theme\/bg\./i.test(zipTheme.backgroundImage || '')
+    ? (mergedTheme.backgroundImage || zipTheme.backgroundImage)
+    : '';
 
   const id = crypto.randomUUID();
   const url = siteURL(env, preview ? id : site.slug, preview);
   const { output, files } = await render(build, url, bytes, meta.title, plan, limits);
-  const folderLinks = buildFolderLinks(files, meta.folders);
   const now = Date.now();
   // Insert a GC candidate before writing to R2. Only the final conditional pointer swap makes it public.
   await env.DB.prepare('INSERT INTO snapshots(id,created,files) VALUES (?,?,?)').bind(id, now, JSON.stringify(files)).run();
   await env.FILES.put(id, output);
-  await commitSnapshotPointer(env, site, meta, id, folderLinks, themeJson, preview, now);
+  let sourceKey = null;
+  if (!preview) {
+    sourceKey = `sources/${crypto.randomUUID()}`;
+    await env.FILES.put(sourceKey, bytes);
+  }
+  try {
+    await commitSnapshotPointer(
+      env,
+      site,
+      meta,
+      id,
+      themeJson,
+      preview,
+      now,
+      sourceKey ? { sourceKey, sourceBgPath } : null,
+    );
+  } catch (error) {
+    if (sourceKey) await env.FILES.delete(sourceKey).catch(() => {});
+    throw error;
+  }
+  if (sourceKey && site.source_key && site.source_key !== sourceKey) {
+    await env.FILES.delete(site.source_key).catch(() => {});
+  }
   return json({ url });
 }
 
@@ -783,6 +1168,7 @@ async function completeUpload(request, env, build, site, account, uploadId) {
   const r2Key = `uploads/${uploadId}`;
   const mp = env.FILES.resumeMultipartUpload(r2Key, row.r2_upload_id);
   let completed = false;
+  let retainedSource = false;
   try {
     await mp.complete(normalizedParts);
     completed = true;
@@ -794,14 +1180,19 @@ async function completeUpload(request, env, build, site, account, uploadId) {
     }
 
     const sourceIndex = await indexZipFromR2(env.FILES, r2Key, head.size, limits.maxFiles);
-    validateFolders(sourceIndex, meta.folders);
 
     let themeJson = JSON.stringify(filterThemeForPlan(null, plan));
+    let sourceBgPath = '';
     const themeEntry = sourceIndex['langscape-theme.json'];
     if (themeEntry) {
       if (themeEntry[1] > 32_768) throw new Problem(400, 'Theme configuration is too large.');
       const themeBytes = await readZipEntryFromR2(env.FILES, r2Key, themeEntry, 32_768);
-      themeJson = JSON.stringify(filterThemeForPlan(mergePublishedTheme(site, parseThemeBytes(themeBytes)), plan));
+      const zipTheme = parseThemeBytes(themeBytes);
+      const mergedTheme = filterThemeForPlan(mergePublishedTheme(site, zipTheme), plan);
+      themeJson = JSON.stringify(mergedTheme);
+      if (plan === 'paid' && /^langscape-theme\/bg\./i.test(zipTheme.backgroundImage || '')) {
+        sourceBgPath = mergedTheme.backgroundImage || zipTheme.backgroundImage;
+      }
     }
 
     const obj = await env.FILES.get(r2Key);
@@ -843,12 +1234,26 @@ async function completeUpload(request, env, build, site, account, uploadId) {
     await env.DB.prepare('UPDATE snapshots SET files=? WHERE id=?')
       .bind(JSON.stringify(files), snapshotId).run();
 
-    const folderLinks = buildFolderLinks(files, meta.folders);
-    await commitSnapshotPointer(env, site, meta, snapshotId, folderLinks, themeJson, preview, now);
+    await commitSnapshotPointer(
+      env,
+      site,
+      meta,
+      snapshotId,
+      themeJson,
+      preview,
+      now,
+      preview ? null : { sourceKey: r2Key, sourceBgPath },
+    );
+    if (!preview) {
+      retainedSource = true;
+      if (site.source_key && site.source_key !== r2Key) {
+        await env.FILES.delete(site.source_key).catch(() => {});
+      }
+    }
     return json({ url });
   } finally {
     if (!completed) await mp.abort().catch(() => {});
-    await env.FILES.delete(r2Key).catch(() => {});
+    if (!retainedSource) await env.FILES.delete(r2Key).catch(() => {});
     await env.DB.prepare('DELETE FROM uploads WHERE id=?').bind(uploadId).run().catch(() => {});
   }
 }
@@ -963,8 +1368,9 @@ async function applyAccountSubscriptionUpdate(env, account, details, eventCreate
     now,
     account.id,
   ).run();
+  const effectiveSitePlan = nextPlan === 'paid' || hasActiveProGrant(account, now) ? 'paid' : 'free';
   await env.DB.prepare('UPDATE sites SET plan=?, revision=revision+1 WHERE account_id=?')
-    .bind(nextPlan, account.id).run();
+    .bind(effectiveSitePlan, account.id).run();
 }
 
 async function applyAccountSubscriptionDelete(env, account, details, eventCreatedMs, now) {
@@ -983,8 +1389,9 @@ async function applyAccountSubscriptionDelete(env, account, details, eventCreate
     now,
     account.id,
   ).run();
-  await env.DB.prepare("UPDATE sites SET plan='free', revision=revision+1 WHERE account_id=?")
-    .bind(account.id).run();
+  const effectiveSitePlan = hasActiveProGrant(account, now) ? 'paid' : 'free';
+  await env.DB.prepare('UPDATE sites SET plan=?, revision=revision+1 WHERE account_id=?')
+    .bind(effectiveSitePlan, account.id).run();
 }
 
 async function handleStripeWebhook(request, env) {
@@ -1222,7 +1629,7 @@ export async function serve(request, env, build, externalFetch = fetch) {
       const fontRes = handleUiFontRequest(path);
       if (fontRes) return fontRes;
     }
-    if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(url, env);
+    if (request.method === 'GET' && (path === '/' || path === '/catalogue')) return await directory(request, url, env);
     if (request.method === 'GET' && (path === '/privacy' || path === '/terms')) return legalPage(path, env);
     if (request.method === 'GET' && (path === '/billing/success' || path === '/billing/cancel' || path === '/billing/return')) {
       return billingLandingPage(path);
@@ -1260,6 +1667,16 @@ export async function serve(request, env, build, externalFetch = fetch) {
       return json(await exchangeAuthCode(body.code, env));
     }
     if (request.method === 'POST' && path === '/api/billing/webhook') return await handleStripeWebhook(request, env);
+
+    // Catalogue banner & stars endpoints
+    const bannerMatch = /^\/api\/catalogue\/banner\/([^/]+)$/.exec(path);
+    if (bannerMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+      return await serveCatalogueBanner(request, env, decodeURIComponent(bannerMatch[1]));
+    }
+    const starMatch = /^\/api\/catalogue\/stars\/([^/]+)$/.exec(path);
+    if (starMatch && (request.method === 'POST' || request.method === 'DELETE')) {
+      return await handleCatalogueStar(request, env, decodeURIComponent(starMatch[1]), request.method === 'POST');
+    }
 
     // Web publish dashboard endpoints
     if (path === '/api/web/state' && request.method === 'GET') {
@@ -1305,6 +1722,9 @@ export async function serve(request, env, build, externalFetch = fetch) {
       if (request.method === 'POST' && path === '/api/account/billing/portal') {
         return await createAccountBillingPortal(request, env, account, externalFetch, viaWeb);
       }
+      if (request.method === 'POST' && path === '/api/account/redeem') {
+        return await redeemPromoCode(request, env, account);
+      }
       const siteDeleteMatch = /^\/api\/account\/sites\/([^/]+)$/.exec(path);
       if (request.method === 'DELETE' && siteDeleteMatch) {
         return await deleteAccountSite(env, account, decodeURIComponent(siteDeleteMatch[1]));
@@ -1316,6 +1736,9 @@ export async function serve(request, env, build, externalFetch = fetch) {
     const isSiteRoute =
       path === '/api/site' ||
       path === '/api/site/manifest' ||
+      path === '/api/site/manifest/copy' ||
+      path === '/api/site/banner' ||
+      path === '/api/site/rebuild' ||
       path === '/api/publish' ||
       path === '/api/preview' ||
       path === '/api/uploads' ||
@@ -1335,6 +1758,16 @@ export async function serve(request, env, build, externalFetch = fetch) {
     }
     if (path === '/api/site/manifest' && request.method === 'PUT') {
       return await updateSiteManifest(request, env, site, account);
+    }
+    if (path === '/api/site/manifest/copy' && request.method === 'POST') {
+      return await copyVaultManifest(request, env, site, account);
+    }
+    if (path === '/api/site/banner') {
+      if (request.method === 'POST') return await uploadSiteBanner(request, env, site, account);
+      if (request.method === 'DELETE') return await deleteSiteBanner(env, site, account);
+    }
+    if (path === '/api/site/rebuild' && request.method === 'POST') {
+      return await rebuildSite(request, env, build, site, account);
     }
     if (request.method === 'POST' && ['/api/publish', '/api/preview'].includes(path)) {
       return await publish(request, env, build, site, account, path === '/api/preview');
@@ -1387,4 +1820,10 @@ export async function collect(env) {
   await env.DB.prepare('DELETE FROM account_sessions WHERE expires<?').bind(now).run();
   await env.DB.prepare('DELETE FROM web_sessions WHERE expires<?').bind(now).run();
   await env.DB.prepare('DELETE FROM web_handoffs WHERE expires<?').bind(now).run();
+  await env.DB.prepare(
+    `UPDATE sites SET plan='free'
+     WHERE plan='paid' AND account_id IN (
+       SELECT id FROM accounts WHERE plan<>'paid' AND pro_granted_until>0 AND pro_granted_until<=?
+     )`
+  ).bind(now).run();
 }

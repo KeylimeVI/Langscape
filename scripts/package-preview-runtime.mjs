@@ -32,7 +32,7 @@ const LIMITS = {
 
 const RUNNER_MODULES = [
   'build.mjs', 'configuration.mjs', 'gloss-page.mjs', 'homepage.mjs', 'input.mjs', 'job.mjs',
-  'options.mjs', 'output.mjs', 'syntax-trees.mjs',
+  'options.mjs', 'output.mjs', 'syntax-trees.mjs', 'visibility.mjs',
 ];
 
 function usage() {

@@ -60,8 +60,11 @@ const account: AccountSummary = {
 };
 const site: Site = {
   slug: "atlas", url: "https://atlas.example/", published: false, limit: 10_000_000, title: "Atlas",
-  description: "", tags: [], listed: false, folders: [], account,
+  description: "", tags: [], listed: false, account,
 };
+const accountSites = [
+  { slug: "atlas", url: "https://atlas.example/", title: "Atlas", published: true, listed: true, updated: 1 },
+];
 const font: FontRecord = {
   id: "atlas", source: "vault", path: "Fonts/Atlas.ttf", family: "Atlas", displayName: "Atlas",
   nickname: "at", className: "atlas", direction: "vertical-rl", loadStatus: "loaded",
@@ -166,15 +169,45 @@ describe("Publishing client", () => {
   it("checks encoded header and ZIP limits before sending a request", async () => {
     const { app } = setup();
     saveAccountSession(app, origin, sessionToken);
-    request.mockResolvedValueOnce({ status: 200, json: { ...site, limit: 3 } });
+    request.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        ...site,
+        limit: 3,
+        folders: ["Legacy/Folder"],
+        include: ["Language/"],
+        hasSource: true,
+        bannerUrl: "https://cdn.example/banner.png",
+        starCount: 7,
+        account: { ...account, proGrantedUntil: 1_900_000_000_000 },
+      },
+    });
     const client = await connectAccountSite(app, origin, "atlas");
+    expect((client.site as Site & { folders?: string[] }).folders).toBeUndefined();
+    expect(client.site.include).toEqual(["Language/"]);
+    expect(client.site.hasSource).toBe(true);
+    expect(client.site.bannerUrl).toBe("https://cdn.example/banner.png");
+    expect(client.site.starCount).toBe(7);
+    expect(client.site.account?.proGrantedUntil).toBe(1_900_000_000_000);
+
     await expect(client.upload("preview", new Uint8Array(4), site)).rejects.toThrow(/3 B/);
     for (const invalid of [{ title: " " }, { title: "x".repeat(81) }, { description: "x".repeat(401) },
-      { tags: Array(9).fill("a") }, { tags: ["a".repeat(31)] }, { folders: ["/"] },
-      { folders: Array(13).fill("Words") }, { folders: ["a".repeat(161)] },
-      { folders: Array.from({ length: 12 }, (_, i) => `${i}${"字".repeat(120)}`) }]) {
+      { tags: Array(9).fill("a") }, { tags: ["a".repeat(31)] }]) {
       expect(() => metadataHeader({ ...site, listed: true, ...invalid })).toThrow();
     }
+    const encoded = metadataHeader({
+      title: "Atlas",
+      description: "Desc",
+      tags: ["conlang"],
+      listed: true,
+      ...({ folders: ["Legacy/Folder"] } as object),
+    });
+    expect(JSON.parse(decodeURIComponent(encoded))).toEqual({
+      title: "Atlas",
+      description: "Desc",
+      tags: ["conlang"],
+      listed: true,
+    });
     expect(request).toHaveBeenCalledTimes(1);
   });
 
@@ -420,7 +453,8 @@ describe("Compact Publish panel in Obsidian", () => {
   });
 
   it("shows the published site link, opens authenticated web handoff with vault manifest, and updates using server settings", async () => {
-    const { local, secrets, open } = setup();
+    const { app, local, secrets, open } = setup();
+    await app.vault.create("Scripts/Shift.lsc", "lenition:\n  p => b\n");
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     try {
       local.set("langscape-publish-origin", origin);
@@ -435,7 +469,6 @@ describe("Compact Publish panel in Obsidian", () => {
         description: "Conlang atlas",
         tags: ["conlang"],
         listed: true,
-        folders: ["Language/Words", "Missing/Folder"],
         homepage: "Home.md",
         showProperties: false,
         exclude: ["Language/Hidden", "Private.md"],
@@ -451,7 +484,9 @@ describe("Compact Publish panel in Obsidian", () => {
         },
       };
 
-      request.mockResolvedValueOnce({ status: 200, json: serverSite });
+      request
+        .mockResolvedValueOnce({ status: 200, json: { account, sites: accountSites } })
+        .mockResolvedValueOnce({ status: 200, json: serverSite });
       const { root, button, modal } = open();
 
       await vi.waitFor(() => {
@@ -474,10 +509,11 @@ describe("Compact Publish panel in Obsidian", () => {
           "noopener,noreferrer"
         );
       });
-      const handoffCall = request.mock.calls[1][0];
+      const handoffCall = request.mock.calls[2][0];
       expect(handoffCall.url).toBe(`${origin}/api/web/handoff`);
       const handoffBody = JSON.parse(String(handoffCall.body));
       expect(handoffBody.vaultManifest.notes).toContain("Home.md");
+      expect(handoffBody.vaultManifest.views).toEqual(["Scripts/Shift.lsc"]);
       expect(handoffBody.vaultManifest.folders).toContain("Language/Words");
       expect(handoffBody.vaultManifest.images).toContain("Assets/backdrop.png");
 
@@ -493,11 +529,12 @@ describe("Compact Publish panel in Obsidian", () => {
           .toBe("https://atlas.example/updated/");
       });
 
-      const manifestCall = request.mock.calls[3][0];
+      const manifestCall = request.mock.calls[4][0];
       expect(manifestCall.url).toBe(`${origin}/api/site/manifest`);
       expect(manifestCall.method).toBe("PUT");
+      expect(JSON.parse(String(manifestCall.body)).views).toEqual(["Scripts/Shift.lsc"]);
 
-      const publishCall = request.mock.calls[4][0];
+      const publishCall = request.mock.calls[5][0];
       expect(publishCall.url).toBe(`${origin}/api/publish`);
       const files = unzipSync(new Uint8Array(publishCall.body as ArrayBuffer));
       expect(files["content/Home.md"]).toBeDefined();
@@ -522,7 +559,6 @@ describe("Compact Publish panel in Obsidian", () => {
         description: "Conlang atlas",
         tags: ["conlang"],
         listed: true,
-        folders: ["Language/Words"],
       });
 
       modal.close();
@@ -545,6 +581,7 @@ describe("Compact Publish panel in Obsidian", () => {
 
     const unconfiguredSite: Site = { ...site, title: "", settingsUpdated: 0 };
     request
+      .mockResolvedValueOnce({ status: 200, json: { account, sites: accountSites } })
       .mockResolvedValueOnce({ status: 200, json: unconfiguredSite })
       .mockResolvedValueOnce({ status: 200, json: unconfiguredSite })
       .mockResolvedValueOnce({ status: 200, json: { ok: true } })
@@ -555,13 +592,130 @@ describe("Compact Publish panel in Obsidian", () => {
     button("Update").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Published site updated."));
 
-    const publishCall = request.mock.calls[3][0];
+    const publishCall = request.mock.calls[4][0];
     const files = unzipSync(new Uint8Array(publishCall.body as ArrayBuffer));
     expect(files["content/Language/Hidden/Draft.md"]).toBeUndefined();
     expect(JSON.parse(new TextDecoder().decode(files["langscape.json"]))).toMatchObject({
       homepage: "Home.md",
       showProperties: false,
     });
+    modal.close();
+  });
+
+  it("switches between multiple sites in the same vault and uploads only the active site's visible files", async () => {
+    const { app, local, secrets, open } = setup();
+    await app.vault.create("ConlangA/word.md", "A ![[Audio/clip.webm]]");
+    await app.vault.create("ConlangB/other.md", "B");
+    await app.vault.create("Audio/unused.mp3", "unused");
+    await app.vault.create("Scripts/shift.lsc", "p => b");
+    const origCache = app.metadataCache.getFileCache;
+    app.metadataCache.getFileCache = (file: TFile) => file.path === "ConlangA/word.md"
+      ? { frontmatter: { publish: true }, embeds: [{ link: "Audio/clip.webm" }] as never }
+      : origCache(file);
+
+    local.set("langscape-publish-origin", origin);
+    secrets.set("langscape-account", JSON.stringify({ endpoint: origin, sessionToken }));
+    secrets.set("langscape-publisher", JSON.stringify({ endpoint: origin, slug: "conlang-a" }));
+
+    const paidAccount: AccountSummary = { ...account, plan: "paid", siteCount: 2, siteLimit: 10 };
+    const sitesList = [
+      { slug: "conlang-a", url: "https://langscape.example/sites/conlang-a/", title: "Conlang A", published: true, listed: false, updated: 1 },
+      { slug: "conlang-b", url: "https://langscape.example/sites/conlang-b/", title: "Conlang B", published: false, listed: false, updated: 2 },
+    ];
+    const siteA: Site = {
+      ...site,
+      slug: "conlang-a",
+      url: sitesList[0].url,
+      title: "Conlang A",
+      published: true,
+      plan: "paid",
+      include: ["ConlangA/"],
+      exclude: [],
+      settingsUpdated: 1_700_000_000_000,
+      account: paidAccount,
+    };
+    const siteB: Site = {
+      ...site,
+      slug: "conlang-b",
+      url: sitesList[1].url,
+      title: "Conlang B",
+      published: false,
+      plan: "paid",
+      include: ["ConlangB/"],
+      exclude: [],
+      settingsUpdated: 1_700_000_000_000,
+      account: paidAccount,
+    };
+
+    request
+      .mockResolvedValueOnce({ status: 200, json: { account: paidAccount, sites: sitesList } })
+      .mockResolvedValueOnce({ status: 200, json: siteA });
+
+    const { root, button, modal } = open();
+    await vi.waitFor(() => {
+      const select = root.querySelector<HTMLSelectElement>("select.langscape-publish-compact-select");
+      expect(select).not.toBeNull();
+      expect(select?.value).toBe("conlang-a");
+      expect([...select!.options].map((o) => o.textContent)).toEqual([
+        "Conlang A (/sites/conlang-a)",
+        "Conlang B (/sites/conlang-b)",
+      ]);
+    });
+
+    // Switch active site to conlang-b
+    request.mockResolvedValueOnce({ status: 200, json: siteB });
+    const select = root.querySelector<HTMLSelectElement>("select.langscape-publish-compact-select")!;
+    select.value = "conlang-b";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => {
+      expect(savedAccountSiteSlug(app, origin)).toBe("conlang-b");
+      expect(root.querySelector<HTMLAnchorElement>("a.langscape-publish-compact-link")?.href)
+        .toBe(siteB.url);
+    });
+
+    // Publish conlang-b: only ConlangB/other.md + registered vault font, manifest includes views
+    request
+      .mockResolvedValueOnce({ status: 200, json: siteB })
+      .mockResolvedValueOnce({ status: 200, json: { ok: true } })
+      .mockResolvedValueOnce({ status: 200, json: { url: siteB.url } });
+    button("Update").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("Published site updated."));
+
+    const manifestB = request.mock.calls[4][0];
+    expect(manifestB.headers?.["X-Langscape-Site"]).toBe("conlang-b");
+    expect(JSON.parse(String(manifestB.body)).views).toEqual(["Scripts/shift.lsc"]);
+
+    const publishB = request.mock.calls[5][0];
+    expect(publishB.headers?.["X-Langscape-Site"]).toBe("conlang-b");
+    const filesB = unzipSync(new Uint8Array(publishB.body as ArrayBuffer));
+    expect(filesB["content/ConlangB/other.md"]).toBeDefined();
+    expect(filesB["content/ConlangA/word.md"]).toBeUndefined();
+    expect(filesB["content/Audio/clip.webm"]).toBeUndefined();
+    expect(filesB["content/Audio/unused.mp3"]).toBeUndefined();
+    expect(filesB["langscape-fonts/Fonts/Atlas.ttf"]).toBeDefined();
+
+    // Switch back to conlang-a and verify embedded media is preserved
+    request
+      .mockResolvedValueOnce({ status: 200, json: siteA })
+      .mockResolvedValueOnce({ status: 200, json: siteA })
+      .mockResolvedValueOnce({ status: 200, json: { ok: true } })
+      .mockResolvedValueOnce({ status: 200, json: { url: siteA.url } });
+    const selectAgain = root.querySelector<HTMLSelectElement>("select.langscape-publish-compact-select")!;
+    selectAgain.value = "conlang-a";
+    selectAgain.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(savedAccountSiteSlug(app, origin)).toBe("conlang-a"));
+
+    button("Update").click();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(10));
+    const publishA = request.mock.calls[9][0];
+    expect(publishA.headers?.["X-Langscape-Site"]).toBe("conlang-a");
+    const filesA = unzipSync(new Uint8Array(publishA.body as ArrayBuffer));
+    expect(filesA["content/ConlangA/word.md"]).toBeDefined();
+    expect(filesA["content/Audio/clip.webm"]).toBeDefined();
+    expect(filesA["content/Audio/unused.mp3"]).toBeUndefined();
+    expect(filesA["content/ConlangB/other.md"]).toBeUndefined();
+    expect(filesA["langscape-fonts/Fonts/Atlas.ttf"]).toBeDefined();
+
     modal.close();
   });
 
@@ -613,6 +767,13 @@ describe("Compact Publish panel in Obsidian", () => {
           mode: "account",
           slug: "atlas",
           sessionToken: handoffSession,
+          account,
+          sites: [{ slug: "atlas", url: "https://langscape.dev/sites/atlas/", title: "Atlas", published: true, listed: false, updated: 1 }],
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: {
           account,
           sites: [{ slug: "atlas", url: "https://langscape.dev/sites/atlas/", title: "Atlas", published: true, listed: false, updated: 1 }],
         },

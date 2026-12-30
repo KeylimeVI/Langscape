@@ -65,6 +65,7 @@ before(async () => {
     '0004_stripe_billing.sql',
     '0005_accounts_and_oauth.sql',
     '0006_web_publish_settings.sql',
+    '0007_publish_overhaul.sql',
   ]) {
     const schema = await readFile(new URL(`../migrations/${migration}`, import.meta.url), 'utf8');
     await env.DB.exec(schema.replace(/^--.*$/gm, '').replaceAll('\n', ' ').replaceAll(';', ';\n').trim());
@@ -105,7 +106,15 @@ test('GET /publish serves Atreides dashboard with nonce CSP and redirects legacy
   assert.match(html, /at-sand-veil-a/);
   assert.match(html, /--sand-floor:/);
   assert.match(html, /mkStreak/);
+  assert.match(html, /\.save-bar\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(html, /Visible folders and files/);
+  assert.match(html, /Vault root/);
+  assert.match(html, /List in the public Langscape Catalogue/);
+  assert.match(html, /Catalogue Banner Image/);
+  assert.match(html, /Redeem Pro Code/);
+  assert.match(html, /\/api\/site\/rebuild/);
   assert.doesNotMatch(html, /#7a342c|122,\s*52,\s*44/);
+  assert.doesNotMatch(html, /List in the public Conlang Catalogue|Featured Folders|Visit ↗|text:\s*'Rename'/);
   assert.doesNotMatch(html, /Start free site without an account|Use a site recovery token|Link an existing site token|\/api\/web\/claim|\/api\/web\/token-login|\/api\/account\/sites\/link/);
 
   for (const fontFile of ['marcellus.woff2', 'inter.woff2', 'ibm-plex-mono.woff2']) {
@@ -188,9 +197,9 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
       description: 'Field notes from Arrakis',
       tags: ['desert', 'conlang'],
       listed: true,
-      folders: ['Grammar'],
       homepage: 'Start.md',
       showProperties: false,
+      include: ['*'],
       exclude: ['Private/', 'Draft.md'],
       theme: {
         preset: '',
@@ -205,6 +214,7 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
   assert.equal(freeUpdated.title, 'Chakobsa Reference');
   assert.equal(freeUpdated.homepage, 'Start.md');
   assert.equal(freeUpdated.showProperties, false);
+  assert.deepEqual(freeUpdated.include, ['*']);
   assert.deepEqual(freeUpdated.exclude, ['Draft.md', 'Private/']);
   assert.equal(freeUpdated.theme.preset, '');
   assert.equal(freeUpdated.theme.accentColor, '#2563eb');
@@ -347,6 +357,43 @@ test('web OAuth flow creates HttpOnly web session, manages sites, persists setti
   const syncedState = await (await request('/api/web/state', { headers: { Cookie: handoffCookie } })).json();
   assert.equal(syncedState.activeSite.slug, 'chakobsa');
   assert.deepEqual(syncedState.activeSite.vaultManifest.folders, ['Grammar', 'Lexicon']);
+  assert.equal(syncedState.activeSite.hasSource, true);
+
+  // Second site on same account can copy vault manifest from first site (multi-site vault workflow)
+  const site2Res = await request('/api/account/sites', { method: 'POST', headers: webHeaders(webCookie) });
+  assert.equal(site2Res.status, 201);
+  const site2 = (await site2Res.json()).site;
+  const copyRes = await request('/api/site/manifest/copy', {
+    method: 'POST',
+    headers: webHeaders(webCookie, { 'Content-Type': 'application/json', 'X-Langscape-Site': site2.slug }),
+    body: JSON.stringify({ fromSlug: 'chakobsa' }),
+  });
+  assert.equal(copyRes.status, 200);
+  const copied = await copyRes.json();
+  assert.deepEqual(copied.vaultManifest.folders, ['Grammar', 'Lexicon']);
+
+  // Catalogue OAuth flow redirects back to /catalogue with HttpOnly web session cookie
+  const catStart = await request('/auth/google/start?flow=catalogue');
+  assert.equal(catStart.status, 302);
+  const catAuthUrl = new URL(catStart.headers.get('Location'));
+  const catState = catAuthUrl.searchParams.get('state');
+  const catChallenge = catAuthUrl.searchParams.get('code_challenge');
+  const catOauthCookie = (catStart.headers.get('Set-Cookie') || '').split(';')[0];
+  const catCb = await request(
+    `/auth/google/callback?code=catcode&state=${catState}`,
+    { headers: { Cookie: catOauthCookie } },
+    async (url, init) => {
+      if (String(url).includes('token')) {
+        const params = new URLSearchParams(init.body);
+        assert.equal(createHash('sha256').update(params.get('code_verifier')).digest('base64url'), catChallenge);
+        return Response.json({ access_token: 'tok-cat' });
+      }
+      return Response.json({ sub: 'g-web-1', email: 'paul@caladan.example', email_verified: true, name: 'Paul Atreides' });
+    },
+  );
+  assert.equal(catCb.status, 302);
+  assert.equal(catCb.headers.get('Location'), 'https://api.langscape.dev/catalogue');
+  assert.match(extractSessionCookie(catCb), /^langscape_web_session=lsw_[a-f0-9]{64}$/);
 });
 
 test('removes non-sign-in web publishing routes, handles logout, and cleans up expired web sessions/handoffs', async () => {

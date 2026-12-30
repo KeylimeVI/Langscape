@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { Socket } from 'node:net';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,12 @@ try {
   const baseUrl = process.argv[2];
   const pageTitle = process.argv[3] || 'Langscape';
   const plan = process.argv[4] === 'paid' ? 'paid' : 'free';
-  const { config, theme, bgFile } = await extractExportFromFile('../source.zip', '.', plan);
+  const overrideJson = await readFile('../override.json', 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  const override = overrideJson === null ? null : JSON.parse(overrideJson);
+  const { config, theme, bgFile } = await extractExportFromFile('../source.zip', '.', plan, override);
   await normalizeContentSyntaxTrees('content');
   await writeFile('quartz.config.yaml', configuration(baseUrl, config.treeAlignment, pageTitle, {
     showProperties: config.showProperties !== false,

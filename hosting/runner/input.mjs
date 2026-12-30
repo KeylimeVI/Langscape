@@ -1,8 +1,9 @@
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { parse } from 'yaml';
 import { limitsForPlan } from './options.mjs';
+import { isExplicitlyExcluded, isPathVisible, normalizeVisibilityList, normalizeVisibilityRule } from './visibility.mjs';
 
 export {
   INPUT_LIMIT, OUTPUT_LIMIT, FILE_LIMIT, PAID_INPUT_LIMIT, PAID_OUTPUT_LIMIT, PAID_FILE_LIMIT,
@@ -223,6 +224,38 @@ function validateThemeConfig(rawBytes, bgPaths) {
   return { preset, accentColor, backgroundColor, backgroundImage, customCss, hideWatermark, defaultMode };
 }
 
+export function validateBuildOverride(raw) {
+  requireValid(exactKeys(raw, ['include', 'exclude', 'homepage', 'showProperties', 'theme', 'keepBackground']));
+  const override = {};
+  for (const key of ['include', 'exclude']) {
+    if (raw[key] === undefined) continue;
+    const rules = normalizeVisibilityList(raw[key]);
+    requireValid(rules !== null);
+    override[key] = rules;
+  }
+  for (const key of ['showProperties', 'keepBackground']) {
+    if (raw[key] === undefined) continue;
+    requireValid(typeof raw[key] === 'boolean');
+    override[key] = raw[key];
+  }
+  if (raw.homepage !== undefined) {
+    requireValid(typeof raw.homepage === 'string' && !/[\p{Cc}\p{Cs}]/u.test(raw.homepage));
+    const homepage = raw.homepage.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\//, '');
+    requireValid(homepage === '' || validHomepagePath(homepage));
+    override.homepage = homepage;
+  }
+  if (raw.theme !== undefined) {
+    requireValid(raw.theme && typeof raw.theme === 'object' && !Array.isArray(raw.theme));
+    const image = raw.theme.backgroundImage === undefined ? '' : normalizeVisibilityRule(raw.theme.backgroundImage);
+    requireValid(image === '' || (typeof image === 'string' && validPath(image) && /\.(?:png|jpe?g|webp|avif|gif)$/i.test(image)));
+    // The override names the vault image, but only the validated asset in the
+    // original export may be used as a background. Validate the other fields now.
+    const candidate = Buffer.from(JSON.stringify({ ...raw.theme, backgroundImage: '' }));
+    override.theme = { ...validateThemeConfig(candidate, []), backgroundImage: image };
+  }
+  return override;
+}
+
 function parseTheme(files) {
   const bgFiles = [...files.keys()].filter(name => THEME_BG.test(name));
   requireValid(bgFiles.length <= 1);
@@ -275,10 +308,23 @@ async function writeAll(fh, buf, position) {
   }
 }
 
-export async function extractExportFromFile(zipPath, destDir, plan = 'free') {
+function homePage(notes, views, quotedTitle = '"Home"') {
+  // Match the plugin's generated index format, including Markdown escaping and
+  // per-segment URL encoding for paths with spaces or non-ASCII characters.
+  const links = [...notes, ...views].map(path => {
+    const label = path.replace(/\.md$/i, '').replace(/[\\`*_\[\]<>!&]/g, '\\$&');
+    const href = path.split('/').map(encodeURIComponent).join('/');
+    return `- [${label}](<${href}>)`;
+  });
+  return `---\ntitle: ${quotedTitle}\n---\n\n${links.join('\n')}\n`;
+}
+
+export async function extractExportFromFile(zipPath, destDir, plan = 'free', override = null) {
   const limits = limitsForPlan(plan);
   const fh = await open(zipPath, 'r');
   try {
+    if (override !== null) override = validateBuildOverride(override);
+    const filtering = override?.include !== undefined || override?.exclude !== undefined;
     const { size: totalSize } = await fh.stat();
     const end = totalSize - 22;
     requireValid(totalSize <= limits.inputLimit && end >= 0);
@@ -342,12 +388,6 @@ export async function extractExportFromFile(zipPath, destDir, plan = 'free') {
     const configBytes = await readExact(fh, configEntry.dataStart, configEntry.size);
     requireValid(crc32(configBytes) === configEntry.expectedCrc);
     const config = validateConfig(configBytes, fontPaths);
-    const configOut = await open(join(destDir, 'langscape.json'), 'wx');
-    try {
-      await writeAll(configOut, configBytes, 0);
-    } finally {
-      await configOut.close();
-    }
 
     let theme = null;
     let bgFile = null;
@@ -367,31 +407,77 @@ export async function extractExportFromFile(zipPath, destDir, plan = 'free') {
         bgFile = { filename: `theme-bg.${ext}`, bytes: bgBytes };
       }
     }
+    if (override?.theme) {
+      const backgroundImage = plan === 'paid' && override.keepBackground && bgFile && override.theme.backgroundImage
+        ? `langscape-theme/${bgFile.filename.replace(/^theme-/, '')}`
+        : '';
+      const candidate = Buffer.from(JSON.stringify({ ...override.theme, backgroundImage }));
+      theme = validateThemeConfig(candidate, backgroundImage ? [backgroundImage] : []);
+      if (!backgroundImage) bgFile = null;
+    } else if (override?.keepBackground === false && bgFile) {
+      theme = { ...theme, backgroundImage: '' };
+      bgFile = null;
+    }
 
+    const sourceNotes = [];
+    const sourceViews = [];
+    const remainingNotes = [];
+    const remainingViews = [];
+    for (const entry of entries) {
+      const rel = entry.path.startsWith('content/') ? entry.path.slice('content/'.length) : null;
+      entry.isNote = override ? /\.md$/i.test(entry.path) : entry.path.endsWith('.md');
+      entry.isView = VIEW.test(entry.path);
+      // Media in a different folder can still be embedded from a visible note.
+      // Preserve those files unless explicitly excluded; other assets need to
+      // match the visibility rules like notes and views do.
+      entry.keep = !filtering || rel === null || isPathVisible(rel, override.include, override.exclude) ||
+        (MEDIA.test(rel) && !isExplicitlyExcluded(rel, override.exclude));
+      if (rel !== null && entry.isNote) {
+        if (rel !== 'index.md') sourceNotes.push(rel);
+        if (entry.keep) remainingNotes.push(rel);
+      } else if (rel !== null && entry.isView) {
+        sourceViews.push(rel);
+        if (entry.keep) remainingViews.push(rel);
+      }
+    }
+
+    const keepIndex = remainingNotes.includes('index.md');
+    if (filtering) requireValid(remainingNotes.length > 0 || remainingViews.length > 0);
+    const refreshGeneratedIndex = filtering && keepIndex &&
+      (sourceNotes.length + sourceViews.length > remainingNotes.length - 1 + remainingViews.length);
     const chunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_SIZE);
     for (const entry of entries) {
+      const { keep } = entry;
       const target = join(destDir, entry.path);
-      if (entry.path.includes('/')) await mkdir(dirname(target), { recursive: true });
-      if (entry.path.endsWith('.md')) {
+      if (keep && entry.path.includes('/')) await mkdir(dirname(target), { recursive: true });
+      // Validate every archive entry, even when it will not be passed to Quartz.
+      if (entry.isNote) {
         requireValid(entry.size <= 16 * 1024 * 1024);
         const raw = await readExact(fh, entry.dataStart, entry.size);
         requireValid(crc32(raw) === entry.expectedCrc);
-        const cleaned = Buffer.from(publishedNote(raw), 'utf8');
-        const out = await open(target, 'wx');
-        try { await writeAll(out, cleaned, 0); } finally { await out.close(); }
-      } else if (VIEW.test(entry.path)) {
+        let cleaned = publishedNote(raw);
+        if (entry.path === 'content/index.md' && refreshGeneratedIndex) {
+          // A retained plugin-generated index already lists every archived path.
+          // Only replace an exact generated index, not an authored homepage.
+          const text = utf8.decode(raw);
+          const title = /^---\ntitle: ("[^\n]*")\n---\n\n/.exec(text)?.[1];
+          if (title && text === homePage(sourceNotes, sourceViews, title)) {
+            cleaned = homePage(remainingNotes.filter(path => path !== 'index.md'), remainingViews, title);
+          }
+        }
+        if (keep) await writeFile(target, cleaned, { flag: 'wx' });
+      } else if (entry.isView) {
         requireValid(entry.size <= 1_000_000);
         const raw = await readExact(fh, entry.dataStart, entry.size);
         requireValid(crc32(raw) === entry.expectedCrc);
         validateViewFile(entry.path, raw);
-        const out = await open(target, 'wx');
-        try { await writeAll(out, raw, 0); } finally { await out.close(); }
+        if (keep) await writeFile(target, raw, { flag: 'wx' });
       } else {
         let remaining = entry.size;
         let offset = entry.dataStart;
         let written = 0;
         let crc = 0;
-        const out = await open(target, 'wx');
+        const out = keep ? await open(target, 'wx') : null;
         try {
           while (remaining > 0) {
             const want = Math.min(remaining, STREAM_CHUNK_SIZE);
@@ -399,18 +485,27 @@ export async function extractExportFromFile(zipPath, destDir, plan = 'free') {
             requireValid(bytesRead > 0);
             const slice = chunkBuf.subarray(0, bytesRead);
             crc = crc32(slice, crc);
-            await writeAll(out, slice, written);
+            if (out) await writeAll(out, slice, written);
             offset += bytesRead;
             written += bytesRead;
             remaining -= bytesRead;
           }
           requireValid(crc === entry.expectedCrc);
         } finally {
-          await out.close();
+          await out?.close();
         }
       }
     }
 
+    if (filtering && !keepIndex) {
+      await writeFile(join(destDir, 'content', 'index.md'), homePage(remainingNotes, remainingViews), { flag: 'wx' });
+    }
+    if (override?.showProperties !== undefined) config.showProperties = override.showProperties;
+    if (override?.homepage !== undefined) {
+      if (remainingNotes.includes(override.homepage)) config.homepage = override.homepage;
+      else delete config.homepage;
+    }
+    await writeFile(join(destDir, 'langscape.json'), override ? JSON.stringify(config) : configBytes, { flag: 'wx' });
     return { config, theme, bgFile };
   } catch {
     throw new InvalidExport();

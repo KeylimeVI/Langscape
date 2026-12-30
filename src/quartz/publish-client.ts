@@ -19,7 +19,6 @@ export interface SiteMetadata {
   description: string;
   tags: string[];
   listed: boolean;
-  folders: string[];
 }
 
 export type BillingInterval = "month" | "year";
@@ -56,6 +55,7 @@ export interface AccountSummary {
   plan: SitePlan;
   siteCount: number;
   siteLimit: number;
+  proGrantedUntil?: number;
   billing?: SiteBilling;
 }
 
@@ -66,6 +66,7 @@ export interface AccountState {
 
 export interface VaultManifest {
   notes: string[];
+  views?: string[];
   folders: string[];
   images: string[];
   updated?: number;
@@ -87,8 +88,12 @@ export interface Site extends SiteMetadata {
   account?: AccountSummary;
   homepage?: string;
   showProperties?: boolean;
+  include?: string[];
   exclude?: string[];
   settingsUpdated?: number;
+  hasSource?: boolean;
+  bannerUrl?: string;
+  starCount?: number;
   vaultManifest?: VaultManifest;
 }
 
@@ -208,14 +213,11 @@ export function publishSettingsUrl(endpoint = DEFAULT_PUBLISH_ORIGIN): string {
 }
 
 export function metadataHeader(metadata: SiteMetadata): string {
-  const { title, description, tags, listed, folders } = metadata;
+  const { title, description, tags, listed } = metadata;
   if (!title.trim() || title.length > 80) throw new Error(t("publish.invalidTitle"));
   if (description.length > 400) throw new Error(t("publish.invalidDescription"));
   if (tags.length > 8 || tags.some((tag) => !tag.trim() || tag.length > 30)) throw new Error(t("publish.invalidTags"));
-  if (listed && (folders.length > 12 || folders.some((path) => !path || path === "/" || path.length > 160))) {
-    throw new Error(t("publish.invalidFolders"));
-  }
-  const encoded = encodeURIComponent(JSON.stringify({ title, description, tags, listed, folders: listed ? folders : [] }));
+  const encoded = encodeURIComponent(JSON.stringify({ title, description, tags, listed }));
   if (encoded.length > 8192) throw new Error(t("publish.invalidHeader"));
   return encoded;
 }
@@ -245,6 +247,9 @@ function validateAccountSummary(raw: unknown): AccountSummary | undefined {
   const siteLimit = Number.isSafeInteger(candidate.siteLimit) && candidate.siteLimit > 0
     ? candidate.siteLimit
     : (plan === "paid" ? 10 : 1);
+  const proGrantedUntil = Number.isSafeInteger(candidate.proGrantedUntil) && (candidate.proGrantedUntil ?? 0) > 0
+    ? candidate.proGrantedUntil
+    : undefined;
   const billing = validateBilling(candidate.billing);
   return {
     id: candidate.id,
@@ -256,6 +261,7 @@ function validateAccountSummary(raw: unknown): AccountSummary | undefined {
     plan,
     siteCount,
     siteLimit,
+    ...(proGrantedUntil !== undefined ? { proGrantedUntil } : {}),
     ...(billing ? { billing } : {}),
   };
 }
@@ -291,10 +297,11 @@ function validateSite(raw: unknown): Site {
   const candidate = raw as Site;
   if (!candidate || typeof candidate.slug !== "string" || !candidate.slug || typeof candidate.published !== "boolean" ||
       typeof candidate.title !== "string" || typeof candidate.description !== "string" || typeof candidate.listed !== "boolean" ||
-      ![candidate.tags, candidate.folders].every((list) => Array.isArray(list) && list.every((v) => typeof v === "string")) ||
+      !Array.isArray(candidate.tags) || !candidate.tags.every((v) => typeof v === "string") ||
       !Number.isSafeInteger(candidate.limit) || candidate.limit <= 0) {
     throw new Error(t("publish.invalidResponse"));
   }
+  const { folders: _legacyFolders, ...rest } = candidate as Site & { folders?: unknown };
   const plan: SitePlan = candidate.plan === "paid" ? "paid" : "free";
   const presets = Array.isArray(candidate.presets) && candidate.presets.every((p) =>
     p && typeof p.id === "string" && typeof p.name === "string" && typeof p.tagline === "string" &&
@@ -311,10 +318,14 @@ function validateSite(raw: unknown): Site {
   const account = validateAccountSummary((candidate as { account?: unknown }).account);
   const rawHomepage = (candidate as { homepage?: unknown }).homepage;
   const rawShowProperties = (candidate as { showProperties?: unknown }).showProperties;
+  const rawInclude = (candidate as { include?: unknown }).include;
   const rawExclude = (candidate as { exclude?: unknown }).exclude;
   const rawSettingsUpdated = (candidate as { settingsUpdated?: unknown }).settingsUpdated;
+  const rawHasSource = (candidate as { hasSource?: unknown }).hasSource;
+  const rawBannerUrl = (candidate as { bannerUrl?: unknown }).bannerUrl;
+  const rawStarCount = (candidate as { starCount?: unknown }).starCount;
   return {
-    ...candidate,
+    ...rest,
     url: publicUrl(candidate.url),
     limit: Math.min(candidate.limit, MAX_ZIP_LIMIT),
     maxFiles: Number.isSafeInteger(candidate.maxFiles) && (candidate.maxFiles ?? 0) > 0 ? candidate.maxFiles : undefined,
@@ -327,10 +338,18 @@ function validateSite(raw: unknown): Site {
     presets,
     homepage: typeof rawHomepage === "string" ? rawHomepage : "",
     showProperties: rawShowProperties !== false,
+    ...(Array.isArray(rawInclude)
+      ? { include: rawInclude.filter((v): v is string => typeof v === "string") }
+      : {}),
     exclude: Array.isArray(rawExclude) ? rawExclude.filter((v): v is string => typeof v === "string") : [],
     settingsUpdated: Number.isSafeInteger(rawSettingsUpdated) && (rawSettingsUpdated as number) > 0
       ? (rawSettingsUpdated as number)
       : 0,
+    ...(typeof rawHasSource === "boolean" ? { hasSource: rawHasSource } : {}),
+    ...(typeof rawBannerUrl === "string" && rawBannerUrl ? { bannerUrl: rawBannerUrl } : {}),
+    ...(Number.isSafeInteger(rawStarCount) && (rawStarCount as number) >= 0
+      ? { starCount: rawStarCount as number }
+      : {}),
     ...(billing ? { billing } : {}),
     ...(authProviders ? { authProviders } : {}),
     ...(account ? { account } : {}),
@@ -393,6 +412,7 @@ function buildPublisher(origin: string, sessionToken: string, app: App, site: Si
       Object.assign(site, updated);
       if (!updated.billing) delete site.billing;
       if (!updated.account) delete site.account;
+      if (updated.include === undefined) delete site.include;
       return site;
     },
     async renameSlug(newSlug: string): Promise<Site> {

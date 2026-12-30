@@ -5,7 +5,7 @@ import { strFromU8, strToU8, unzipSync } from "fflate";
 import type { FontRecord } from "../../src/fonts/css";
 import {
   MAX_EXPORT_BYTES, planQuartzExport, quartzArchive, quartzSettings, readPublishConfig, saveQuartzExport,
-  selectQuartzFiles, writePublishConfig,
+  isPathVisible, ruleMatchDepth, selectQuartzFiles, selectVisibleQuartzFiles, writePublishConfig,
 } from "../../src/quartz/export";
 import { QuartzExportModal } from "../../src/quartz/modal";
 import { vault } from "./memory-vault";
@@ -248,5 +248,89 @@ describe("Quartz export", () => {
     expect(entries["content/Words/Long name.md"]).toBeDefined();
     expect(entries["content/Broken.phonstats"]).toBeUndefined();
     expect(entries["content/Drawing.excalidraw.md"]).toBeUndefined();
+  });
+
+  it("applies deepest-match visibility rules and preserves fonts and embedded media", async () => {
+    expect(ruleMatchDepth("*", "a/b.md")).toBe(0);
+    expect(ruleMatchDepth("/", "Home.md")).toBe(1);
+    expect(ruleMatchDepth("/", "Words/a.md")).toBe(-1);
+    expect(ruleMatchDepth("Words/", "Words/a.md")).toBe(2);
+    expect(ruleMatchDepth("Words/Hidden/", "Words/Hidden/ok.md")).toBe(4);
+    expect(ruleMatchDepth("Words/Hidden/ok.md", "Words/Hidden/ok.md")).toBe(7);
+
+    // Whole vault default
+    expect(isPathVisible("Home.md")).toBe(true);
+    expect(isPathVisible("Words/a.md", ["*"])).toBe(true);
+    expect(isPathVisible("Words/a.md", [], ["Private/"])).toBe(true);
+    expect(isPathVisible("Private/x.md", [], ["Private/"])).toBe(false);
+
+    // Nothing selected
+    expect(isPathVisible("Home.md", [], ["*"])).toBe(false);
+    expect(isPathVisible("Words/a.md", [], ["*"])).toBe(false);
+
+    // Single subfolder isolation
+    expect(isPathVisible("Words/a.md", ["Words/"], [])).toBe(true);
+    expect(isPathVisible("Other/b.md", ["Words/"], [])).toBe(false);
+    expect(isPathVisible("Home.md", ["Words/"], [])).toBe(false);
+
+    // Deep include inside exclude
+    expect(isPathVisible("Words/a.md", ["Words/", "Words/Hidden/ok.md"], ["Words/Hidden/"])).toBe(true);
+    expect(isPathVisible("Words/Hidden/bad.md", ["Words/", "Words/Hidden/ok.md"], ["Words/Hidden/"])).toBe(false);
+    expect(isPathVisible("Words/Hidden/ok.md", ["Words/", "Words/Hidden/ok.md"], ["Words/Hidden/"])).toBe(true);
+
+    const { app, records } = setup();
+    await app.vault.create("ConlangB/Grammar.md", "# Other conlang");
+    await app.vault.create("Words/Hidden/ok.md", "# Allowed");
+    await app.vault.create("Words/Hidden/bad.md", "# Hidden");
+    const origCache = app.metadataCache.getFileCache;
+    app.metadataCache.getFileCache = (file: TFile) => file.path === "Words/Long name.md"
+      ? { ...origCache(file), embeds: [{ link: "Audio/word.webm" }] as never }
+      : { ...origCache(file), embeds: [] };
+    const plan = await planQuartzExport(app, records, "center");
+
+    // Nothing selected drops notes, views, media, fonts, and assets
+    const empty = selectVisibleQuartzFiles(plan, [], ["*"]);
+    expect(empty.notes).toHaveLength(0);
+    expect(empty.media).toHaveLength(0);
+    expect(empty.fonts).toHaveLength(0);
+    expect(empty.assets).toHaveLength(0);
+
+    // Subfolder include isolates notes while preserving embedded media and registered vault fonts
+    const scoped = selectVisibleQuartzFiles(
+      plan,
+      ["Words/", "Words/Hidden/ok.md"],
+      ["Words/Hidden/"],
+    );
+    expect(scoped.notes.map((n) => n.path).sort()).toEqual([
+      "Words/Hidden/ok.md",
+      "Words/Long name.md",
+    ]);
+    expect(scoped.media.map((m) => m.path)).toEqual(["Audio/word.webm"]);
+    expect(scoped.fonts.map((f) => f.path)).toEqual(["Fonts/Atlas.ttf"]);
+    expect(scoped.assets).toHaveLength(0);
+
+    // Explicit exclusion removes fonts and embedded media
+    const noFontsOrAudio = selectVisibleQuartzFiles(
+      plan,
+      ["Words/"],
+      ["Fonts/", "Audio/"],
+    );
+    expect(noFontsOrAudio.notes.map((n) => n.path).sort()).toEqual([
+      "Words/Hidden/bad.md",
+      "Words/Hidden/ok.md",
+      "Words/Long name.md",
+    ]);
+    expect(noFontsOrAudio.fonts).toHaveLength(0);
+    expect(noFontsOrAudio.media).toHaveLength(0);
+
+    // exclude: ["*"] combined with subfolder include still keeps fonts and embedded media
+    const starExcludeWithInclude = selectVisibleQuartzFiles(plan, ["Words/"], ["*"]);
+    expect(starExcludeWithInclude.notes.map((n) => n.path).sort()).toEqual([
+      "Words/Hidden/bad.md",
+      "Words/Hidden/ok.md",
+      "Words/Long name.md",
+    ]);
+    expect(starExcludeWithInclude.media.map((m) => m.path)).toEqual(["Audio/word.webm"]);
+    expect(starExcludeWithInclude.fonts.map((f) => f.path)).toEqual(["Fonts/Atlas.ttf"]);
   });
 });

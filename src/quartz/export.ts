@@ -255,6 +255,76 @@ export function selectQuartzFiles(plan: QuartzExport, include: string[], exclude
   };
 }
 
+/**
+ * Return the specificity depth at which a visibility rule matches a vault path,
+ * or -1 when it does not match.
+ */
+export function ruleMatchDepth(rule: string, path: string): number {
+  if (rule === "*") return 0;
+  if (rule === "/") return !path.includes("/") ? 1 : -1;
+  if (!rule) return -1;
+  if (rule.endsWith("/")) {
+    return path.startsWith(rule) ? rule.slice(0, -1).split("/").length * 2 : -1;
+  }
+  if (path === rule) return rule.split("/").length * 2 + 1;
+  return path.startsWith(`${rule}/`) ? rule.split("/").length * 2 : -1;
+}
+
+/**
+ * Deepest-match visibility check using include and exclude rule lists.
+ */
+export function isPathVisible(path: string, include?: string[], exclude?: string[]): boolean {
+  const inc = Array.isArray(include) ? include : ["*"];
+  const exc = Array.isArray(exclude) ? exclude : [];
+  const effectiveInc = inc.length === 0 && !exc.includes("*") ? ["*"] : inc;
+  let maxInc = -1;
+  for (const rule of effectiveInc) {
+    const depth = ruleMatchDepth(rule, path);
+    if (depth > maxInc) maxInc = depth;
+  }
+  let maxExc = -1;
+  for (const rule of exc) {
+    const depth = ruleMatchDepth(rule, path);
+    if (depth > maxExc) maxExc = depth;
+  }
+  return maxInc >= 0 && maxInc > maxExc;
+}
+
+/**
+ * Select files for a published site using deepest-match include/exclude rules.
+ * Embedded media and registered vault fonts stay included whenever at least one
+ * note or view is selected, unless explicitly excluded.
+ */
+export function selectVisibleQuartzFiles(
+  plan: QuartzExport,
+  include?: string[],
+  exclude?: string[],
+): QuartzExport {
+  const notes = plan.notes.filter((note) => isPathVisible(note.path, include, exclude));
+  const views = plan.views.filter((view) => isPathVisible(view.path, include, exclude));
+  const embeddedMediaPaths = new Set<string>(notes.flatMap((note) => note.embeds.map((embed) => embed.path)));
+  const exc = Array.isArray(exclude) ? exclude : [];
+  const hasContent = notes.length > 0 || views.length > 0;
+  const explicitlyExcluded = (path: string) =>
+    (exc.includes("*") && !(include ?? []).length) ||
+    exc.some((rule) => rule !== "*" && ruleMatchDepth(rule, path) >= 0);
+
+  return {
+    ...plan,
+    notes,
+    views,
+    media: plan.media.filter((item) =>
+      isPathVisible(item.path, include, exclude) ||
+      (embeddedMediaPaths.has(item.path) && !explicitlyExcluded(item.path) && hasContent)
+    ),
+    fonts: plan.fonts.filter((item) =>
+      isPathVisible(item.path, include, exclude) ||
+      (!explicitlyExcluded(item.path) && hasContent)
+    ),
+    assets: plan.assets.filter((item) => isPathVisible(item.path, include, exclude)),
+  };
+}
+
 // Put bundled fonts outside content so Quartz's attachment emitter won't copy them twice.
 function bundleFontPath(source: FontSource): string {
   return `langscape-fonts/${source.path}`;
