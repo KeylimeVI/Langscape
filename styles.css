@@ -225,6 +225,8 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
 
 .langscape-test-header-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -235,6 +237,44 @@ body.langscape-resizing.langscape-resizing.langscape-resizing * {
   gap: 5px;
   padding: 4px 11px;
   height: auto;
+}
+
+.langscape-docs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.langscape-docs-link:hover,
+.langscape-docs-link:focus-visible {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border-hover);
+  text-decoration: none;
+}
+
+.langscape-docs-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.langscape-docs-link-icon svg {
+  width: 13px;
+  height: 13px;
 }
 
 .langscape-docs-view {
@@ -1140,10 +1180,20 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
   margin: 0 0 14px;
 }
 
+.langscape-settings-header .setting-item-info {
+  width: 100%;
+  margin-right: 0;
+}
+
 .langscape-settings-title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  width: 100%;
+}
+
+.langscape-settings-docs-link {
+  margin-left: auto;
 }
 
 .langscape-settings-title {
@@ -5271,6 +5321,12 @@ body.langscape-v-dragging * {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.langscape-ps-docs-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -4px;
 }
 
 .langscape-ps-menu-btn {

@@ -23,6 +23,7 @@ import { JAVA_DOWNLOAD_URL } from "./lexurgy/java";
 import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "./lexurgy/setup";
 import { renderPublishPanel, type PublishPanelController } from "./quartz/publish-editor";
 import { confirmAction, promptText } from "./ui/modals";
+import { createDocsLinkButton } from "./utils/docs";
 import { t } from "./i18n";
 
 export class LangscapeSettingTab extends PluginSettingTab {
@@ -54,6 +55,12 @@ export class LangscapeSettingTab extends PluginSettingTab {
           titleRow.createSpan({
             cls: "langscape-settings-version",
             text: `v${this.plugin.manifest.version}`,
+          });
+          createDocsLinkButton(titleRow, {
+            section: "root",
+            label: t("docs.button"),
+            ariaLabel: t("docs.openLangscape"),
+            cls: "langscape-settings-docs-link",
           });
         },
       },

@@ -5,6 +5,7 @@ import { cleanLexurgyMessage } from "../lexurgy/protocol";
 import { openJavaDownload } from "../lexurgy/java";
 import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "../lexurgy/setup";
 import type { LexurgyOutline } from "./outline";
+import { createDocsLinkButton } from "../utils/docs";
 import { t } from "../i18n";
 
 export interface TestPanelOptions {
@@ -76,6 +77,13 @@ export class SoundChangeTestPanel {
     docsButton.createSpan({ text: t("soundchange.docs") });
     docsButton.addEventListener("click", () => {
       void this.options.onOpenDocs().catch(() => new Notice(t("soundchange.openDocsFailed")));
+    });
+
+    createDocsLinkButton(actions, {
+      section: "lexurgy",
+      label: t("docs.guideButton"),
+      ariaLabel: t("docs.openLexurgy"),
+      icon: "help-circle",
     });
 
     this.setupEl = this.root.createDiv({ cls: "langscape-setup-banner is-hidden" });

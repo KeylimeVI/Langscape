@@ -370,6 +370,12 @@ export const lashEn = {
   "phonstats.emptyNoMatches": "No matching phonemes.",
   "phonstats.recoveryTitle": "Invalid phoneme statistics file",
   "phonstats.recoveryApply": "Apply source",
+  "docs.button": "Docs",
+  "docs.guideButton": "Guide",
+  "docs.openLangscape": "Open Langscape documentation",
+  "docs.openLash": "Open Lash documentation",
+  "docs.openLexurgy": "Open Langscape Lexurgy documentation",
+  "docs.openPhonstats": "Open phoneme statistics documentation",
 } as const;
 
 export const en = {

@@ -77,7 +77,7 @@
           <li>In Live Preview, click a gloss to edit its aligned tiers (such as <strong>Gloss 1</strong>, <strong>Gloss 2</strong>, and <strong>Translation</strong>). Click outside the gloss to view the formatted alignment.</li>
           <li>Use the <strong>+</strong> button to add extra lines like a full sentence, label, or source, drag handles to reorder lines, and right-click a line to apply a custom font.</li>
         </ul>
-        <p class="callout"><strong>Using mijyuoon’s Ling Gloss plugin?</strong> Langscape uses the same gloss format as mijyuoon’s plugin, so existing glosses stay compatible. However, Langscape won’t render its own gloss UI while mijyuoon’s plugin is enabled—disable mijyuoon’s plugin if you want to use Langscape’s gloss editor and styling.</p>
+        <p class="callout"><strong>Using mijyuoon’s Interlinear Glossing plugin?</strong> Langscape uses the same gloss format as mijyuoon’s <strong>Interlinear Glossing</strong> plugin, so existing glosses stay compatible. However, Langscape won’t render its own gloss UI while <strong>Interlinear Glossing</strong> is enabled—disable it if you want to use Langscape’s gloss editor and styling.</p>
       </section>
 
       <section id="syntax-trees">
@@ -119,11 +119,35 @@
 
       <section id="lash">
         <h2>Lash automations</h2>
-        <p>Lash (<code>.lash</code>) automates sound changes and note updates across your vault on desktop Obsidian. Right-click a folder and choose <strong>Langscape → New Lash script</strong> (or run <strong>Langscape: Create Lash script</strong>) to create one.</p>
+        <p>Lash (<code>.lash</code>) is Langscape’s automation tool for running sound changes and updating notes across your vault on desktop Obsidian. Right-click a folder in the File Explorer and choose <strong>Langscape → New Lash script</strong> (or run <strong>Langscape: Create Lash script</strong>) to create one. Opening a <code>.lash</code> file never runs it automatically.</p>
+
+        <h3>Visual builder &amp; Code mode</h3>
+        <p>Use the <strong>Visual | Code</strong> switch at the top of any <code>.lash</code> file—both edit the same script and run on the same engine:</p>
         <ul>
-          <li><strong>Visual &amp; Code modes:</strong> Switch between the visual flow builder and the code editor at the top of any <code>.lash</code> file—both edit the same script.</li>
-          <li><strong>Build pipelines:</strong> Feed in folders, notes, properties, text, or arguments; chain Lexurgy <code>.lsc</code> files (with optional per-stage <strong>Ignore rules</strong>), <strong>Apply font</strong>, dictionary lookups, note property edits, or other <code>.lash</code> scripts; then save in place, save to a folder or file, or print results.</li>
-          <li><strong>Preview, apply, and undo:</strong> Click <strong>Preview</strong> to review every pending change before clicking <strong>Apply</strong>, and use <strong>Undo</strong> to revert the last run. You can also run any <code>.lash</code> script directly from the File Explorer with its inline play button.</li>
+          <li><strong>Visual builder:</strong> Build top-to-bottom pipelines (<em>Input → Actions → Save</em>) by clicking blocks to edit them. Feed in folders, notes, properties, text, or arguments; chain Lexurgy <code>.lsc</code> files (with an <strong>Ignore rules</strong> checklist to skip specific rules for that step), <strong>Apply font</strong>, <strong>Dictionary</strong> lookups, <strong>Edit each note</strong> property updates, or other <code>.lash</code> scripts; and save in place, to a folder or file, to a property, or <strong>Print</strong>. You can drag steps to reorder, copy and paste blocks, and expand <strong>Show code</strong> on any step.</li>
+          <li><strong>Code mode:</strong> Write pipelines directly with syntax highlighting, live error checking, and autocomplete (<code>Tab</code> or <code>Enter</code>) for vault paths, <code>.lsc</code>/<code>.lash</code> files, and note properties.</li>
+        </ul>
+
+        <h3>Quick syntax guide</h3>
+        <p>Pipelines flow through a handful of operators: <code>&gt;</code> passes a value into an action, <code>&gt;&gt;</code> writes to a destination, <code>&gt;&lt;&lt;</code> transforms a file or property in place, and <code>+ { :prop &lt;&lt; ... }</code> updates properties on a note while keeping its body and other fields. Use <code>*</code> (or a named capture like <code>$file</code>) to batch across every note in a folder, and <code>$1</code>, <code>$2</code>, … for script arguments entered in the workbench panel.</p>
+        <pre><code># Evolve a folder of proto-words into a daughter folder
+Protowords/*.md + {
+  *:modern &lt;&lt; (*:proto &gt; modern.lsc)
+  *:old &lt;&lt; *:proto
+} &gt;&gt; Words/*.md
+
+# Transform one property in place, skipping a named rule
+Words/*.md:modern &gt;&lt;&lt; modern.lsc("Syncope")
+
+# Look up glosses in a dictionary, evolve them, apply a font, and print
+$1 &gt; lexer(Protowords:gloss, Protowords:word) &gt; modern.lsc &gt; font("tengwar") &gt; print</code></pre>
+        <p>You can stack multiple pipelines in one file—each step sees the virtual vault changes made by earlier steps—or call another <code>.lash</code> script as a reusable stage (<code>input &gt; helper.lash</code>).</p>
+
+        <h3>Preview, apply, and undo</h3>
+        <ul>
+          <li>Click <strong>Preview</strong> (or press <code>Ctrl/Cmd+Enter</code>) to check printed output and inspect every note that will be created or overwritten. Nothing touches disk until you click <strong>Apply</strong>.</li>
+          <li>Click <strong>Undo</strong> in the workbench to revert the last applied batch (as long as those files haven’t been edited since).</li>
+          <li>You can also click the inline play button next to any <code>.lash</code> file in Obsidian’s File Explorer to run it directly—Langscape asks for confirmation before overwriting existing notes.</li>
         </ul>
         <p class="callout"><strong>Have older <code>.recipe</code> files?</strong> Existing recipes still work and include a one-click <strong>Convert to Lash script</strong> button at the top.</p>
       </section>
@@ -161,7 +185,7 @@
         <h2>Troubleshooting</h2>
         <ul>
           <li><strong>Font missing or characters look wrong:</strong> Click <strong>Rescan</strong> in <strong>Settings → Langscape → Fonts</strong>, check the font’s writing direction, and verify it covers the characters you typed. View in Live Preview or Reading view.</li>
-          <li><strong>Glosses don’t show Langscape’s editor or UI:</strong> Disable mijyuoon’s <strong>Ling Gloss</strong> plugin in Obsidian’s Community plugins settings—Langscape automatically steps aside whenever it is active.</li>
+          <li><strong>Glosses don’t show Langscape’s editor or UI:</strong> Disable mijyuoon’s <strong>Interlinear Glossing</strong> plugin in Obsidian’s Community plugins settings—Langscape automatically steps aside whenever it is active.</li>
           <li><strong>Lexurgy or Lash won’t run:</strong> Check <strong>Java path</strong> and <strong>Lexurgy path</strong> in <strong>Settings → Langscape → Lexurgy</strong> and click <strong>Test</strong>. Both tools require desktop Obsidian.</li>
           <li><strong>Tree, gloss, or table isn’t rendering:</strong> Switch from Source mode to Live Preview or Reading view.</li>
         </ul>

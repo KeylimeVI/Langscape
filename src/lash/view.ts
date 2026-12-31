@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import type { LexurgyService } from "../lexurgy/service";
 import type LangscapePlugin from "../main";
 import { DEFAULT_SETTINGS } from "../settings";
+import { createDocsLinkButton } from "../utils/docs";
 import { describeError } from "../utils/errors";
 import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import type { LashCompletionData, LashFontChoice } from "./autocomplete";
@@ -240,6 +241,12 @@ export class LashView extends TextFileView {
     });
     setIcon(modeCodeBtn.createSpan({ attr: { "aria-hidden": "true" } }), "code-2");
     modeCodeBtn.createSpan({ text: t("lash.modeCode") });
+
+    createDocsLinkButton(modeBar, {
+      section: "lash",
+      label: t("docs.button"),
+      ariaLabel: t("docs.openLash"),
+    });
 
     const editorHost = editorPane.createDiv({ cls: "langscape-lash-editor" });
     const visualHost = editorPane.createDiv({ cls: "langscape-lash-visual is-hidden" });

@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import type { LashCompletionData } from "../lash/autocomplete";
 import { copyTextToClipboard, makePickerPill } from "../lash/visual-controls";
 import type { PathOption } from "../ui/path-picker";
+import { createDocsLinkButton } from "../utils/docs";
 import { describeError } from "../utils/errors";
 import { listVaultFiles, listVaultFolders } from "../utils/vault";
 import {
@@ -363,6 +364,12 @@ export class PhonemeStatsView extends TextFileView {
     if (!this.doc && this.parseError === null) return;
 
     const shell = this.contentEl.createDiv({ cls: "langscape-ps-shell" });
+    const docsRow = shell.createDiv({ cls: "langscape-ps-docs-row" });
+    createDocsLinkButton(docsRow, {
+      section: "phoneme-stats",
+      label: t("docs.button"),
+      ariaLabel: t("docs.openPhonstats"),
+    });
 
     if (!this.doc) {
       this.renderRecovery(shell);
