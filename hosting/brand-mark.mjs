@@ -420,13 +420,32 @@ div.sand-drift::after {
 export const ATREIDES_SAND_HTML =
   '<div class="sand-haze" aria-hidden="true"></div><div class="sand-drift" aria-hidden="true"></div>';
 
+export const ATREIDES_SAND_CANVAS_HTML =
+  '<div class="sand-haze" aria-hidden="true"></div><canvas class="sand-drift" aria-hidden="true"></canvas>';
+
 // Full canvas particle engine matching site/assets/sand.js (clouds + elongated streaks + grains + scroll parallax).
 export const ATREIDES_SAND_CANVAS_JS = `
   (function initSandDrift() {
-    const canvas = document.querySelector('canvas.sand-drift');
+    if (window.__langscapeSandDriftInit) return;
+    let canvas = document.querySelector('canvas.sand-drift');
+    if (!canvas && document.body) {
+      if (!document.querySelector('.sand-haze')) {
+        const haze = document.createElement('div');
+        haze.className = 'sand-haze';
+        haze.setAttribute('aria-hidden', 'true');
+        document.body.prepend(haze);
+      }
+      canvas = document.createElement('canvas');
+      canvas.className = 'sand-drift';
+      canvas.setAttribute('aria-hidden', 'true');
+      const hazeEl = document.querySelector('.sand-haze');
+      if (hazeEl && hazeEl.parentNode) hazeEl.after(canvas);
+      else document.body.prepend(canvas);
+    }
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    window.__langscapeSandDriftInit = true;
     const intensity = Math.max(0.25, Math.min(1.5, Number(canvas.dataset.sandIntensity) || 1));
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const DARK_PAL = [[48,47,45],[62,60,57],[76,74,70],[90,87,81]];
@@ -528,7 +547,9 @@ export const ATREIDES_SAND_CANVAS_JS = `
     function draw(dt) {
       t += dt;
       ctx.clearRect(0, 0, w, h);
-      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      const light =
+        document.documentElement.getAttribute('data-theme') === 'light' ||
+        document.documentElement.getAttribute('saved-theme') === 'light';
       const sp = light ? sprites.light : sprites.dark;
       const scale = light ? 0.72 : 1;
       const gust = 1 + 0.3 * Math.sin(t * 0.22) + 0.16 * Math.sin(t * 0.095 + 1.8);

@@ -28,9 +28,8 @@ test('renders a standalone accessible Langscape Catalogue page with tags, stars,
   assert.match(html, /#1a3129/);
   assert.match(html, /#c4b08b/);
   assert.match(html, /class="sand-haze"/);
-  assert.match(html, /class="sand-drift"/);
+  assert.match(html, /<canvas class="sand-drift"/);
   assert.match(html, /at-sand-veil-a/);
-  assert.match(html, /at-dust-grains/);
   assert.match(html, /at-orbit-fx/);
   assert.doesNotMatch(html, /#f8f5eb|#7a342c|122,\s*52,\s*44/i);
 });

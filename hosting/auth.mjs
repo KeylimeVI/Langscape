@@ -1,9 +1,9 @@
 import { Problem } from './archive.mjs';
 import {
   ATREIDES_ORBIT_BTN_CSS,
-  ATREIDES_SAND_CSS_PARTICLES_CSS,
+  ATREIDES_SAND_CANVAS_HTML,
+  ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
-  ATREIDES_SAND_HTML,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   lamAlifSvg,
   orbitButtonSvg,
@@ -38,7 +38,6 @@ background-image:radial-gradient(ellipse 72% 46rem at 24% 0%,#090a0b,#050607 52%
 body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
 main{position:relative;z-index:1}
 ${ATREIDES_SAND_HAZE_CSS}
-${ATREIDES_SAND_CSS_PARTICLES_CSS}
 a:not(.cta){position:relative;color:#c4b08b;text-decoration:none;transition:color .28s ease}
 a:not(.cta)::after{content:"";position:absolute;bottom:-2px;left:0;right:0;margin-inline:auto;width:0;height:3px;pointer-events:none;background:linear-gradient(90deg,transparent,#e4d7bc,transparent) center/100% 1px no-repeat,radial-gradient(ellipse 48% 100% at 50% 50%,rgba(228,215,188,.34) 0%,transparent 100%);transition:width .35s ease}
 a:not(.cta):is(:hover,:focus-visible){color:#e4d7bc;text-decoration:none}
@@ -732,6 +731,7 @@ export async function exchangeAuthCode(codeRaw, env) {
 }
 
 function htmlNoticePage(heading, body, status = 200, setCookie = '') {
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -753,19 +753,20 @@ p{margin:0;line-height:1.65;color:#9fa4a0}
 </style>
 </head>
 <body>
-${ATREIDES_SAND_HTML}
+${ATREIDES_SAND_CANVAS_HTML}
 <main>
 <p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${escapeHtml(heading)}</h1>
 <p>${escapeHtml(body)}</p>
 <div class="actions"><a class="cta at-orbit-btn" href="/publish">${orbitButtonSvg('notice')}Open Publish Settings</a></div>
 </main>
+<script nonce="${nonce}">${ATREIDES_SAND_CANVAS_JS}</script>
 </body>
 </html>`;
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex',
@@ -807,7 +808,7 @@ button:hover{border-color:#c4b08b;color:#e4d7bc}
 </style>
 </head>
 <body>
-${ATREIDES_SAND_HTML}
+${ATREIDES_SAND_CANVAS_HTML}
 <main>
 <p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${escapeHtml(heading)}</h1>
@@ -842,6 +843,7 @@ ${ATREIDES_SAND_HTML}
     });
   }
 })();
+${ATREIDES_SAND_CANVAS_JS}
 </script>
 </body>
 </html>`;
@@ -897,6 +899,7 @@ ${contact ? `<h2>Contact</h2><p>Questions or deletion requests: <a href="mailto:
 <p>Pro subscriptions renew automatically through Stripe until canceled. You can switch intervals or cancel anytime via <strong>Manage subscription</strong> in Obsidian; Pro features remain active until the end of the current billing period.</p>
 ${contact ? `<h2>Contact</h2><p>Support or abuse reports: <a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>.</p>` : ''}`;
 
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -919,7 +922,7 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid rgba(196,176,139,.2
 </style>
 </head>
 <body>
-${ATREIDES_SAND_HTML}
+${ATREIDES_SAND_CANVAS_HTML}
 <main>
 <p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Charter</span></p>
 <h1>${escapeHtml(heading)}</h1>
@@ -931,6 +934,7 @@ ${body}
   <a href="/terms">Terms of Service</a>
 </footer>
 </main>
+<script nonce="${nonce}">${ATREIDES_SAND_CANVAS_JS}</script>
 </body>
 </html>`;
 
@@ -939,7 +943,7 @@ ${body}
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },

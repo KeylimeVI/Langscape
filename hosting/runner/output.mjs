@@ -22,7 +22,7 @@ export class SiteTooLarge extends Error {}
 const sitePath = (root, entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/');
 const stylesheet = /^(?:(?:index|component)|static\/resource-style)-[a-f0-9]+\.css$/;
 const ENGINE_SCRIPT = /^(?:(?:prescript|postscript)-[a-f0-9]+\.js|static\/scripts\/script-\d+-[a-f0-9]+\.js|static\/resource-(?:before|after)-[a-f0-9]+\.js)$/;
-const RESERVED_OUTPUT = new Set(['static/fetch-data.js', 'static/hosted.css', 'static/theme.css']);
+const RESERVED_OUTPUT = new Set(['static/fetch-data.js', 'static/hosted.css', 'static/theme.css', 'static/theme-effect.js']);
 const LANGSCAPE_HOME_URL = 'https://keylimevi.github.io/Langscape/';
 const THEME_ASSETS_DIR = fileURLToPath(new URL('./themes/assets', import.meta.url));
 const THEME_ASSET_NAME = /^[a-z0-9][a-z0-9._-]{1,80}\.(?:woff2|woff|ttf|otf|webp|png|jpe?g|avif|gif|svg)$/i;
@@ -458,6 +458,10 @@ async function prepareSiteAssets(baseUrl, { plan = 'free', theme = null, bgFile 
   if (themeCss) {
     addMemory('static/theme.css', Buffer.from(themeCss, 'utf8'));
     hasThemeStylesheet = true;
+  }
+  if (preset?.script) {
+    addMemory('static/theme-effect.js', Buffer.from(preset.script, 'utf8'));
+    scripts.afterResources = [...scripts.afterResources, 'static/theme-effect.js'];
   }
 
   const styles = [];

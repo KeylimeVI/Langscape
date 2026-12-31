@@ -839,5 +839,8 @@ test('free plan ignores paid themes and enforces watermark, while paid plan emit
   assert(atreidesCss.includes('at-banner-fall-far'));
   assert(atreidesCss.includes('at-sand-veil-a'));
   assert(atreidesCss.includes('at-sand-veil-b'));
-  assert(atreidesCss.includes('at-dust-drift'));
+  assert(atreidesCss.includes('canvas.sand-drift'));
+  assert(atreidesFiles['static/theme-effect.js']);
+  assert(atreidesHtml.includes('static/theme-effect.js'));
+  assert(strFromU8(atreidesFiles['static/theme-effect.js']).includes('initAtreidesSandDrift'));
 });

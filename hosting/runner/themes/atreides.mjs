@@ -188,7 +188,7 @@ body {
   background-attachment: fixed;
 }
 
-/* Unobtrusive dark charcoal-ash haze & drifting fine dust layers matching langscape.dev */
+/* Unobtrusive dark charcoal-ash haze & drifting fine dust layers matching site/assets/site.css + sand.js */
 @keyframes at-sand-veil-a {
   from { transform: translate3d(-3.5%, 1.5%, 0); }
   to { transform: translate3d(3.5%, -1.5%, 0); }
@@ -199,60 +199,50 @@ body {
   to { transform: translate3d(-3%, 1.8%, 0); }
 }
 
-@keyframes at-dust-drift {
-  from { transform: rotate(-7.5deg) translate3d(0, 0, 0); }
-  to { transform: rotate(-7.5deg) translate3d(420px, 0, 0); }
+.sand-haze,
+canvas.sand-drift {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
 }
 
-html::before,
-html::after {
+canvas.sand-drift {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sand-haze {
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 96% 46% at 54% 104%, var(--at-sand-glow) 0%, var(--at-sand-glow-mid) 48%, transparent 76%),
+    radial-gradient(ellipse 68% 36% at 14% 64%, var(--at-sand-side) 0%, transparent 72%);
+}
+
+.sand-haze::before,
+.sand-haze::after {
   content: "";
-  position: fixed;
+  position: absolute;
   inset: -24%;
-  z-index: 0;
   pointer-events: none;
   will-change: transform;
 }
 
-html::before {
+.sand-haze::before {
   background:
-    radial-gradient(ellipse 96% 46% at 54% 92%, var(--at-sand-glow) 0%, var(--at-sand-glow-mid) 48%, transparent 76%),
-    radial-gradient(ellipse 68% 36% at 14% 64%, var(--at-sand-side) 0%, transparent 72%),
     radial-gradient(ellipse 60% 28% at 24% 72%, var(--at-sand-veil-a1) 0%, transparent 70%),
     radial-gradient(ellipse 52% 24% at 76% 34%, var(--at-sand-veil-a2) 0%, transparent 72%),
     linear-gradient(104deg, transparent 10%, var(--at-sand-veil-a3) 36%, transparent 55%, var(--at-sand-veil-a4) 74%, transparent 94%);
   animation: at-sand-veil-a 52s ease-in-out infinite alternate;
 }
 
-html::after {
+.sand-haze::after {
   background:
     radial-gradient(ellipse 56% 26% at 68% 82%, var(--at-sand-veil-b1) 0%, transparent 68%),
     radial-gradient(ellipse 50% 24% at 20% 28%, var(--at-sand-veil-b2) 0%, transparent 70%),
     linear-gradient(112deg, transparent 16%, var(--at-sand-veil-b3) 46%, transparent 72%);
   animation: at-sand-veil-b 78s ease-in-out infinite alternate;
-}
-
-body::after {
-  content: "";
-  position: fixed;
-  inset: -34%;
-  z-index: 0;
-  pointer-events: none;
-  will-change: transform;
-  background-repeat: repeat;
-  background-image:
-    radial-gradient(ellipse 130px 54px at 18% 72%, var(--at-dust-cloud) 0%, transparent 70%),
-    radial-gradient(ellipse 104px 42px at 74% 38%, var(--at-dust-cloud-deep) 0%, transparent 72%),
-    radial-gradient(ellipse 68px 6px at 42% 62%, var(--at-dust-wisp) 0%, transparent 70%),
-    radial-gradient(circle 1.4px at 17% 23%, var(--at-dust-grain) 0%, transparent 100%),
-    radial-gradient(circle 1.1px at 63% 71%, var(--at-dust-grain-mid) 0%, transparent 100%),
-    radial-gradient(circle 1.6px at 39% 54%, var(--at-dust-grain) 0%, transparent 100%),
-    radial-gradient(circle 1.0px at 82% 19%, var(--at-dust-grain-mid) 0%, transparent 100%),
-    radial-gradient(circle 1.3px at 28% 86%, var(--at-dust-grain) 0%, transparent 100%),
-    radial-gradient(ellipse 2.2px 1.1px at 51% 14%, var(--at-dust-grain) 0%, transparent 100%),
-    radial-gradient(ellipse 1.8px 0.9px at 11% 67%, var(--at-dust-grain-mid) 0%, transparent 100%);
-  background-size: 420px 311px, 210px 257px, 210px 193px, 420px 263px, 210px 197px, 140px 173px, 140px 149px, 105px 127px, 420px 229px, 210px 163px;
-  animation: at-dust-drift 26s linear infinite;
 }
 
 /* Animated Atreides gold lines streaming down the outsides of the pine-teal banner
@@ -1089,9 +1079,8 @@ a.langscape-lash-chip:hover {
   html {
     scroll-behavior: auto;
   }
-  html::before,
-  html::after,
-  body::after {
+  .sand-haze::before,
+  .sand-haze::after {
     animation: none !important;
   }
   *,
@@ -1109,5 +1098,212 @@ a.langscape-lash-chip:hover {
     transform: none !important;
   }
 }
+`,
+  script: `(function initAtreidesSandDrift() {
+  if (window.__langscapeSandDriftInit) return;
+  function ensureLayers() {
+    if (!document.body) return null;
+    let haze = document.querySelector('.sand-haze');
+    if (!haze) {
+      haze = document.createElement('div');
+      haze.className = 'sand-haze';
+      haze.setAttribute('aria-hidden', 'true');
+      document.body.prepend(haze);
+    }
+    let canvas = document.querySelector('canvas.sand-drift');
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'sand-drift';
+      canvas.setAttribute('aria-hidden', 'true');
+      haze.after(canvas);
+    }
+    return canvas;
+  }
+  let canvas = ensureLayers();
+  if (!canvas) return;
+  let ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  window.__langscapeSandDriftInit = true;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const DARK_PAL = [[48,47,45],[62,60,57],[76,74,70],[90,87,81]];
+  const LIGHT_PAL = [[116,110,98],[102,96,86],[128,121,108],[90,85,76]];
+  const WIND = -0.13, WC = Math.cos(WIND), WS = Math.sin(WIND);
+  function mkCloud(rgb, k) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    if (g) {
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + k + ')');
+      gr.addColorStop(0.35, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (k * 0.42).toFixed(3) + ')');
+      gr.addColorStop(0.7, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (k * 0.095).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    }
+    return c;
+  }
+  function mkStreak(rgb, k) {
+    const c = document.createElement('canvas'); c.width = 96; c.height = 24;
+    const g = c.getContext('2d');
+    if (g) {
+      g.save(); g.translate(48, 12); g.scale(4, 1);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 12);
+      gr.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + k + ')');
+      gr.addColorStop(0.45, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (k * 0.36).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 12, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    return c;
+  }
+  function mkGrain(rgb, k) {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const g = c.getContext('2d');
+    if (g) {
+      const gr = g.createRadialGradient(8, 8, 0, 8, 8, 8);
+      gr.addColorStop(0, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + k + ')');
+      gr.addColorStop(0.4, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (k * 0.35).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 16, 16);
+    }
+    return c;
+  }
+  const sprites = {
+    dark: {
+      cloud: DARK_PAL.slice(0, 3).map((c) => mkCloud(c, 0.85)),
+      streak: DARK_PAL.slice(1, 4).map((c) => mkStreak(c, 0.9)),
+      grain: DARK_PAL.map((c) => mkGrain(c, 0.92)),
+    },
+    light: {
+      cloud: LIGHT_PAL.slice(0, 3).map((c) => mkCloud(c, 0.78)),
+      streak: LIGHT_PAL.slice(1, 4).map((c) => mkStreak(c, 0.82)),
+      grain: LIGHT_PAL.map((c) => mkGrain(c, 0.85)),
+    },
+  };
+  let w = 0, h = 0, clouds = [], wisps = [], grains = [], raf = 0, last = 0, t = 0, scrollY = window.scrollY || 0;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const wrap = (v, lo, hi) => (v > hi ? lo + ((v - hi) % (hi - lo)) : v < lo ? hi - ((lo - v) % (hi - lo)) : v);
+  const by = (pad) => -pad + (Math.random() < 0.6 ? Math.pow(Math.random(), 0.74) : Math.random()) * (h + pad * 2);
+  function populate() {
+    const area = Math.max(1, w * h);
+    const cc = Math.round(Math.min(44, Math.max(18, area / 40000)));
+    const wc = Math.round(Math.min(36, Math.max(14, w / 46)));
+    const gc = Math.round(Math.min(420, Math.max(160, area / 4500)));
+    clouds = Array.from({ length: cc }, () => ({
+      x: rnd(-160, w + 160), y: by(160), rx: rnd(75, 190), ry: rnd(36, 92),
+      s: rnd(6, 15), a: rnd(0.02, 0.046), ph: rnd(0, 6.28), pf: rnd(0.11, 0.24),
+      wf: rnd(0.09, 0.2), wa: rnd(1.8, 4.5), px: 0.09, ci: (Math.random() * 3) | 0,
+    }));
+    wisps = Array.from({ length: wc }, () => {
+      const life = rnd(7.5, 14);
+      return {
+        x: rnd(-140, w + 140), y: by(140), len: rnd(64, 165), th: rnd(5, 13),
+        s: rnd(22, 46), a: rnd(0.02, 0.048), age: rnd(0, life), life, tilt: WIND + rnd(-0.04, 0.04),
+        wf: rnd(0.18, 0.36), wa: rnd(3, 7.5), ph: rnd(0, 6.28), px: 0.14, ci: (Math.random() * 3) | 0,
+      };
+    });
+    grains = Array.from({ length: gc }, () => {
+      const mid = Math.random() < 0.36;
+      return {
+        x: rnd(-40, w + 40), y: by(40), r: mid ? rnd(0.95, 1.55) : rnd(0.6, 1.1),
+        st: mid ? rnd(1.25, 1.75) : rnd(1, 1.25), s: mid ? rnd(13, 27) : rnd(5, 12.5),
+        a: mid ? rnd(0.042, 0.084) : rnd(0.022, 0.056),
+        ci: mid ? (1 + ((Math.random() * 3) | 0)) : ((Math.random() * 3) | 0),
+        ph: rnd(0, 6.28), tf: rnd(0.22, 0.62), wf: rnd(0.16, 0.4), wa: mid ? rnd(2.2, 5.8) : rnd(0.9, 2.4),
+        px: mid ? 0.13 : 0.06,
+      };
+    });
+  }
+  function resize() {
+    if (!canvas.isConnected) {
+      const next = ensureLayers();
+      if (!next) return;
+      canvas = next;
+      ctx = canvas.getContext('2d');
+      if (!ctx) return;
+    }
+    w = window.innerWidth; h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(w * dpr)); canvas.height = Math.max(1, Math.floor(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    populate();
+    if (motion.matches) draw(0);
+  }
+  function draw(dt) {
+    if (!canvas.isConnected) {
+      resize();
+      if (!canvas.isConnected || !ctx) return;
+    }
+    t += dt;
+    ctx.clearRect(0, 0, w, h);
+    const light = document.documentElement.getAttribute('saved-theme') === 'light' || document.documentElement.getAttribute('data-theme') === 'light';
+    const sp = light ? sprites.light : sprites.dark;
+    const scale = light ? 0.72 : 1;
+    const gust = 1 + 0.3 * Math.sin(t * 0.22) + 0.16 * Math.sin(t * 0.095 + 1.8);
+    const wb = 0.85 + 0.25 * gust;
+    for (let i = 0; i < clouds.length; i++) {
+      const m = clouds[i];
+      if (dt > 0) {
+        const v = m.s * (0.72 + 0.28 * gust);
+        m.x = wrap(m.x + v * WC * dt, -160, w + 160);
+        m.y = wrap(m.y + (v * WS + Math.sin(t * m.wf + m.ph) * m.wa) * dt, -160, h + 160);
+      }
+      const py = wrap(m.y - scrollY * m.px, -160, h + 160);
+      ctx.save();
+      ctx.globalAlpha = m.a * scale * (0.72 + 0.28 * Math.sin(t * m.pf + m.ph));
+      ctx.translate(m.x, py); ctx.rotate(WIND);
+      ctx.drawImage(sp.cloud[m.ci], -m.rx, -m.ry, m.rx * 2, m.ry * 2);
+      ctx.restore();
+    }
+    for (let i = 0; i < wisps.length; i++) {
+      const s = wisps[i];
+      if (dt > 0) {
+        s.age += dt;
+        if (s.age >= s.life) { s.age = 0; s.x = rnd(-140, w * 0.65); s.y = by(140); }
+        else {
+          const v = s.s * gust;
+          s.x = wrap(s.x + v * Math.cos(s.tilt) * dt, -140, w + 140);
+          s.y = wrap(s.y + (v * Math.sin(s.tilt) + Math.sin(t * s.wf + s.ph) * s.wa) * dt, -140, h + 140);
+        }
+      }
+      const alpha = s.a * scale * Math.sin((s.age / s.life) * Math.PI) * wb;
+      if (alpha < 0.003) continue;
+      const py = wrap(s.y - scrollY * s.px, -140, h + 140);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(s.x, py); ctx.rotate(s.tilt);
+      ctx.drawImage(sp.streak[s.ci], -s.len * 0.5, -s.th * 0.5, s.len, s.th);
+      ctx.restore();
+    }
+    for (let i = 0; i < grains.length; i++) {
+      const p = grains[i];
+      if (dt > 0) {
+        const v = p.s * gust;
+        p.x = wrap(p.x + v * WC * dt, -40, w + 40);
+        p.y = wrap(p.y + (v * WS + Math.sin(t * p.wf + p.ph) * p.wa) * dt, -40, h + 40);
+      }
+      const py = wrap(p.y - scrollY * p.px, -40, h + 40);
+      ctx.globalAlpha = p.a * scale * (0.68 + 0.32 * Math.sin(t * p.tf + p.ph));
+      const rw = p.r * p.st, rh = p.r;
+      ctx.drawImage(sp.grain[p.ci], p.x - rw, py - rh, rw * 2, rh * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function tick(now) {
+    if (document.hidden || motion.matches) { raf = 0; return; }
+    const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
+    last = now; draw(dt); raf = requestAnimationFrame(tick);
+  }
+  function start() {
+    if (motion.matches) { if (raf) cancelAnimationFrame(raf); raf = 0; draw(0); return; }
+    if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(tick); }
+  }
+  let timer = 0;
+  window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(resize, 160); }, { passive: true });
+  window.addEventListener('scroll', () => { scrollY = window.scrollY || 0; if (motion.matches) draw(0); }, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && raf) { cancelAnimationFrame(raf); raf = 0; } else start(); });
+  document.addEventListener('nav', () => { resize(); start(); });
+  motion.addEventListener('change', start);
+  resize(); start();
+})();
 `,
 };

@@ -1,8 +1,8 @@
 import {
   ATREIDES_ORBIT_BTN_CSS,
-  ATREIDES_SAND_CSS_PARTICLES_CSS,
+  ATREIDES_SAND_CANVAS_HTML,
+  ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
-  ATREIDES_SAND_HTML,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   LAM_ALIF_PATH,
   lamAlifSvg,
@@ -189,7 +189,7 @@ export function catalogue(sites, {
   <title>${query ? `${escape(query)} · ` : ''}Langscape Catalogue${page > 1 ? ` · Page ${escape(page)}` : ''}</title>
   <style>${styles}</style>
 </head><body id="top">
-  ${ATREIDES_SAND_HTML}
+  ${ATREIDES_SAND_CANVAS_HTML}
   <a href="#results" class="skip">Skip to vaults</a>
   <div class="shell">
     <header>
@@ -236,7 +236,7 @@ export function catalogue(sites, {
     </main>
     <footer><span class="footer-brand">${lamAlifSvg({ className: 'brand-mark-sm', width: 12, height: 18, strokeWidth: 2.7 })}<span>Langscape Catalogue</span></span><span class="footer-links"><a href="/publish">Publish Settings</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#top">Back to top ↑</a></span></footer>
   </div>
-  ${safeNonce ? `<script nonce="${safeNonce}">${STAR_SCRIPT}</script>` : ''}
+  ${safeNonce ? `<script nonce="${safeNonce}">${ATREIDES_SAND_CANVAS_JS}\n${STAR_SCRIPT}</script>` : ''}
 </body></html>`;
 }
 
@@ -338,7 +338,6 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:80;poin
 @keyframes cat-ring-cw{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes cat-ring-ccw{from{transform:rotate(360deg)}to{transform:rotate(0deg)}}
 ${ATREIDES_SAND_HAZE_CSS}
-${ATREIDES_SAND_CSS_PARTICLES_CSS}
 html::after{
   content:"";position:fixed;inset:-280px 0 0;z-index:0;pointer-events:none;
   background-image:

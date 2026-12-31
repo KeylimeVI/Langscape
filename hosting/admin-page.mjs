@@ -1,8 +1,8 @@
 import {
   ATREIDES_ORBIT_BTN_CSS,
-  ATREIDES_SAND_CSS_PARTICLES_CSS,
+  ATREIDES_SAND_CANVAS_HTML,
+  ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
-  ATREIDES_SAND_HTML,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   lamAlifSvg,
   orbitButtonSvg,
@@ -79,7 +79,6 @@ body::before {
   background: linear-gradient(90deg, #1b342b 0%, rgba(196, 176, 139, 0.65) 22%, #e4d7bc 50%, rgba(196, 176, 139, 0.65) 78%, #1b342b 100%);
 }
 ${ATREIDES_SAND_HAZE_CSS}
-${ATREIDES_SAND_CSS_PARTICLES_CSS}
 ${ATREIDES_ORBIT_BTN_CSS}
 
 .shell {
@@ -902,7 +901,7 @@ export function adminPage() {
   ${ATREIDES_FONT_PRELOADS}
   <style>${ADMIN_CSS}</style>
 </head><body>
-  ${ATREIDES_SAND_HTML}
+  ${ATREIDES_SAND_CANVAS_HTML}
   <main class="shell" id="app">
     <header class="topbar">
       <a class="brand" href="/admin">
@@ -913,7 +912,7 @@ export function adminPage() {
     </header>
     <section class="card"><p class="muted">Loading admin console…</p></section>
   </main>
-  <script nonce="${nonce}">${ADMIN_SCRIPT}</script>
+  <script nonce="${nonce}">${ATREIDES_SAND_CANVAS_JS}\n${ADMIN_SCRIPT}</script>
 </body></html>`;
 
   return new Response(html, {

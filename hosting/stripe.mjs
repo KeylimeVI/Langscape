@@ -2,9 +2,9 @@ import { Problem } from './archive.mjs';
 
 import {
   ATREIDES_ORBIT_BTN_CSS,
-  ATREIDES_SAND_CSS_PARTICLES_CSS,
+  ATREIDES_SAND_CANVAS_HTML,
+  ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
-  ATREIDES_SAND_HTML,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   lamAlifSvg,
   orbitButtonSvg,
@@ -252,6 +252,11 @@ export function billingLandingPage(pathname) {
   const page = pages[pathname];
   if (!page) return new Response('Not found', { status: 404 });
 
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const nonce = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -269,7 +274,6 @@ background-image:radial-gradient(ellipse 72% 46rem at 24% 0%,#090a0b,#050607 52%
 body::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:60;pointer-events:none;background:linear-gradient(90deg,#1b342b 0%,rgba(196,176,139,.65) 22%,#e4d7bc 50%,rgba(196,176,139,.65) 78%,#1b342b 100%)}
 main{position:relative;z-index:1;max-width:500px;width:100%;padding:30px 32px;border-radius:3px;border:1px solid rgba(196,176,139,.24);background:rgba(10,11,12,.95);box-shadow:0 14px 36px rgba(0,0,0,.6)}
 ${ATREIDES_SAND_HAZE_CSS}
-${ATREIDES_SAND_CSS_PARTICLES_CSS}
 .kicker{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:#c4b08b;margin:0 0 10px}
 .kicker svg{color:#c4b08b;flex:0 0 auto}
 h1{margin:0 0 12px;font-family:"Marcellus",Georgia,serif;font-weight:400;font-size:1.55rem;line-height:1.25;color:#e5ded0}
@@ -281,13 +285,14 @@ ${ATREIDES_ORBIT_BTN_CSS}
 </style>
 </head>
 <body>
-${ATREIDES_SAND_HTML}
+${ATREIDES_SAND_CANVAS_HTML}
 <main>
 <p class="kicker">${lamAlifSvg({ className: 'brand-mark', width: 13, height: 19, strokeWidth: 2.7 })}<span>Langscape Publish</span></p>
 <h1>${page.heading}</h1>
 <p>${page.body}</p>
 <div class="actions"><a class="cta at-orbit-btn" href="/publish">${orbitButtonSvg('billing')}Return to Publish Settings</a></div>
 </main>
+<script nonce="${nonce}">${ATREIDES_SAND_CANVAS_JS}</script>
 </body>
 </html>`;
 
@@ -296,7 +301,7 @@ ${ATREIDES_SAND_HTML}
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
       'X-Robots-Tag': 'noindex',
