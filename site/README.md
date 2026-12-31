@@ -1,6 +1,8 @@
 # Langscape website
 
-The site is plain HTML and CSS with a [Swiper](https://swiperjs.com/) feature deck. The official Swiper 14.4.0 bundle is served locally under the [MIT license](<vendor/swiper/LICENSE>). The build packages four muted feature clips, the silent trailer, their posters, and the bundled fonts. It fingerprints CSS and JavaScript so older cached assets cannot style a new page. The output doesn't use analytics or a hosted font service.
+The site uses plain HTML, CSS, and JavaScript. The homepage plays six silent excerpts from the v1.1 trailer in sequence, loading each clip only when needed. Reduced-motion and data-saving visitors start on stills. The full trailer loads only when requested. The build packages the media from `site/media/keynote/` and bundled fonts, and fingerprints CSS and JavaScript. The output doesn't use analytics or a hosted font service.
+
+Full trailer music: [Shadows and Dust by Scott Buckley](https://www.scottbuckley.com.au/library/shadows-and-dust/) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excerpt 2:11–3:11. Keep the attribution with the player.
 
 ## Preview
 

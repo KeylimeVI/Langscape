@@ -1,91 +1,94 @@
 (() => {
-  const deck = document.querySelector(".feature-deck");
-  if (!deck || typeof window.Swiper !== "function") return;
+  const screens = document.querySelector('.screens');
+  const controls = document.querySelector('.chapters');
+  const toggle = controls.querySelector('.reel-toggle');
+  const chapters = [...controls.querySelectorAll('.chapter')];
+  const sheets = chapters.map(button => document.getElementById(button.getAttribute('aria-controls')));
+  const videos = sheets.map(sheet => sheet.querySelector('video'));
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const trailer = document.querySelector('#trailer');
+  let running = !motion.matches && !navigator.connection?.saveData;
+  let visible = !('IntersectionObserver' in window);
+  let index = 0;
 
-  const tabs = [...deck.querySelectorAll(".deck-tab")];
-  const toggle = deck.querySelector(".deck-play");
-  const progress = deck.querySelector(".deck-progress span");
-  const status = deck.querySelector('[role="status"]');
-  const motion = matchMedia("(prefers-reduced-motion: reduce)");
-
-  let autoplay = !motion.matches;
-  let inView = !("IntersectionObserver" in window);
-
-  function syncVideo(swiper) {
-    swiper.slides.forEach((slide, i) => {
-      const active = i === swiper.activeIndex;
-      const video = slide.querySelector("video");
-      slide.inert = !active;
-      if (active) slide.removeAttribute("aria-hidden");
-      else slide.setAttribute("aria-hidden", "true");
-      tabs[i].setAttribute("aria-pressed", String(active));
-      if (!active || !swiper.autoplay.running || swiper.autoplay.paused || document.hidden) {
-        video.pause();
-      } else {
-        if (!video.hasAttribute("src")) video.src = video.dataset.src;
-        void video.play().catch(() => {}); // The poster remains if playback is blocked.
-      }
+  function sync() {
+    const label = running ? 'Pause previews' : 'Play previews';
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+    toggle.dataset.playing = String(running);
+    const video = videos[index];
+    if (!running || !visible || document.hidden || trailer.open) {
+      video.pause();
+      return;
+    }
+    if (!video.hasAttribute('src')) video.src = video.dataset.src;
+    video.play().catch(error => {
+      if (error.name === 'AbortError' || video !== videos[index]) return;
+      // Keep the still previews and manual navigation usable when autoplay fails.
+      video.removeAttribute('src');
+      video.load();
+      running = false;
+      sync();
     });
   }
 
-  function updateToggle(swiper) {
-    const playing = swiper.autoplay.running;
-    const label = playing ? "Pause autoplay" : "Start autoplay";
-    toggle.setAttribute("aria-label", label);
-    toggle.title = label;
-    toggle.dataset.playing = String(playing);
-    syncVideo(swiper);
+  function select(next) {
+    if (next === index) return;
+    videos[index].pause();
+    const previous = index;
+    index = next;
+    sheets.forEach((sheet, i) => {
+      const layer = (i - index + sheets.length) % sheets.length;
+      sheet.classList.toggle('departing', i === previous);
+      if (layer < 3) sheet.dataset.layer = layer;
+      else sheet.removeAttribute('data-layer');
+      sheet.setAttribute('aria-hidden', String(layer !== 0));
+      chapters[i].setAttribute('aria-pressed', String(layer === 0));
+      chapters[i].style.removeProperty('--elapsed');
+    });
+    // Reset only on selection, never on a pause or scroll out of view.
+    const video = videos[index];
+    if (video.readyState) {
+      if (running) video.currentTime = 0;
+      else {
+        video.removeAttribute('src');
+        video.load();
+      }
+    }
+    sync();
   }
 
-  const swiper = new window.Swiper(deck.querySelector(".swiper"), {
-    effect: "fade",
-    fadeEffect: { crossFade: true },
-    rewind: true,
-    speed: motion.matches ? 0 : 440,
-    autoplay: { enabled: autoplay && inView, disableOnInteraction: false, pauseOnMouseEnter: false },
-    on: {
-      slideChange(instance) {
-        const video = instance.slides[instance.activeIndex].querySelector("video");
-        if (video.readyState) video.currentTime = 0;
-        progress.style.transform = "scaleX(0)";
-        syncVideo(instance);
-      },
-      autoplayTimeLeft(_instance, _time, remaining) {
-        if (Number.isFinite(remaining)) progress.style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - remaining))})`;
-      },
-      autoplayStart: updateToggle,
-      autoplayStop: updateToggle,
-      autoplayPause: syncVideo,
-      autoplayResume: syncVideo,
-    },
+  videos.forEach((video, i) => {
+    video.addEventListener('ended', () => {
+      if (index === i && running) select((i + 1) % videos.length);
+    });
+    video.addEventListener('timeupdate', () => {
+      if (i === index && video.duration) chapters[i].style.setProperty('--elapsed', video.currentTime / video.duration);
+    });
+    chapters[i].addEventListener('click', () => select(i));
   });
-
-  tabs.forEach((tab, i) => tab.addEventListener("click", () => {
-    swiper.slideTo(i);
-    status.textContent = swiper.slides[i].querySelector("h3").textContent;
-  }));
-  // Scrolling past the previews should neither download more clips nor undo a manual pause.
-  function setAutoplay(enabled) {
-    autoplay = enabled;
-    if (enabled && inView) {
-      if (!swiper.autoplay.running) swiper.autoplay.start();
-    } else if (swiper.autoplay.running) swiper.autoplay.stop();
-  }
-  if ("IntersectionObserver" in window) {
+  toggle.addEventListener('click', () => {
+    running = !running;
+    sync();
+  });
+  let startX;
+  screens.addEventListener('pointerdown', event => { startX = event.clientX; });
+  screens.addEventListener('pointerup', event => {
+    const delta = startX - event.clientX;
+    if (Math.abs(delta) > 40) select((index + Math.sign(delta) + videos.length) % videos.length);
+  });
+  if ('IntersectionObserver' in window) {
     new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      setAutoplay(autoplay);
-    }).observe(swiper.el);
+      visible = entry.isIntersecting;
+      sync();
+    }).observe(screens);
   }
-  toggle.addEventListener("click", () => setAutoplay(!autoplay));
-  deck.addEventListener("focusin", (event) => {
-    if (event.target.matches(".deck-tab:focus-visible")) setAutoplay(false);
+  motion.addEventListener('change', () => {
+    if (motion.matches) running = false;
+    sync();
   });
-  document.addEventListener("visibilitychange", () => syncVideo(swiper));
-  motion.addEventListener("change", () => {
-    swiper.params.speed = motion.matches ? 0 : 440;
-    if (motion.matches) setAutoplay(false);
-  });
-  deck.querySelector(".deck-controls").hidden = false;
-  updateToggle(swiper);
+  document.addEventListener('visibilitychange', sync);
+  new MutationObserver(sync).observe(trailer, { attributes: true, attributeFilter: ['open'] });
+  controls.hidden = false;
+  sync();
 })();

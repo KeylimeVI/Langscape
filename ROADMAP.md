@@ -15,7 +15,7 @@ Persistent backlog of future goals and planned features for Langscape.
   - [x] Deploy the [beta hosting service](hosting/README.md) to Cloudflare.
   - [ ] Collect feedback from beta publishers.
   - [ ] Finish Stripe Live Mode cutover — Google & Discord OAuth accounts (10 vaults on Pro), `api.langscape.dev`, Obsidian multi-vault UI, and Stripe Test Mode ($3/month & $24/year) are live; awaiting Stripe Live Mode switch.
-- [ ] New trailer
+- [x] [New trailer](site/media/keynote/trailer.mp4) — v1.1 film and six interactive homepage previews.
 
 ## Backlog
 
