@@ -1,8 +1,8 @@
 # Langscape
 
-**A conlanger's toolkit for Obsidian.** Use your own writing systems, build syntax trees, and run sound changes without leaving your vault.
+**A conlanger's toolkit for Obsidian.** Write in your own scripts, gloss examples, build syntax trees, evolve sounds, analyze phonology, and publish your vault—all without leaving Obsidian.
 
-[Install in Obsidian](https://obsidian.md/plugins?id=langscape) · [GitHub releases](https://github.com/KeylimeVI/Langscape/releases) · [Changelog](CHANGELOG.md)
+[Install in Obsidian](https://obsidian.md/plugins?id=langscape) · [Documentation](https://keylimevi.github.io/Langscape/docs/) · [Catalogue](https://api.langscape.dev/catalogue) · [GitHub releases](https://github.com/KeylimeVI/Langscape/releases) · [Changelog](CHANGELOG.md)
 
 [![Langscape trailer: click to watch](docs/video/langscape-trailer-poster.jpg)](docs/video/langscape-trailer.mp4)
 
@@ -10,33 +10,37 @@
 
 ## Features
 
-| Writing systems | Lexurgy workbench |
+| Custom fonts | Interlinear glosses |
 | --- | --- |
-| ![Tengwar rendered directly in an Obsidian note](docs/screenshots/writing-systems.webp) | ![The Lexurgy test bench showing input, output, and a rule-by-rule trace](docs/screenshots/lexurgy.webp) |
-| Drop a font into your vault, configure its writing direction (LTR, RTL, or top-to-bottom), and apply it inline, across multi-line paragraphs with `{nickname: text}` (`Shift+Enter` for newlines), or to the whole note with `langscape-font`. | Edit `.lsc` files with syntax highlighting and live validation. Test words and see which rules changed them. Lexurgy runs locally. |
+| ![Custom Tengwar and Gothic fonts rendered in Obsidian](docs/screenshots/writing-systems.webp) | ![Aligned interlinear gloss in Obsidian](docs/screenshots/glosses.webp) |
+| Drop any `.ttf`, `.otf`, `.woff`, or `.woff2` font into your vault, set its writing direction (LTR, RTL, or vertical) in settings, and insert it via **Insert → [your font]**—including inside tables, trees, glosses, and Obsidian Bases. | Right-click and choose **Insert → Gloss** to edit aligned tiers, translations, and custom fonts right in Live Preview. Uses the same format as mijyuoon’s **Interlinear Glossing** plugin (disable it to use Langscape’s gloss UI). |
 
-| Lash automations | Syntax trees |
+| Syntax trees | Lexurgy workbench |
 | --- | --- |
-| ![A recipe and the note it generated in the Later forms folder](docs/screenshots/automations.webp) | ![A Quenya sentence tree with four Tengwar leaves](docs/screenshots/syntax-trees.webp) |
-| Build [Lash scripts](docs/automation-language.md) visually or in code to batch-run Lexurgy, copy or update notes, and look up glosses—with preview diffs and undo. Existing `.recipe` files still work and offer one-click conversion to `.lash`. | Create and edit syntax trees directly in your notes with `{tree: S(NP, VP)}`. Labels can use custom fonts too. |
+| ![A Quenya syntax tree with grammatical subtext](docs/screenshots/syntax-trees.webp) | ![Lexurgy editor and test bench with rule-by-rule trace](docs/screenshots/lexurgy.webp) |
+| Choose **Insert → Syntax tree** and edit directly in Live Preview: click labels to rename, hover to add children or grammatical subtext, drag subtrees to reorder, and use custom fonts in labels. | Edit `.lsc` files on desktop with syntax highlighting, live validation, an in-app Lexurgy manual, and a **Test bench** with rule-by-rule tracing. Runs locally via your own Lexurgy install. |
 
-You can also **merge and split cells in Markdown tables** without converting the table to HTML.
+| Lash automations | Phoneme statistics |
+| --- | --- |
+| ![Lash visual automation builder and workbench](docs/screenshots/lash.webp) | ![Phoneme distribution chart grouped by Lexurgy phonology](docs/screenshots/phoneme-stats.webp) |
+| Build `.lash` scripts visually or in [code](docs/automation-language.md) on desktop to batch-run sound changes on a Base dictionary, convert glossed sentences to surface forms, apply fonts, and more—with **Preview**, **Apply**, and **Undo**. | Create `.phonstats` files to inspect phoneme frequencies, positions, bigrams, and word lengths from word lists or vault notes using custom groups or a Lexurgy `.lsc` phonology, with Markdown and CSV export. |
 
-Use **Langscape: Create phoneme statistics** (or right-click a folder → **Langscape → New phoneme statistics**) to create a `.phonstats` file that analyzes phoneme frequencies, positions, bigrams, and word lengths from your notes using custom phonemes/digraphs or a Lexurgy `.lsc` phonology.
+| Publish your vault | Langscape Catalogue |
+| --- | --- |
+| ![Published Quenya Field Archive website with the Atreides theme](docs/screenshots/publishing.webp) | ![Public Langscape Catalogue listing conlang vaults](docs/screenshots/catalogue.webp) |
+| Turn your vault into a website with fonts, trees, glosses, audio, Bases, and stats—no Git or Node.js required. Preview locally on desktop for free, publish online with Free or Pro tiers, or [export for Quartz](docs/quartz.md). | Published sites are unlisted by default. Opt in from Publish settings to share your vault in the public [Langscape Catalogue](https://api.langscape.dev/catalogue) with tags, banners, and stars. |
 
-On desktop, use **Langscape: Create Lash script** (or right-click a folder → **Langscape → New Lash script**) to create a `.lash` automation script.
-
-Use **[Langscape: Export for Quartz](docs/quartz.md)** to prepare a website from your vault files. Everything portable is included by default; exclude paths in `.langscape/publish.json` or from the Publishing settings list. The export runs locally and doesn't upload your vault.
-
-**[Langscape: Publish with Langscape](docs/quartz.md#publish-with-langscape)** uploads the same selection to a Langscape hosting server and publishes it as a website. Hosting is optional and isn't required for any other feature.
+**Also included:**
+- **Audio recordings:** Right-click and choose **Insert → Audio → New recording** to record pronunciation from your microphone, or **Select file** to embed an existing clip.
+- **Merged table cells:** Select cells in a Markdown table and right-click **Merge cells** or **Split cells** while keeping your note plain Markdown.
 
 ## Get started
 
-1. On desktop Obsidian **1.15.0 or later**, open **Settings → Community plugins**, search for **Langscape**, then install and enable it.
-2. Run **Langscape: Create starter vault** from the command palette to try a demo. Java and Lexurgy aren't needed for fonts, trees, or tables.
-3. To run sound changes, install [Java 17+](https://adoptium.net/temurin/releases/) and extract the [official Lexurgy distribution](https://github.com/def-gthill/lexurgy/releases). In **Settings → Langscape → Lexurgy → Advanced**, set the Lexurgy path if it isn't detected, then click **Test**. Langscape doesn't bundle or install Lexurgy.
+1. In **Obsidian 1.15.0 or later**, open **Settings → Community plugins**, search for **Langscape**, then install and enable it.
+2. Run **Langscape: Create starter vault** from the command palette to add a `Langscape Demo` folder with sample notes, a font, a syntax tree, and (on desktop) a Lexurgy file and Lash script.
+3. Fonts, glosses, trees, audio, phoneme statistics, tables, and publishing work on both desktop and mobile. For **Lexurgy** and **Lash** on desktop, install [Java 17+](https://adoptium.net/temurin/releases/) and the [official Lexurgy CLI](https://github.com/def-gthill/lexurgy/releases), set their paths in **Settings → Langscape → Lexurgy** if needed, and click **Test**.
 
-For manual installation, download `main.js`, `manifest.json`, and `styles.css` from [GitHub Releases](https://github.com/KeylimeVI/Langscape/releases) and place them in `<vault>/.obsidian/plugins/langscape/` (or your vault's custom configuration folder).
+See the [full documentation](https://keylimevi.github.io/Langscape/docs/) for details on every feature. For manual installation, download `main.js`, `manifest.json`, and `styles.css` from [GitHub Releases](https://github.com/KeylimeVI/Langscape/releases) and place them in `<vault>/.obsidian/plugins/langscape/`.
 
 ## Contributions
 
@@ -44,6 +48,6 @@ Langscape is open source under the [MIT license](LICENSE), but I accept pull req
 
 ## Privacy
 
-Langscape checks local paths for Java and Lexurgy, including locations outside your vault, and runs them as local processes. Rules and words are passed to Lexurgy locally, not uploaded. The in-app Docs tab fetches public manual pages from [lexurgy.com](https://www.lexurgy.com/sc/docs) and examples from `raw.githubusercontent.com`. Vault fonts load locally; older font entries configured with a URL still load from that host. Langscape has no telemetry.
+Langscape has no telemetry. Fonts, glosses, trees, audio, phoneme statistics, and tables stay completely local. On desktop, Lexurgy and Lash run against local processes; the in-app Lexurgy **Docs** tab fetches public manual pages from [lexurgy.com](https://www.lexurgy.com/sc/docs) and examples from `raw.githubusercontent.com`.
 
-**Publish with Langscape** requires signing in with Google or Discord in Publish Settings before uploading. Your account session is stored in Obsidian's Secret Storage and only contacts the publishing server when you open **Publish settings** or click **Update**. Local desktop **Preview** runs directly on your machine without an account and does not upload your vault.
+Desktop publishing **Preview** downloads the pinned Quartz preview runtime from Langscape’s GitHub releases without uploading your vault. Online **Publish with Langscape** is optional—it signs in via Google or Discord, stores your session in Obsidian’s Secret Storage, and only contacts `api.langscape.dev` when you open **Publish settings** or click **Update**.
