@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Create a language in Obsidian with custom writing systems, interlinear glosses, syntax trees and sound changes. Publish your notes as a website with Langscape.">
+  <meta name="description" content="Langscape brings custom writing systems, Lexurgy, and editable syntax trees into your Obsidian vault.">
   <meta name="theme-color" content="#050607">
   <title>Langscape — A conlanger's toolkit for Obsidian</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/marcellus.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="media/keynote/scripts.webp" as="image">
+  <link rel="stylesheet" href="assets/swiper.min.css">
   <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/swiper.min.js" defer></script>
   <script src="assets/deck.js" defer></script>
   <script src="assets/trailer.js" defer></script>
   <script src="assets/sand.js" defer></script>
@@ -23,12 +24,7 @@
       <a class="brand" href="./" aria-current="page"><span class="brand-mark" aria-hidden="true"></span>Langscape</a>
       <div class="nav-actions">
         <a class="nav-features" href="#features">Features</a>
-        <a class="nav-docs" href="docs/">Docs</a>
-        <a class="nav-catalogue" href="https://api.langscape.dev/catalogue">Catalogue</a>
-        <a class="discord" href="https://discord.gg/W8JprgbEbk" aria-label="Join the Langscape Discord">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="discord-mark" d="M20.32 4.37A19.8 19.8 0 0 0 15.4 2.85l-.6 1.23a18.4 18.4 0 0 0-5.57 0l-.63-1.23a20 20 0 0 0-4.93 1.52C.56 8.99-.29 13.5.08 17.94a20 20 0 0 0 6.05 3.07l1.24-2.02a13 13 0 0 1-1.92-.94l.47-.37a14.3 14.3 0 0 0 12.15 0l.49.37a13 13 0 0 1-1.94.94l1.24 2.02a20 20 0 0 0 6.06-3.07c.43-5.15-.86-9.61-3.6-13.57ZM8.02 15.3c-1.18 0-2.14-1.12-2.14-2.5s.94-2.5 2.14-2.5 2.17 1.12 2.14 2.5c0 1.38-.94 2.5-2.14 2.5Zm7.96 0c-1.18 0-2.14-1.12-2.14-2.5s.94-2.5 2.14-2.5 2.17 1.12 2.14 2.5c0 1.38-.94 2.5-2.14 2.5Z"/></svg>
-          <span>Discord</span>
-        </a>
+        <a class="nav-docs" href="docs/"><span>Docs</span><span>Documentation</span></a>
         <div class="social-links" aria-label="Project links">
           <a class="icon-link" href="https://github.com/KeylimeVI/Langscape" aria-label="Langscape on GitHub" title="GitHub">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12a10 10 0 0 0 6.84 9.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.61.07-.61 1 .07 1.52 1.03 1.52 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.58 9.58 0 0 1 12 6.83c.85 0 1.71.11 2.51.34 1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 22 12c0-5.52-4.48-10-10-10Z"/></svg>
@@ -44,11 +40,12 @@
   <main id="main">
     <section class="hero" aria-label="Introducing Langscape">
       <div class="banner-streams" aria-hidden="true"></div>
+      <div class="charter-rule" aria-hidden="true"></div>
       <div class="shell hero-inner">
         <div class="hero-copy">
-          <p class="eyebrow">A plugin for Obsidian</p>
+          <p class="eyebrow">Plugin for Obsidian Desktop</p>
           <h1>A conlanger’s <span>toolkit.</span></h1>
-          <p class="lede">Write in your own script, trace sound changes, and publish your language straight from your Obsidian vault.</p>
+          <p class="lede">Write in your own scripts, evolve sounds, and build syntax trees. All in your Obsidian vault.</p>
           <div class="hero-actions">
             <a class="button button-primary" href="https://obsidian.md/plugins?id=langscape">
               <span class="at-orbit-fx" aria-hidden="true">
@@ -61,7 +58,7 @@
               </span>
               <span class="obsidian-mark" aria-hidden="true"></span>Get Langscape
             </a>
-            <a class="button button-secondary" href="media/keynote/trailer.mp4" id="watch-trailer">
+            <a class="button button-secondary" href="#trailer">
               <span class="at-orbit-fx" aria-hidden="true">
                 <span class="at-orbit-tracks">
                   <svg class="at-orbit-track at-orbit-track-inner" viewBox="0 0 100 100" preserveAspectRatio="none"><rect class="at-orbit-main" x="0" y="0" width="100" height="100" pathLength="100" vector-effect="non-scaling-stroke"/><rect class="at-orbit-trail at-orbit-trail-1" x="0" y="0" width="100" height="100" pathLength="100" vector-effect="non-scaling-stroke"/><rect class="at-orbit-trail at-orbit-trail-2" x="0" y="0" width="100" height="100" pathLength="100" vector-effect="non-scaling-stroke"/><rect class="at-orbit-trail at-orbit-trail-3" x="0" y="0" width="100" height="100" pathLength="100" vector-effect="non-scaling-stroke"/></svg>
@@ -75,118 +72,65 @@
             </a>
           </div>
         </div>
-        <div class="screens" role="group" aria-label="Langscape feature previews">
-          <div class="sheet" id="scripts" data-layer="0">
-            <video muted playsinline preload="none" poster="media/keynote/scripts.webp" data-src="media/keynote/scripts.mp4" aria-label="Typing a greeting in Tengwar and vertical Mongolian"></video>
-          </div>
-          <div class="sheet" id="grammar" data-layer="1" aria-hidden="true">
-            <video muted playsinline preload="none" poster="media/keynote/grammar.webp" data-src="media/keynote/grammar.mp4" aria-label="Aligning a gloss and adding branches to a syntax tree"></video>
-          </div>
-          <div class="sheet" id="lexurgy" data-layer="2" aria-hidden="true">
-            <video muted playsinline preload="none" poster="media/keynote/lexurgy.webp" data-src="media/keynote/lexurgy.mp4" aria-label="Testing a sound change and tracing its results in Lexurgy"></video>
-          </div>
-          <div class="sheet" id="lash" aria-hidden="true">
-            <video muted playsinline preload="none" poster="media/keynote/lash.webp" data-src="media/keynote/lash.mp4" aria-label="Transforming a folder of words with a Lash automation"></video>
-          </div>
-          <div class="sheet" id="phonemes" aria-hidden="true">
-            <video muted playsinline preload="none" poster="media/keynote/phonemes.webp" data-src="media/keynote/phonemes.mp4" aria-label="Comparing phoneme frequencies from a word list"></video>
-          </div>
-          <div class="sheet" id="publish" aria-hidden="true">
-            <video muted playsinline preload="none" poster="media/keynote/publish.webp" data-src="media/keynote/publish.mp4" aria-label="A published language archive in three website themes"></video>
-          </div>
+        <div class="dial" aria-hidden="true"><!-- astrolabe --></div>
+      </div>
+      <a class="explore" href="#features">Explore features<svg width="18" height="22" viewBox="0 0 18 22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="9" cy="2" r="1.5" fill="currentColor" stroke="none"/><path d="M9 3.5v16.5m-5-5 5 5 5-5"/></svg></a>
+    </section>
+
+    <section class="shell feature-deck" id="features" aria-labelledby="features-title" aria-roledescription="carousel">
+      <p class="eyebrow">01 / Features</p>
+      <h2 id="features-title">Inside the toolkit</h2>
+      <div class="swiper">
+        <div class="swiper-wrapper">
+          <article class="swiper-slide deck-card" id="preview-writing-systems" aria-labelledby="label-writing-systems" data-swiper-autoplay="5800">
+            <video class="deck-video" muted playsinline preload="none" width="1080" height="514" poster="media/writing-systems.webp" data-src="media/writing-systems.mp4" aria-label="Writing systems preview in Obsidian"></video>
+            <div class="card-copy"><h3 id="label-writing-systems">Writing systems</h3><p>Use your own fonts directly in your notes.</p></div>
+          </article>
+          <article class="swiper-slide deck-card" id="preview-lexurgy" aria-labelledby="label-lexurgy" data-swiper-autoplay="5400" inert aria-hidden="true">
+            <video class="deck-video" muted playsinline preload="none" width="1080" height="514" poster="media/lexurgy.webp" data-src="media/lexurgy.mp4" aria-label="Lexurgy workbench preview in Obsidian"></video>
+            <div class="card-copy"><h3 id="label-lexurgy">Lexurgy workbench</h3><p>Edit, run, and trace sound changes locally.</p></div>
+          </article>
+          <article class="swiper-slide deck-card" id="preview-automations" aria-labelledby="label-automations" data-swiper-autoplay="12000" inert aria-hidden="true">
+            <video class="deck-video" muted playsinline preload="none" width="1080" height="514" poster="media/automations.webp" data-src="media/automations.mp4" aria-label="Sound change automations preview in Obsidian"></video>
+            <div class="card-copy"><h3 id="label-automations">Sound change automations</h3><p>Batch-apply sound changes to your notes.</p></div>
+          </article>
+          <article class="swiper-slide deck-card" id="preview-syntax-trees" aria-labelledby="label-syntax-trees" data-swiper-autoplay="3900" inert aria-hidden="true">
+            <video class="deck-video" muted playsinline preload="none" width="1080" height="514" poster="media/syntax-trees.webp" data-src="media/syntax-trees.mp4" aria-label="Syntax trees preview in Obsidian"></video>
+            <div class="card-copy"><h3 id="label-syntax-trees">Syntax trees</h3><p>Build and edit trees directly in your notes.</p></div>
+          </article>
         </div>
       </div>
-      <div class="shell chapters" role="group" aria-label="Choose a feature preview" hidden>
-        <button class="chapter" aria-controls="scripts" aria-pressed="true"><span>01</span>Scripts</button>
-        <button class="chapter" aria-controls="grammar" aria-pressed="false"><span>02</span>Grammar</button>
-        <button class="chapter" aria-controls="lexurgy" aria-pressed="false"><span>03</span>Lexurgy</button>
-        <button class="chapter" aria-controls="lash" aria-pressed="false"><span>04</span>Lash</button>
-        <button class="chapter" aria-controls="phonemes" aria-pressed="false"><span>05</span>Phonemes</button>
-        <button class="chapter" aria-controls="publish" aria-pressed="false"><span>06</span>Publishing</button>
-        <button class="reel-toggle" aria-label="Pause previews">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path class="pause-icon" d="M7 5h3v14H7zm7 0h3v14h-3z"/>
-            <path class="play-icon" d="m8 4 12 8-12 8z"/>
+      <div class="deck-controls" hidden>
+        <div class="deck-progress" aria-hidden="true"><span></span></div>
+        <div class="deck-tabs" role="group" aria-label="Choose a feature">
+          <button type="button" class="deck-tab" aria-controls="preview-writing-systems" aria-pressed="true">Writing systems</button>
+          <button type="button" class="deck-tab" aria-controls="preview-lexurgy" aria-pressed="false">Lexurgy</button>
+          <button type="button" class="deck-tab" aria-controls="preview-automations" aria-pressed="false">Automations</button>
+          <button type="button" class="deck-tab" aria-controls="preview-syntax-trees" aria-pressed="false">Syntax trees</button>
+        </div>
+        <button type="button" class="deck-play" aria-label="Pause autoplay" title="Pause autoplay">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+            <path class="pause-icon" d="M8 5h3v14H8zm5 0h3v14h-3z"/>
+            <path class="play-icon" d="m9 5 11 7-11 7z"/>
           </svg>
         </button>
       </div>
+      <p class="sr-only" role="status"></p>
     </section>
 
-    <section class="shell features" id="features" aria-labelledby="features-title">
-      <p class="eyebrow">Features</p>
-      <div class="section-heading">
-        <h2 id="features-title">Inside the toolkit</h2>
-        <a class="text-link" href="docs/#quick-start">Quick start <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="feature-list">
-        <a href="docs/#fonts">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 26h6m7 0h6M6 26l6.5-20L19 26M8.5 18h8M21 15q8-4 8 2v9m0-7q-10 0-8 5t8-1"/></svg>
-          <h3>Custom scripts</h3>
-          <p>Drop a font into your vault and write left to right, right to left, or vertically.</p>
-        </a>
-        <a href="docs/#glosses">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="5" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="23" cy="17" r="2"/><path d="M15 7 7 15m10-8 5 8m0 4-6 7m8-7 5 7M2 24h8m-8 3h6"/></svg>
-          <h3>Glosses &amp; syntax trees</h3>
-          <p>Line up words with their meanings and draw the structure of a sentence right in your notes.</p>
-        </a>
-        <a href="docs/#lexurgy">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16h4l3-9 5 18 4-15 3 9 2-3h7m-5-5 5 5-5 5"/></svg>
-          <h3>Sound changes</h3>
-          <p>Test Lexurgy rules on a handful of words and trace each change back to the rule that made it.</p>
-        </a>
-        <a href="docs/lash/">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 4h10v7H3zm16 17h10v7H19zM13 7.5h11V18m-4-4 4 4 4-4M19 24H8V14m-4 4 4-4 4 4"/></svg>
-          <h3>Lash automations</h3>
-          <p>Build a workflow visually or write a script to apply sound changes across your dictionary.</p>
-        </a>
-        <a href="docs/#phoneme-stats">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 5v22h26M8 7h17v3H8zm0 7h12v3H8zm0 7h7v3H8z"/></svg>
-          <h3>Phoneme statistics</h3>
-          <p>See which sounds are common in your language and which pairs tend to appear together.</p>
-        </a>
-        <a href="docs/#publishing">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M4 11h24M4 21h24"/></svg>
-          <h3>Publishing</h3>
-          <p>Choose which notes to share, publish them as a website, and list it in the Langscape Catalogue.</p>
-        </a>
-      </div>
-    </section>
-
-    <section class="community" aria-labelledby="community-title">
-      <svg class="monolith" aria-hidden="true" viewBox="-2 -2 54 77" fill="none" stroke-linejoin="round">
-        <defs>
-          <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0.5">
-            <stop stop-color="#9d8966"/><stop offset=".55" stop-color="#e4d7bc"/><stop offset="1" stop-color="#b69862"/>
-          </linearGradient>
-          <!-- monogram -->
-        </defs>
-        <use href="#monogram" stroke="url(#gold)" stroke-width=".95"/>
-        <use class="highlight" href="#monogram" stroke="#fff4ce" stroke-width="1"/>
-      </svg>
-      <div class="shell">
-        <h2 id="community-title">Meet other conlangers</h2>
-        <p>Share your language, ask questions, and see what others are building.</p>
-        <a class="button button-primary discord" href="https://discord.gg/W8JprgbEbk">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#discord-mark"/></svg>Join the Discord
-        </a>
-      </div>
+    <section class="shell trailer" id="trailer" aria-labelledby="trailer-title">
+      <p class="eyebrow">02 / Trailer</p>
+      <h2 id="trailer-title">Langscape in action</h2>
+      <video id="trailer-video" controls muted playsinline preload="none" width="1920" height="1080"
+        poster="media/trailer-poster.jpg" aria-labelledby="trailer-title">
+        <source src="media/langscape-trailer.mp4" type="video/mp4">
+        <a href="media/langscape-trailer.mp4">Open the Langscape trailer</a>.
+      </video>
     </section>
   </main>
-  <dialog id="trailer" aria-labelledby="trailer-title">
-    <div class="film-title">
-      <h2 id="trailer-title">Langscape v1.1</h2>
-      <form method="dialog"><button aria-label="Close trailer" autofocus>×</button></form>
-    </div>
-    <video controls playsinline preload="none" width="1920" height="1080" aria-labelledby="trailer-title"></video>
-    <p>Music: <a href="https://www.scottbuckley.com.au/library/shadows-and-dust/">Shadows and Dust by Scott Buckley</a> (excerpt) · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
-  </dialog>
   <footer class="site-footer">
     <div class="shell footer-inner">
       <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"></span>Langscape</a>
-      <a class="mobile-social" href="https://github.com/KeylimeVI/Langscape">GitHub</a>
-      <a class="mobile-social" href="https://ko-fi.com/keylimevi">Ko-fi</a>
-      <a href="https://api.langscape.dev/catalogue">Catalogue</a>
-      <a href="https://api.langscape.dev/publish">Publish</a>
       <a href="docs/">Read the docs →</a>
     </div>
   </footer>
