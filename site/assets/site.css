@@ -544,6 +544,27 @@ button { color: inherit; background: none; border: 0; font: inherit; cursor: poi
 }
 .callout p:last-child { margin-bottom: .2rem; }
 
+/* Documentation screenshots */
+.doc-shot {
+  margin: 1rem 0 1.25rem; padding: .45rem;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.doc-shot img { display: block; width: 100%; height: auto; }
+.doc-shot figcaption {
+  padding: .55rem .45rem .15rem; font-size: .82rem; color: var(--muted);
+}
+
+/* Lash syntax highlighting (Atreides palette) */
+.lash-tok-comment { color: #78807a; font-style: italic; }
+.lash-tok-string { color: #dfb67b; }
+.lash-tok-operator { color: #e4d7bc; font-weight: 600; }
+.lash-tok-punctuation { color: #8c928d; }
+.lash-tok-keyword { color: #8cd1bd; font-weight: 500; }
+.lash-tok-variable { color: #e6c687; }
+.lash-tok-property { color: #7fc1a8; }
+.lash-tok-stage { color: #c4b08b; }
+.lash-tok-path { color: #e5ded0; }
+
 @media (min-width: 801px) and (max-height: 780px) {
   .hero-actions { margin-top: 1.5rem; }
 }

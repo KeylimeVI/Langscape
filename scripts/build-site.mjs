@@ -34,7 +34,116 @@ const pages = {
   ].map((name) => [`site/assets/${name}`, `assets/${name}`])),
   ...Object.fromEntries(["writing-systems", "lexurgy", "automations", "syntax-trees"]
     .flatMap((name) => ["mp4", "webp"].map((ext) => [`site/media/${name}.${ext}`, `media/${name}.${ext}`]))),
+  "site/media/lash-base-dictionary.webp": "media/lash-base-dictionary.webp",
+  "site/media/lash-gloss-surface.webp": "media/lash-gloss-surface.webp",
 };
+
+const LASH_EMBEDDED_VAR = /\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*/g;
+const LASH_STANDALONE_VAR = /^(?:\$\d+|\$[a-zA-Z_][a-zA-Z_0-9]*|\*)$/;
+const LASH_KEYWORDS = new Set(["lexer", "font", "print"]);
+const LASH_DELIMITERS = /[\s#{}(),:;<>+"`]/;
+
+function unescapeHtml(text) {
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&");
+}
+
+function escapeHtml(text) {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function tokenizeLashLine(line) {
+  const tokens = [];
+  const push = (from, to, tag) => { if (to > from) tokens.push({ from, to, tag }); };
+  const pushWithVars = (from, to, baseTag) => {
+    const slice = line.slice(from, to);
+    let offset = 0;
+    for (const match of slice.matchAll(LASH_EMBEDDED_VAR)) {
+      const idx = match.index ?? 0;
+      if (idx > offset) push(from + offset, from + idx, baseTag);
+      push(from + idx, from + idx + match[0].length, "variable");
+      offset = idx + match[0].length;
+    }
+    if (offset < slice.length) push(from + offset, to, baseTag);
+  };
+  let i = 0;
+  let afterColon = false;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === " " || ch === "\t") { i++; continue; }
+    if (ch === "#") { push(i, line.length, "comment"); break; }
+    if (ch === '"') {
+      const start = i++;
+      while (i < line.length) {
+        if (line[i] === "\\") { i += Math.min(2, line.length - i); continue; }
+        if (line[i] === '"') { i++; break; }
+        i++;
+      }
+      push(start, i, "string");
+      afterColon = false;
+      continue;
+    }
+    if (line.startsWith("><<", i)) { push(i, i + 3, "operator"); i += 3; afterColon = false; continue; }
+    if (line.startsWith("<<", i) || line.startsWith(">>", i)) { push(i, i + 2, "operator"); i += 2; afterColon = false; continue; }
+    if (ch === ">" || ch === "<" || ch === "+") { push(i, i + 1, "operator"); i++; afterColon = false; continue; }
+    if ("{}(),;:".includes(ch)) { push(i, i + 1, "punctuation"); afterColon = ch === ":"; i++; continue; }
+    if (ch === "`") {
+      const start = i++;
+      while (i < line.length && line[i] !== "`") i++;
+      const closed = i < line.length && line[i] === "`";
+      if (closed) i++;
+      if (afterColon) { push(start, i, "property"); afterColon = false; }
+      else {
+        const inner = line.slice(start + 1, closed ? i - 1 : i);
+        pushWithVars(start, i, /\.(?:lsc|lash)$/i.test(inner) ? "stage" : "path");
+      }
+      continue;
+    }
+    const start = i;
+    while (i < line.length && !LASH_DELIMITERS.test(line[i])) i++;
+    if (i === start) { i++; continue; }
+    const word = line.slice(start, i);
+    if (afterColon) { push(start, i, "property"); afterColon = false; }
+    else if (LASH_KEYWORDS.has(word)) { push(start, i, "keyword"); }
+    else if (LASH_STANDALONE_VAR.test(word)) { push(start, i, "variable"); }
+    else { pushWithVars(start, i, /\.(?:lsc|lash)$/i.test(word) ? "stage" : "path"); }
+  }
+  return tokens;
+}
+
+function highlightLashCode(code) {
+  return code
+    .split("\n")
+    .map((line) => {
+      const tokens = tokenizeLashLine(line);
+      if (tokens.length === 0) return escapeHtml(line);
+      let out = "";
+      let pos = 0;
+      for (const tok of tokens) {
+        if (tok.from > pos) out += escapeHtml(line.slice(pos, tok.from));
+        out += `<span class="lash-tok-${tok.tag}">${escapeHtml(line.slice(tok.from, tok.to))}</span>`;
+        pos = tok.to;
+      }
+      if (pos < line.length) out += escapeHtml(line.slice(pos));
+      return out;
+    })
+    .join("\n");
+}
+
+function highlightLashBlocks(html) {
+  return html.replace(
+    /<code class="language-lash">([\s\S]*?)<\/code>/g,
+    (_match, inner) => `<code class="language-lash">${highlightLashCode(unescapeHtml(inner))}</code>`
+  );
+}
 const mark = await readFile(join(root, "site/assets/lam-alif.svg"), "utf8");
 const outline = mark.match(/<path\s+[^>]*\bd="([\s\S]+?)"/)?.[1];
 if (!outline || !/^[\da-z\s,.-]+$/i.test(outline)) throw new Error("Could not read the Langscape mark");
@@ -61,6 +170,7 @@ await Promise.all(Object.entries(pages).map(async ([input, target]) => {
   if (!target.endsWith(".html")) return copyFile(join(root, input), join(output, target));
   let html = await readFile(join(root, input), "utf8");
   html = html.replace("<!-- astrolabe -->", dial);
+  html = highlightLashBlocks(html);
   for (const [original, versioned] of fingerprints) html = html.replaceAll(`${original}\"`, `${versioned}\"`);
   await writeFile(join(output, target), html);
 }));

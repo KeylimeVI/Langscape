@@ -72,27 +72,27 @@
         <h2>Notes &amp; properties</h2>
         <p>Use <code>note:property</code> to read a frontmatter property from a note (such as <code>Words/love.md:proto</code>). Inside a <code>{ ... }</code> note block, use <code>:property</code> to refer to the current note’s property.</p>
         <h3>Update a note</h3>
-        <pre><code>Words/love.md &gt;&lt;&lt; {
+        <pre><code class="language-lash">Words/love.md &gt;&lt;&lt; {
   :modern &lt;&lt; (:proto &gt; modern.lsc)
 }</code></pre>
         <p>The constructed note keeps its body and every property the block doesn’t overwrite. To copy into a separate folder instead of editing in place, pipe into <code>&gt;&gt; Modern/love.md</code>:</p>
-        <pre><code>Protowords/love.md &gt; {
+        <pre><code class="language-lash">Protowords/love.md &gt; {
   :modern &lt;&lt; (:proto &gt; modern.lsc)
   :old &lt;&lt; :proto
 } &gt;&gt; Words/love.md</code></pre>
         <h3>Create a note from scratch</h3>
-        <pre><code>{
+        <pre><code class="language-lash">{
   :gloss &lt;&lt; "love"
   :proto &lt;&lt; $1
 } &gt;&gt; Words/love.md</code></pre>
         <h3>Merge two notes</h3>
-        <pre><code>(Base/love.md + Overrides/love.md) &gt;&gt; Words/love.md</code></pre>
+        <pre><code class="language-lash">(Base/love.md + Overrides/love.md) &gt;&gt; Words/love.md</code></pre>
       </section>
 
       <section id="batching">
         <h2>Folders &amp; batching</h2>
         <p>Use <code>*</code> as an anonymous wildcard for every direct Markdown note in a folder (subfolders aren’t matched). Within that pipeline, <code>*</code> refers to the current matched note:</p>
-        <pre><code># Update a Base dictionary folder in place
+        <pre><code class="language-lash"># Update a Base dictionary folder in place
 Words/*.md &gt;&lt;&lt; {
   :modern &lt;&lt; (:proto &gt; modern.lsc)
 }
@@ -100,13 +100,13 @@ Words/*.md &gt;&lt;&lt; {
 # Or update a single property in place
 Words/*.md:modern &gt;&lt;&lt; modern.lsc</code></pre>
         <p>To write into a different folder with matching filenames, reuse <code>*</code> in the destination:</p>
-        <pre><code>Protowords/*.md + {
+        <pre><code class="language-lash">Protowords/*.md + {
   *:modern &lt;&lt; (*:proto &gt; modern.lsc)
   *:old &lt;&lt; *:proto
 } &gt;&gt; Words/*.md</code></pre>
         <h3>Named captures (<code>$name</code>)</h3>
         <p>When you want to reuse a match across later pipelines or combine multiple folders, name the capture (such as <code>$word</code> or <code>$style</code>):</p>
-        <pre><code>Proto/$word.md + Registers/$style.md &gt;&gt; Results/$style/$word.md</code></pre>
+        <pre><code class="language-lash">Proto/$word.md + Registers/$style.md &gt;&gt; Results/$style/$word.md</code></pre>
         <p>Each new capture loops over its matches; reusing an existing capture substitutes that match’s filename stem rather than starting another search.</p>
       </section>
 
@@ -114,22 +114,22 @@ Words/*.md:modern &gt;&lt;&lt; modern.lsc</code></pre>
         <h2>Sound changes, fonts &amp; lexer</h2>
         <h3>Lexurgy sound changes (<code>.lsc</code>)</h3>
         <p>Place any <code>.lsc</code> file directly in stage position. Lash batches text inputs automatically and keeps each result paired with its note. To skip specific named rules for a single stage without editing the <code>.lsc</code> file, pass the rule names as arguments:</p>
-        <pre><code>Words/*.md:proto &gt; modern.lsc("Syncope", "Lenition") &gt; print</code></pre>
+        <pre><code class="language-lash">Words/*.md:proto &gt; modern.lsc("Syncope", "Lenition") &gt; print</code></pre>
 
         <h3>Apply a custom font</h3>
         <p>Use <code>font("name")</code> to wrap text in a vault font. Apply it after sound changes or dictionary lookups so those stages work on plain text:</p>
-        <pre><code>"elen síla" &gt; font("tengwar") &gt; print</code></pre>
+        <pre><code class="language-lash">"elen síla" &gt; font("tengwar") &gt; print</code></pre>
 
         <h3>Dictionary lexer</h3>
         <p><code>lexer(keys, values)</code> builds a word-level lookup stage from a folder’s note properties. Matching is case-sensitive, prefers the longest key (including multi-word keys), respects word boundaries, and leaves unmatched words untouched:</p>
-        <pre><code>$1 &gt; lexer(Words:gloss, Words:proto) &gt; modern.lsc &gt; font("tengwar") &gt; print</code></pre>
+        <pre><code class="language-lash">$1 &gt; lexer(Words:gloss, Words:proto) &gt; modern.lsc &gt; font("tengwar") &gt; print</code></pre>
         <p>The key and value properties can live on the same folder (<code>Words:gloss</code>, <code>Words:proto</code>) or across two folders paired by filename (<code>Protowords:gloss</code>, <code>Words:modern</code>).</p>
       </section>
 
       <section id="scripts">
         <h2>Pipelines &amp; calling scripts</h2>
         <p>A <code>.lash</code> file can hold multiple pipelines separated by newlines or <code>;</code>. They run in order against an in-memory snapshot of your vault, so later steps see notes created or updated by earlier steps before anything is written to disk:</p>
-        <pre><code>Protowords/*.md + {
+        <pre><code class="language-lash">Protowords/*.md + {
   *:modern &lt;&lt; (*:proto &gt; early.lsc)
 } &gt;&gt; Words/*.md
 

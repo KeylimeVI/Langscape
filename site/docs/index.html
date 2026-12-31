@@ -126,6 +126,9 @@
           <div>
             <h3>Example: Evolve a Base dictionary</h3>
             <p>Keep each word as a note in a <code>Words</code> folder with properties like <code>proto</code>, <code>modern</code>, and <code>gloss</code>, and use an Obsidian Base (<code>.base</code>) to view that folder as a dictionary table.</p>
+            <figure class="doc-shot">
+              <img src="../media/lash-base-dictionary.webp" width="1200" height="1068" loading="lazy" alt="Lash visual builder pipeline taking the Words folder, editing each note to run proto through modern.lsc into modern, and saving in place">
+            </figure>
             <ol class="steps">
               <li><strong>Input:</strong> <strong>Folder</strong> → <code>Words</code></li>
               <li><strong>Action:</strong> <strong>Edit each note</strong> → pick <code>proto</code> → <strong>Sound changes (.lsc)</strong> → <code>modern.lsc</code> → save to <code>modern</code></li>
@@ -136,6 +139,9 @@
           <div>
             <h3>Example: Gloss sentence to surface form</h3>
             <p>Turn a sentence of glosses typed into the workbench <strong>Arguments</strong> box (for example, <code>star shines water</code>) straight into evolved surface forms:</p>
+            <figure class="doc-shot">
+              <img src="../media/lash-gloss-surface.webp" width="1200" height="748" loading="lazy" alt="Lash visual builder pipeline taking argument $1, looking up gloss to proto in the Words dictionary, applying modern.lsc, and printing the result">
+            </figure>
             <ol class="steps">
               <li><strong>Input:</strong> <strong>Argument</strong> → <code>$1</code></li>
               <li><strong>Actions:</strong> <strong>Dictionary</strong> (<code>Words:gloss</code> → <code>Words:proto</code>) → <strong>Sound changes (.lsc)</strong> → <code>modern.lsc</code> <em>(optional: <strong>Apply font</strong>)</em></li>
