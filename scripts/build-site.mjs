@@ -17,6 +17,7 @@ if (previous && (!previous.isDirectory() || await realpath(output) !== output)) 
 const pages = {
   "site/index.html": "index.html",
   "site/docs/index.html": "docs/index.html",
+  "site/docs/lash/index.html": "docs/lash/index.html",
   "site/assets/site.css": "assets/site.css",
   "site/assets/deck.js": "assets/deck.js",
   "site/assets/trailer.js": "assets/trailer.js",
@@ -42,7 +43,7 @@ const dial = (await readFile(join(root, "site/assets/astrolabe.svg"), "utf8"))
   .replace("<!-- monogram -->", `<path id="monogram" pathLength="100" d="${outline}"/>`);
 
 if (previous) await rm(output, { recursive: true });
-await Promise.all(["assets", "docs", "media"].map((dir) => mkdir(join(output, dir), { recursive: true })));
+await Promise.all(["assets", "docs", "docs/lash", "media"].map((dir) => mkdir(join(output, dir), { recursive: true })));
 // Pages can cache HTML and assets separately. Give changed CSS/JS new URLs so
 // an updated page never picks up styling or behavior from an earlier deployment.
 const fingerprints = new Map();

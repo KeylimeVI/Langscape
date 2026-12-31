@@ -119,37 +119,34 @@
 
       <section id="lash">
         <h2>Lash automations</h2>
-        <p>Lash (<code>.lash</code>) is Langscape’s automation tool for running sound changes and updating notes across your vault on desktop Obsidian. Right-click a folder in the File Explorer and choose <strong>Langscape → New Lash script</strong> (or run <strong>Langscape: Create Lash script</strong>) to create one. Opening a <code>.lash</code> file never runs it automatically.</p>
+        <p>Lash (<code>.lash</code>) automates sound changes and note updates across your vault on desktop Obsidian. Right-click a folder in the File Explorer and choose <strong>Langscape → New Lash script</strong> (or run <strong>Langscape: Create Lash script</strong>) to create one.</p>
+        <p>The <strong>Visual</strong> builder lets you assemble pipelines from top to bottom (<em>Input → Actions → Save</em>) by clicking blocks—combine folders, notes, properties, text, or arguments, chain Lexurgy <code>.lsc</code> files (with an <strong>Ignore rules</strong> checklist), <strong>Apply font</strong>, <strong>Dictionary</strong> lookups, or <strong>Edit each note</strong>, then save in place, to another folder, or <strong>Print</strong>. Prefer writing scripts directly? Switch to <strong>Code</strong> mode and see the <a href="lash/">Lash code reference</a>.</p>
 
-        <h3>Visual builder &amp; Code mode</h3>
-        <p>Use the <strong>Visual | Code</strong> switch at the top of any <code>.lash</code> file—both edit the same script and run on the same engine:</p>
-        <ul>
-          <li><strong>Visual builder:</strong> Build top-to-bottom pipelines (<em>Input → Actions → Save</em>) by clicking blocks to edit them. Feed in folders, notes, properties, text, or arguments; chain Lexurgy <code>.lsc</code> files (with an <strong>Ignore rules</strong> checklist to skip specific rules for that step), <strong>Apply font</strong>, <strong>Dictionary</strong> lookups, <strong>Edit each note</strong> property updates, or other <code>.lash</code> scripts; and save in place, to a folder or file, to a property, or <strong>Print</strong>. You can drag steps to reorder, copy and paste blocks, and expand <strong>Show code</strong> on any step.</li>
-          <li><strong>Code mode:</strong> Write pipelines directly with syntax highlighting, live error checking, and autocomplete (<code>Tab</code> or <code>Enter</code>) for vault paths, <code>.lsc</code>/<code>.lash</code> files, and note properties.</li>
-        </ul>
+        <div class="doc-grid">
+          <div>
+            <h3>Example: Evolve a Base dictionary</h3>
+            <p>Keep each word as a note in a <code>Words</code> folder with properties like <code>proto</code>, <code>modern</code>, and <code>gloss</code>, and use an Obsidian Base (<code>.base</code>) to view that folder as a dictionary table.</p>
+            <ol class="steps">
+              <li><strong>Input:</strong> <strong>Folder</strong> → <code>Words</code></li>
+              <li><strong>Action:</strong> <strong>Edit each note</strong> → pick <code>proto</code> → <strong>Sound changes (.lsc)</strong> → <code>modern.lsc</code> → save to <code>modern</code></li>
+              <li><strong>Save:</strong> <strong>Save in place</strong></li>
+            </ol>
+            <p>Preview and apply to evolve every note’s <code>modern</code> form at once—your Base dictionary updates automatically.</p>
+          </div>
+          <div>
+            <h3>Example: Gloss sentence to surface form</h3>
+            <p>Turn a sentence of glosses typed into the workbench <strong>Arguments</strong> box (for example, <code>star shines water</code>) straight into evolved surface forms:</p>
+            <ol class="steps">
+              <li><strong>Input:</strong> <strong>Argument</strong> → <code>$1</code></li>
+              <li><strong>Actions:</strong> <strong>Dictionary</strong> (<code>Words:gloss</code> → <code>Words:proto</code>) → <strong>Sound changes (.lsc)</strong> → <code>modern.lsc</code> <em>(optional: <strong>Apply font</strong>)</em></li>
+              <li><strong>Save:</strong> <strong>Print</strong></li>
+            </ol>
+            <p>Click <strong>Preview</strong> to look up each gloss, apply your sound changes, and print the result in the workbench.</p>
+          </div>
+        </div>
 
-        <h3>Quick syntax guide</h3>
-        <p>Pipelines flow through a handful of operators: <code>&gt;</code> passes a value into an action, <code>&gt;&gt;</code> writes to a destination, <code>&gt;&lt;&lt;</code> transforms a file or property in place, and <code>+ { :prop &lt;&lt; ... }</code> updates properties on a note while keeping its body and other fields. Use <code>*</code> (or a named capture like <code>$file</code>) to batch across every note in a folder, and <code>$1</code>, <code>$2</code>, … for script arguments entered in the workbench panel.</p>
-        <pre><code># Evolve a folder of proto-words into a daughter folder
-Protowords/*.md + {
-  *:modern &lt;&lt; (*:proto &gt; modern.lsc)
-  *:old &lt;&lt; *:proto
-} &gt;&gt; Words/*.md
-
-# Transform one property in place, skipping a named rule
-Words/*.md:modern &gt;&lt;&lt; modern.lsc("Syncope")
-
-# Look up glosses in a dictionary, evolve them, apply a font, and print
-$1 &gt; lexer(Protowords:gloss, Protowords:word) &gt; modern.lsc &gt; font("tengwar") &gt; print</code></pre>
-        <p>You can stack multiple pipelines in one file—each step sees the virtual vault changes made by earlier steps—or call another <code>.lash</code> script as a reusable stage (<code>input &gt; helper.lash</code>).</p>
-
-        <h3>Preview, apply, and undo</h3>
-        <ul>
-          <li>Click <strong>Preview</strong> (or press <code>Ctrl/Cmd+Enter</code>) to check printed output and inspect every note that will be created or overwritten. Nothing touches disk until you click <strong>Apply</strong>.</li>
-          <li>Click <strong>Undo</strong> in the workbench to revert the last applied batch (as long as those files haven’t been edited since).</li>
-          <li>You can also click the inline play button next to any <code>.lash</code> file in Obsidian’s File Explorer to run it directly—Langscape asks for confirmation before overwriting existing notes.</li>
-        </ul>
-        <p class="callout"><strong>Have older <code>.recipe</code> files?</strong> Existing recipes still work and include a one-click <strong>Convert to Lash script</strong> button at the top.</p>
+        <p>Nothing touches disk until you click <strong>Preview</strong> and then <strong>Apply</strong>, and <strong>Undo</strong> reverts the last run. You can also click the inline play button next to any <code>.lash</code> file in the File Explorer to run it directly.</p>
+        <p class="callout"><strong>Prefer Code mode or older recipes?</strong> Read the full <a href="lash/">Lash code reference</a> for operators, wildcards, and calling other <code>.lash</code> scripts. Existing <code>.recipe</code> files still work and include a one-click <strong>Convert to Lash script</strong> button.</p>
       </section>
 
       <section id="phoneme-stats">
