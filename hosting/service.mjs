@@ -1,3 +1,4 @@
+import { adminPage } from './admin-page.mjs';
 import { catalogue } from './catalogue.mjs';
 import { indexZip, indexZipFromR2, Problem, readLimited, readZipEntryFromR2 } from './archive.mjs';
 import {
@@ -47,6 +48,7 @@ const DAY = 24 * HOUR;
 const HANDOFF_TO_WEB_TTL_MS = 5 * 60 * 1000;
 const HANDOFF_TO_OBSIDIAN_TTL_MS = 10 * 60 * 1000;
 const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const PROMO_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const SLUG_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const RESERVED_SLUG_RE = /^(?:p-|ls-|www$|api$|admin$|catalogue$|preview$|sites$|mail$|assets$|static$)/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1458,6 +1460,191 @@ async function handleStripeWebhook(request, env) {
   return json({ received: true });
 }
 
+function parseAdminAccountIds(env) {
+  const raw = typeof env?.ADMIN_ACCOUNT_IDS === 'string' ? env.ADMIN_ACCOUNT_IDS : '';
+  const set = new Set();
+  for (const part of raw.split(/[\s,]+/)) {
+    const id = part.trim();
+    if (id) set.add(id);
+  }
+  return set;
+}
+
+async function requireAdmin(request, env) {
+  const authResult = await resolveAccountAuth(request, env);
+  const adminIds = parseAdminAccountIds(env);
+  if (!adminIds.size) {
+    throw new Problem(403, 'Admin access is not configured on this server.');
+  }
+  if (!adminIds.has(authResult.account.id)) {
+    throw new Problem(403, 'Admin access required.');
+  }
+  return authResult;
+}
+
+function generateWorkerPromoCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  let chars = '';
+  for (const byte of bytes) chars += PROMO_ALPHABET[byte & 31];
+  return `LSPRO-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+async function listAdminPromos(env, { limit = 50, status = 'all' } = {}) {
+  const now = Date.now();
+  const safeLimit = Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 1), 200) : 50;
+  let where = '';
+  const bindings = [];
+  if (status === 'available') {
+    where = 'WHERE p.redeemed_by IS NULL AND (p.expires_at = 0 OR p.expires_at > ?)';
+    bindings.push(now);
+  } else if (status === 'redeemed') {
+    where = 'WHERE p.redeemed_by IS NOT NULL';
+  } else if (status === 'expired') {
+    where = 'WHERE p.redeemed_by IS NULL AND p.expires_at > 0 AND p.expires_at <= ?';
+    bindings.push(now);
+  }
+  bindings.push(safeLimit);
+  const { results } = await env.DB.prepare(
+    `SELECT p.code_hash, p.code_hint, p.duration_days, p.note, p.created, p.expires_at,
+            p.redeemed_by, p.redeemed_at,
+            a.email AS redeemed_email, a.display_name AS redeemed_name
+     FROM promo_codes p
+     LEFT JOIN accounts a ON a.id = p.redeemed_by
+     ${where}
+     ORDER BY p.created DESC, p.code_hash ASC
+     LIMIT ?`
+  ).bind(...bindings).all();
+
+  return results.map(row => {
+    const expiresAt = Number(row.expires_at || 0);
+    const redeemedAt = Number(row.redeemed_at || 0);
+    const computedStatus = row.redeemed_by
+      ? 'redeemed'
+      : (expiresAt > 0 && expiresAt <= now ? 'expired' : 'available');
+    return {
+      codeHash: row.code_hash,
+      codeHint: row.code_hint || '',
+      durationDays: Number(row.duration_days || 0),
+      note: row.note || '',
+      created: Number(row.created || 0),
+      expiresAt,
+      redeemedBy: row.redeemed_by || '',
+      redeemedByEmail: row.redeemed_email || '',
+      redeemedByName: row.redeemed_name || '',
+      redeemedAt,
+      status: computedStatus,
+    };
+  });
+}
+
+async function handleAdminState(request, env, url) {
+  const providers = configuredAuthProviders(env);
+  const cfAccessEmail = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').trim();
+  const cfAccessProtected = Boolean(cfAccessEmail || request.headers.get('Cf-Access-Jwt-Assertion'));
+  const session = await authenticateWebSession(request, env);
+  if (!session || session.kind !== 'account') {
+    return json({
+      authenticated: false,
+      authorized: false,
+      providers,
+      cfAccessProtected,
+      cfAccessEmail,
+    });
+  }
+  const adminIds = parseAdminAccountIds(env);
+  const accountSummary = {
+    id: session.account.id,
+    email: session.account.email || '',
+    displayName: session.account.display_name || session.account.email || 'Langscape user',
+  };
+  const authorized = adminIds.has(session.account.id);
+  if (!authorized) {
+    return json({
+      authenticated: true,
+      authorized: false,
+      adminConfigured: adminIds.size > 0,
+      providers,
+      account: accountSummary,
+      cfAccessProtected,
+      cfAccessEmail,
+    });
+  }
+  const rawStatus = (url.searchParams.get('status') || 'all').trim();
+  const status = ['all', 'available', 'redeemed', 'expired'].includes(rawStatus) ? rawStatus : 'all';
+  const rawLimit = Number.parseInt(url.searchParams.get('limit') || '50', 10);
+  const promos = await listAdminPromos(env, { limit: Number.isSafeInteger(rawLimit) ? rawLimit : 50, status });
+  return json({
+    authenticated: true,
+    authorized: true,
+    adminConfigured: true,
+    providers,
+    account: accountSummary,
+    cfAccessProtected,
+    cfAccessEmail,
+    promos,
+  });
+}
+
+async function handleAdminCreatePromos(request, env) {
+  await requireAdmin(request, env);
+  const body = await parseJsonBody(request, 4096);
+  const durationDays = Number(body.durationDays);
+  if (!Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+    throw new Problem(400, 'Duration must be a whole number between 1 and 3650 days.');
+  }
+  const count = body.count === undefined ? 1 : Number(body.count);
+  if (!Number.isSafeInteger(count) || count < 1 || count > 50) {
+    throw new Problem(400, 'Count must be a whole number between 1 and 50.');
+  }
+  const expiresDays = body.expiresDays === undefined || body.expiresDays === null || body.expiresDays === ''
+    ? 0
+    : Number(body.expiresDays);
+  if (!Number.isSafeInteger(expiresDays) || expiresDays < 0 || expiresDays > 3650) {
+    throw new Problem(400, 'Expiration must be 0 (never) or between 1 and 3650 days.');
+  }
+  const rawNote = body.note === undefined || body.note === null ? '' : body.note;
+  if (typeof rawNote !== 'string') throw new Problem(400, 'Invalid note.');
+  const note = rawNote.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 120);
+
+  const now = Date.now();
+  const expiresAt = expiresDays > 0 ? now + expiresDays * DAY : 0;
+  const created = [];
+  const statements = [];
+  for (let i = 0; i < count; i++) {
+    const code = generateWorkerPromoCode();
+    const canonical = code.replace(/[\s-]+/g, '');
+    const codeHash = await sha256Hex(canonical);
+    const codeHint = code.slice(-4);
+    created.push({ code, codeHash, codeHint, durationDays, note, created: now, expiresAt });
+    statements.push(
+      env.DB.prepare(
+        'INSERT INTO promo_codes(code_hash, code_hint, duration_days, note, created, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).bind(codeHash, codeHint, durationDays, note, now, expiresAt)
+    );
+  }
+  await env.DB.batch(statements);
+  const promos = await listAdminPromos(env, { limit: 100 });
+  return json({ created, promos }, 201);
+}
+
+async function handleAdminRevokePromo(request, env, hash) {
+  await requireAdmin(request, env);
+  const cleanHash = String(hash ?? '').trim().toLowerCase();
+  if (!HEX_64_RE.test(cleanHash)) {
+    throw new Problem(400, 'Invalid promo code identifier.');
+  }
+  const del = await env.DB.prepare('DELETE FROM promo_codes WHERE code_hash=? AND redeemed_by IS NULL')
+    .bind(cleanHash).run();
+  if (!del.meta.changes) {
+    const existing = await env.DB.prepare('SELECT redeemed_by FROM promo_codes WHERE code_hash=?')
+      .bind(cleanHash).first();
+    if (!existing) throw new Problem(404, 'Promo code not found.');
+    if (existing.redeemed_by) throw new Problem(409, 'Redeemed promo codes cannot be revoked.');
+    throw new Problem(404, 'Promo code not found.');
+  }
+  return json({ ok: true, revoked: cleanHash });
+}
+
 async function handleWebState(request, env, url) {
   const providers = configuredAuthProviders(env);
   const session = await authenticateWebSession(request, env);
@@ -1634,7 +1821,7 @@ export async function serve(request, env, build, externalFetch = fetch) {
     if (request.method === 'GET' && (path === '/billing/success' || path === '/billing/cancel' || path === '/billing/return')) {
       return billingLandingPage(path);
     }
-    if (request.method === 'GET' && (path === '/publish' || path === '/publish/handoff')) {
+    if (request.method === 'GET' && (path === '/publish' || path === '/publish/handoff' || path === '/admin')) {
       if (primaryOrigin && url.origin !== primaryOrigin) {
         return new Response(null, {
           status: 302,
@@ -1642,6 +1829,7 @@ export async function serve(request, env, build, externalFetch = fetch) {
         });
       }
       if (path === '/publish/handoff') return await handleWebHandoffLanding(request, env, url);
+      if (path === '/admin') return adminPage();
       return publishSettingsPage();
     }
 
@@ -1676,6 +1864,26 @@ export async function serve(request, env, build, externalFetch = fetch) {
     const starMatch = /^\/api\/catalogue\/stars\/([^/]+)$/.exec(path);
     if (starMatch && (request.method === 'POST' || request.method === 'DELETE')) {
       return await handleCatalogueStar(request, env, decodeURIComponent(starMatch[1]), request.method === 'POST');
+    }
+
+    // Admin dashboard endpoints (gated by Cloudflare Access at edge + ADMIN_ACCOUNT_IDS in Worker)
+    if (path === '/api/admin/state' && request.method === 'GET') {
+      return await handleAdminState(request, env, url);
+    }
+    if (path === '/api/admin/promos' && request.method === 'GET') {
+      await requireAdmin(request, env);
+      const rawStatus = (url.searchParams.get('status') || 'all').trim();
+      const status = ['all', 'available', 'redeemed', 'expired'].includes(rawStatus) ? rawStatus : 'all';
+      const rawLimit = Number.parseInt(url.searchParams.get('limit') || '50', 10);
+      const promos = await listAdminPromos(env, { limit: Number.isSafeInteger(rawLimit) ? rawLimit : 50, status });
+      return json({ promos });
+    }
+    if (path === '/api/admin/promos' && request.method === 'POST') {
+      return await handleAdminCreatePromos(request, env);
+    }
+    const adminPromoMatch = /^\/api\/admin\/promos\/([^/]+)$/.exec(path);
+    if (adminPromoMatch && request.method === 'DELETE') {
+      return await handleAdminRevokePromo(request, env, decodeURIComponent(adminPromoMatch[1]));
     }
 
     // Web publish dashboard endpoints

@@ -378,7 +378,7 @@ export async function startOAuth(request, env, provider) {
   const url = new URL(request.url);
   const linkToken = url.searchParams.get('link') || '';
   const rawFlow = url.searchParams.get('flow');
-  let flow = rawFlow === 'web' || rawFlow === 'catalogue' ? rawFlow : 'obsidian';
+  let flow = rawFlow === 'web' || rawFlow === 'catalogue' || rawFlow === 'admin' ? rawFlow : 'obsidian';
   let linkAccountId = null;
   if (linkToken) {
     const now = Date.now();
@@ -653,11 +653,13 @@ export async function handleOAuthCallback(request, env, provider, fetchFn = fetc
     const identity = await fetchProviderIdentity(cfg, provider, code, stateRow.code_verifier, redirectUri, fetchFn);
     const accountId = await resolveOrCreateAccount(env, identity, stateRow.account_id || null);
 
-    if (stateRow.flow === 'web' || stateRow.flow === 'catalogue') {
+    if (stateRow.flow === 'web' || stateRow.flow === 'catalogue' || stateRow.flow === 'admin') {
       const webSession = await createWebSession(env, { accountId });
       const targetPath = stateRow.flow === 'catalogue'
         ? '/catalogue'
-        : `/publish${stateRow.account_id ? `?linked=${encodeURIComponent(provider)}` : ''}`;
+        : stateRow.flow === 'admin'
+          ? '/admin'
+          : `/publish${stateRow.account_id ? `?linked=${encodeURIComponent(provider)}` : ''}`;
       const headers = new Headers({
         Location: `${origin}${targetPath}`,
         'Cache-Control': 'no-store',
