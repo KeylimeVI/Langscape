@@ -148,7 +148,9 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         })()`);
         await cdp.pressKey("c", { modifiers: 2 });
         await sleep(300);
-        const clip = await cdp.eval(`require('electron').clipboard.readText()`);
+        const clip = await cdp.eval(
+          `(require('electron').clipboard ?? require('electron').remote?.clipboard).readText()`
+        );
         assert.ok(clip.includes("{Noto-Sans-Gothic:") && clip.includes("𐌰𐍆𐌰"), `Unexpected clipboard: ${clip}`);
         assertions.push("Ctrl+C preserves {Noto-Sans-Gothic: ...} markup on clipboard");
 
@@ -885,7 +887,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
           15_000,
           "Langscape settings tab with resolved Lexurgy status"
         );
-        assert.deepEqual(settingsInfo.headings, ["Fonts", "Lexurgy"]);
+        assert.deepEqual(settingsInfo.headings, ["Fonts", "Publishing", "Audio", "Lexurgy"]);
         assert.ok(settingsInfo.fontRows >= 1, "Expected at least one vault font in Settings");
         assert.equal(settingsInfo.deleteButtons, settingsInfo.fontRows, "Expected a Delete font button on every vault font row");
         assert.ok(settingsInfo.settingsLoadedFonts >= 1, "Expected Noto Sans Gothic FontFace loaded inside the Settings document");
@@ -921,12 +923,12 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
             cdp.eval(`Boolean(
               app.vault.getAbstractFileByPath('Langscape Demo/Notes/Font demo.md') &&
               app.vault.getAbstractFileByPath('Langscape Demo/Notes/Tree demo.md') &&
-              app.vault.getAbstractFileByPath('Langscape Demo/Recipes/Demo.recipe')
+              app.vault.getAbstractFileByPath('Langscape Demo/Scripts/Demo.lash')
             )`),
           10_000,
           "Desktop starter vault files"
         );
-        assertions.push("Starter vault created Font demo, Tree demo, Demo.lsc, and Demo.recipe");
+        assertions.push("Starter vault created Font demo, Tree demo, Demo.lsc, and Demo.lash");
 
         return { assertions, screenshots };
       },
@@ -1054,7 +1056,7 @@ export function getDesktopScenarios({ liveDocs = false } = {}) {
         assert.equal(submenuInfo.topTitles.includes("Syntax tree"), false, "Syntax tree should be inside Insert submenu");
 
         const langscapeGroupIndex = submenuInfo.structure.findIndex(
-          (entry) => Array.isArray(entry) && entry.length === 1 && entry[0] === "Syntax tree"
+          (entry) => Array.isArray(entry) && entry.includes("Syntax tree")
         );
         assert.ok(
           langscapeGroupIndex >= 2,

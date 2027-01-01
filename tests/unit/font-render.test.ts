@@ -416,9 +416,19 @@ describe("font Live Preview editing", () => {
       const initialTooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");
       expect(initialTooltip?.classList.contains("langscape-font-live-preview-hidden")).toBe(true);
 
+      // Focusing the editor reveals the tooltip without synchronously dispatching
+      // a scroll event during CodeMirror's update (which throws in Obsidian 1.16.2+).
+      let syncFocusScrollEvents = 0;
+      const onFocusScroll = () => {
+        syncFocusScrollEvents++;
+      };
+      view.scrollDOM.addEventListener("scroll", onFocusScroll);
+
       // Focus the table cell editor and wait for CodeMirror's focusChangeEffect (10ms).
       view.focus();
       await new Promise((resolve) => setTimeout(resolve, 25));
+      view.scrollDOM.removeEventListener("scroll", onFocusScroll);
+      expect(syncFocusScrollEvents).toBe(0);
 
       // Freshly inserted empty span inside a table cell opens the visible live preview tooltip.
       const tooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");

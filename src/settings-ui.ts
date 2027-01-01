@@ -513,7 +513,10 @@ export class LangscapeSettingTab extends PluginSettingTab {
       if (isVaultFont && font.path) {
         const file = this.app.vault.getAbstractFileByPath(font.path);
         if (file instanceof TFile) {
-          await this.app.fileManager.trashFile(file);
+          const trashed = await this.app.fileManager.trashFile(file);
+          if (trashed === false) {
+            throw new Error(`Could not move ${file.path} to trash.`);
+          }
         }
         delete this.plugin.settings.fontNicknames[font.path];
         delete this.plugin.settings.fontAliases[font.path];

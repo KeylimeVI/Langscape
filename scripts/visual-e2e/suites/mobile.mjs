@@ -307,7 +307,7 @@ export function getMobileScenarios() {
         assert.ok(info.fontRows >= 1, "Expected vault fonts in mobile Settings");
         assert.equal(info.hasLexurgyStatus, false, "Desktop Lexurgy status block should not render on mobile");
         assert.ok(
-          info.text.includes("Lexurgy and sound-change recipes are available on desktop only."),
+          info.text.includes("Lexurgy is available on desktop only."),
           `Missing desktop-only notice on mobile Settings: ${info.text}`
         );
         assertions.push("Mobile Settings shows vault fonts and clean desktop-only notice for Lexurgy/recipes");

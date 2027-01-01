@@ -23,7 +23,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,9 +36,22 @@ const screenshot = path.join(tools, "last-run.png");
 const port = Number(process.env.OBSIDIAN_CDP_PORT ?? 9245);
 const keep = process.argv.includes("--keep");
 const testLexurgyPath = process.env.OBSIDIAN_TEST_LEXURGY_PATH;
+function resolveDefaultObsidianBin() {
+  const base = path.join(root, ".tools", "obsidian");
+  if (existsSync(base)) {
+    const dirs = readdirSync(base)
+      .filter((entry) => entry.startsWith("obsidian-"))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const dir of dirs) {
+      const candidate = path.join(base, dir, "obsidian");
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return path.join(base, "obsidian-1.16.2", "obsidian");
+}
 const obsidianBin =
   process.env.OBSIDIAN_BIN ??
-  path.join(root, ".tools", "obsidian", "obsidian-1.15.0", "obsidian");
+  resolveDefaultObsidianBin();
 const note = "Headless.md";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -433,7 +446,9 @@ async function testFontCellAndClipboard(cdp) {
     nativeVirtualKeyCode: 67,
   });
   await sleep(300);
-  const clipboard = await cdp.eval("require('electron').clipboard.readText()");
+  const clipboard = await cdp.eval(
+    "(require('electron').clipboard ?? require('electron').remote?.clipboard).readText()"
+  );
   await ensure(
     clipboard.includes("{Noto-Sans-Gothic:") && clipboard.includes("𐌰𐍆𐌰"),
     `Clipboard did not contain font markup: ${JSON.stringify(clipboard)}`
@@ -702,14 +717,21 @@ async function testRecipe(cdp) {
   const recipePath = `${input}/Recipe.recipe`;
   const view = "app.workspace.getMostRecentLeaf()?.view";
   for (const [selector, expectedPath] of [
-    [".nav-files-container", "Recipe.recipe"],
-    [`.nav-folder-title[data-path="${input}"]`, recipePath],
+    [".nav-files-container", "New Lash script.lash"],
+    [`.nav-folder-title[data-path="${input}"]`, `${input}/New Lash script.lash`],
   ]) {
-    await clickExplorerMenuItem(cdp, selector, "Langscape", "New recipe");
+    await clickExplorerMenuItem(cdp, selector, "Langscape", "New Lash script");
     await waitFor(() => cdp.eval(
-      `${view}?.getViewType() === 'langscape-recipe' && ${view}?.file?.path === ${JSON.stringify(expectedPath)}`,
+      `${view}?.getViewType() === 'langscape-lash' && ${view}?.file?.path === ${JSON.stringify(expectedPath)}`,
     ), 10_000, `the new ${expectedPath} card`);
   }
+  await cdp.eval(`(async () => {
+    const file = await app.vault.create(${JSON.stringify(recipePath)}, JSON.stringify({ inputFolder: null, property: "", changes: [], outputFolder: null }, null, 2));
+    await app.workspace.getLeaf("tab").openFile(file);
+  })()`);
+  await waitFor(() => cdp.eval(
+    `${view}?.getViewType() === 'langscape-recipe' && ${view}?.file?.path === ${JSON.stringify(recipePath)}`,
+  ), 10_000, `the new ${recipePath} card`);
 
   const control = (selector) => `${view}?.contentEl?.querySelector(${JSON.stringify(selector)})`;
   const click = (selector) => waitFor(() => cdp.eval(`(() => {
@@ -896,7 +918,7 @@ async function testManualLexurgySetup(cdp) {
         hasPath: !!settings.querySelector('input[placeholder="/home/you/lexurgy"]'),
       };
     })()`), 10_000, "Lexurgy setup settings");
-    assert.deepEqual(controls.headings, ["Fonts", "Lexurgy"]);
+    assert.deepEqual(controls.headings, ["Fonts", "Publishing", "Audio", "Lexurgy"]);
     assert.equal(controls.link, "https://github.com/def-gthill/lexurgy/releases");
     assert.equal(controls.hasInstaller, false);
     assert.equal(controls.hasPath, true);
@@ -923,8 +945,8 @@ async function testObsidianLanguageFollowing(cdp) {
     return {
       lang: localStorage.getItem("language"),
       insertTreeCmd: app.commands.commands["langscape:insert-syntax-tree"]?.name ?? "",
-      createRecipeCmd: app.commands.commands["langscape:create-recipe"]?.name ?? "",
-      fontsHeading: defs[0]?.heading ?? "",
+      createSoundChangeCmd: app.commands.commands["langscape:create-sound-change-file"]?.name ?? "",
+      fontsHeading: defs.find((item) => item?.type === "group")?.heading ?? "",
     };
   })()`);
   assert.equal(localized.lang, "ja");
@@ -933,8 +955,8 @@ async function testObsidianLanguageFollowing(cdp) {
     `Expected Japanese syntax tree command, got: ${localized.insertTreeCmd}`
   );
   assert.ok(
-    localized.createRecipeCmd.includes("レシピを作成"),
-    `Expected Japanese recipe command, got: ${localized.createRecipeCmd}`
+    localized.createSoundChangeCmd.includes("音変化ファイルを作成"),
+    `Expected Japanese sound change command, got: ${localized.createSoundChangeCmd}`
   );
   assert.equal(localized.fontsHeading, "フォント");
   log("Langscape follows Obsidian's configured interface language");

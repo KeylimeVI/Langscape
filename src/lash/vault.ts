@@ -176,7 +176,10 @@ export async function previewLash(
           } else {
             if (await vault.read(file) !== after || file.path !== path) changedSinceApply(path);
             if (typeof app.fileManager?.trashFile === "function") {
-              await app.fileManager.trashFile(file);
+              const trashed = await app.fileManager.trashFile(file);
+              if (trashed === false) {
+                throw new Error(`Could not move ${path} to trash.`);
+              }
             } else {
               await vault.delete(file);
             }

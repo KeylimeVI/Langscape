@@ -12,6 +12,7 @@ import {
   type DecorationSet,
   EditorView,
   keymap,
+  repositionTooltips,
   showTooltip,
   type Tooltip,
   type TooltipView,
@@ -547,7 +548,11 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
         const hidden = !isViewFocused(currentView);
         renderLivePreviewContent(dom, labelEl, previewEl, active.record, active.content, hidden);
         if (wasHidden && !hidden) {
-          currentView.scrollDOM.dispatchEvent(new Event("scroll"));
+          if (typeof repositionTooltips === "function") {
+            repositionTooltips(currentView);
+          } else {
+            currentView.requestMeasure();
+          }
         }
         wasHidden = hidden;
       };

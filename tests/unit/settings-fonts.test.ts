@@ -284,4 +284,69 @@ describe("LangscapeSettingTab fonts UI", () => {
     expect(saveSettings).toHaveBeenCalledTimes(1);
     expect(restart).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves font settings when fileManager.trashFile resolves to false (Obsidian 1.15.1+)", async () => {
+    const fontFile = new (TFile as any)("Fonts/Keep.ttf") as TFile;
+    const trashFile = vi.fn(async () => false);
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      fontNicknames: { [fontFile.path]: "keep" },
+      fontAliases: { [fontFile.path]: ["kp"] },
+      fontDirections: { [fontFile.path]: "rtl" as const },
+      fontDisableHeaderBold: { [fontFile.path]: true },
+    };
+    const plugin: any = {
+      app: {
+        vault: {
+          getAbstractFileByPath: (p: string) => (p === fontFile.path ? fontFile : null),
+        },
+        fileManager: { trashFile },
+      },
+      manifest: { version: "1.0.7" },
+      settings,
+      fontManager: {
+        attachDocument: vi.fn(),
+        onChange: vi.fn(() => () => {}),
+        list: () => [
+          {
+            id: "keep-1",
+            family: "Keep",
+            displayName: "Keep",
+            nickname: "keep",
+            className: "langscape-font-keep-1",
+            source: "vault",
+            path: fontFile.path,
+            loadStatus: "loaded",
+          },
+        ],
+        sampleFor: () => "sample",
+      },
+      saveSettings: vi.fn(async () => {}),
+      refreshFonts: vi.fn(async () => {}),
+    };
+
+    const tab = new LangscapeSettingTab(plugin);
+    document.body.appendChild(tab.containerEl);
+    tab.display();
+
+    const deleteButton = tab.containerEl.querySelector(
+      'button[aria-label="Delete font"]'
+    ) as HTMLButtonElement;
+    expect(deleteButton).toBeTruthy();
+
+    const confirmSpy = vi.spyOn(modals, "confirmAction").mockResolvedValueOnce(true);
+    deleteButton.click();
+    await vi.waitFor(() => expect(trashFile).toHaveBeenCalledWith(fontFile));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(settings.fontNicknames[fontFile.path]).toBe("keep");
+    expect(settings.fontAliases[fontFile.path]).toEqual(["kp"]);
+    expect(settings.fontDirections[fontFile.path]).toBe("rtl");
+    expect(settings.fontDisableHeaderBold[fontFile.path]).toBe(true);
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+
+    confirmSpy.mockRestore();
+    tab.hide();
+    tab.containerEl.remove();
+  });
 });

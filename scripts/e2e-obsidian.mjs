@@ -18,7 +18,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +27,20 @@ const tools = path.join(root, ".tools");
 const vault = path.join(tools, "e2e-vault");
 const home = path.join(tools, "e2e-home");
 const port = Number(process.env.E2E_PORT ?? 9231);
-const obsidianBin = process.env.OBSIDIAN_BIN ?? path.join(tools, "obsidian/obsidian-1.15.0/obsidian");
+function resolveDefaultObsidianBin() {
+  const base = path.join(tools, "obsidian");
+  if (existsSync(base)) {
+    const dirs = readdirSync(base)
+      .filter((entry) => entry.startsWith("obsidian-"))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const dir of dirs) {
+      const candidate = path.join(base, dir, "obsidian");
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return path.join(base, "obsidian-1.16.2", "obsidian");
+}
+const obsidianBin = process.env.OBSIDIAN_BIN ?? resolveDefaultObsidianBin();
 const lexurgyHome = process.env.LEXURGY_HOME ?? path.join(tools, "lexurgy/lexurgy-1.7.7");
 const display = process.env.DISPLAY ?? ":0";
 
