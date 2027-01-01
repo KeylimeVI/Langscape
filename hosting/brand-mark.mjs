@@ -83,8 +83,8 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   transform: scale(0.97, 0.92);
   will-change: transform, opacity;
   transition:
-    opacity 0.95s ease,
-    transform 1.1s cubic-bezier(0.25, 0.1, 0.25, 1);
+    opacity 0.73s ease,
+    transform 0.85s cubic-bezier(0.25, 0.1, 0.25, 1);
   mask-image:
     radial-gradient(circle 20px at 24px 24px, transparent 0%, transparent 62%, #000 100%),
     radial-gradient(circle 20px at calc(100% - 24px) calc(100% - 24px), transparent 0%, transparent 62%, #000 100%);
@@ -153,7 +153,7 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   stroke-dashoffset: 47;
   opacity: 0;
   filter: drop-shadow(0 0 1.5px rgba(228, 215, 188, 0.35));
-  transition: opacity 0.55s ease;
+  transition: opacity 0.42s ease;
 }
 .at-orbit-arc-outer {
   fill: none;
@@ -164,7 +164,7 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   stroke-dashoffset: 37;
   opacity: 0;
   filter: drop-shadow(0 0 1.5px rgba(201, 170, 88, 0.28));
-  transition: opacity 0.55s ease;
+  transition: opacity 0.42s ease;
 }
 .at-orbit-corner-tl :is(.at-orbit-arc, .at-orbit-arc-outer) {
   transform: rotate(20deg);
@@ -177,40 +177,40 @@ export const ATREIDES_ORBIT_BTN_CSS = `
   transform: scale(1);
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner rect {
-  animation: at-orbit-rect-cw 24s linear infinite;
+  animation: at-orbit-rect-cw 18.5s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-main {
-  animation-delay: -0.36s;
+  animation-delay: -0.278s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-1 {
-  animation-delay: -0.024s;
+  animation-delay: -0.019s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-2 {
-  animation-delay: -11.724s;
+  animation-delay: -9.037s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-inner .at-orbit-trail-3 {
-  animation-delay: -11.448s;
+  animation-delay: -8.825s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer rect {
-  animation: at-orbit-rect-cw 40s linear infinite;
+  animation: at-orbit-rect-cw 30.8s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-main {
-  animation-delay: -2.6s;
+  animation-delay: -2.0s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-1 {
-  animation-delay: -2.06s;
+  animation-delay: -1.586s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-2 {
-  animation-delay: -1.572s;
+  animation-delay: -1.21s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-track-outer .at-orbit-trail-3 {
-  animation-delay: -1.112s;
+  animation-delay: -0.856s;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-arc {
-  animation: at-orbit-arc-cycle 11s linear infinite;
+  animation: at-orbit-arc-cycle 8.5s linear infinite;
 }
 .at-orbit-btn:is(:hover, :focus-visible):not(:disabled) .at-orbit-arc-outer {
-  animation: at-orbit-arc-outer-cycle 11s linear 0.5s infinite;
+  animation: at-orbit-arc-outer-cycle 8.5s linear 0.38s infinite;
 }
 @keyframes at-orbit-rect-cw {
   from { stroke-dashoffset: 0; }
@@ -619,3 +619,158 @@ export const ATREIDES_SAND_CANVAS_JS = `
     resize(); start();
   })();
 `;
+
+// Shared top-left "Langscape" hover dropdown across all Langscape sites
+// (Langscape, Langscape Publish, Langscape Catalogue, Documentation).
+export const LANGSCAPE_SITE_LINKS = [
+  { id: 'home', label: 'Langscape', desc: 'Plugin & overview', href: 'https://langscape.dev/' },
+  { id: 'publish', label: 'Langscape Publish', desc: 'Publish & account settings', href: '/publish' },
+  { id: 'catalogue', label: 'Langscape Catalogue', desc: 'Public conlang vaults', href: '/catalogue' },
+  { id: 'docs', label: 'Documentation', desc: 'Guides & Lash reference', href: 'https://langscape.dev/docs/' },
+];
+
+export const ATREIDES_BRAND_SWITCHER_CSS = `
+.brand-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  z-index: 60;
+}
+.brand-caret {
+  width: 10px;
+  height: 10px;
+  margin-left: 2px;
+  color: var(--gold, #c4b08b);
+  opacity: 0.72;
+  transition: transform 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+  flex: 0 0 auto;
+}
+.brand-menu:is(:hover, :focus-within) .brand-caret {
+  transform: rotate(180deg);
+  color: var(--gold-bright, #e4d7bc);
+  opacity: 1;
+}
+.brand-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  padding-top: 10px;
+  min-width: 15.75rem;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s;
+  z-index: 70;
+}
+.brand-menu:is(:hover, :focus-within) .brand-dropdown {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s;
+}
+.brand-dropdown-panel {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface, rgba(10, 11, 12, 0.97));
+  border: 1px solid var(--line-strong, rgba(196, 176, 139, 0.44));
+  border-radius: 3px;
+  box-shadow: var(--shadow, 0 18px 42px rgba(0, 0, 0, 0.68));
+  backdrop-filter: blur(12px);
+}
+.brand-dropdown-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-bright, #e4d7bc), transparent);
+  opacity: 0.65;
+  pointer-events: none;
+}
+.brand-dropdown a.brand-item {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px 9px 14px;
+  border-radius: 2px;
+  text-decoration: none;
+  color: var(--ink, #e5ded0);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.brand-dropdown a.brand-item::after {
+  display: none;
+}
+.brand-dropdown a.brand-item:is(:hover, :focus-visible) {
+  background: var(--teal-tint, rgba(26, 49, 41, 0.52));
+  color: var(--gold-bright, #e4d7bc);
+  text-decoration: none;
+}
+.brand-dropdown a.brand-item[aria-current="page"] {
+  background: var(--teal-tint, rgba(26, 49, 41, 0.36));
+}
+.brand-dropdown a.brand-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--gold-bright, #e4d7bc);
+}
+.brand-item-name {
+  font-family: var(--mono, "IBM Plex Mono", monospace);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: inherit;
+  line-height: 1.3;
+}
+.brand-dropdown a.brand-item[aria-current="page"] .brand-item-name {
+  color: var(--gold-bright, #e4d7bc);
+}
+.brand-item-desc {
+  font-family: var(--sans, Inter, sans-serif);
+  font-size: 0.76rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted, #9fa4a0);
+  line-height: 1.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-caret, .brand-dropdown, .brand-dropdown a.brand-item { transition: none !important; }
+}
+`;
+
+export function brandSwitcherHtml({
+  current = '',
+  href = '/',
+  sub = '',
+  subClass = 'brand-sub',
+  mark = { className: 'brand-mark', width: 18, height: 26, strokeWidth: 2.5 },
+} = {}) {
+  const caret = '<svg class="brand-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+  const items = LANGSCAPE_SITE_LINKS.map(item =>
+    `<a class="brand-item" role="menuitem" href="${item.href}"${item.id === current ? ' aria-current="page"' : ''}>` +
+      `<span class="brand-item-name">${item.label}</span>` +
+      `<span class="brand-item-desc">${item.desc}</span>` +
+    `</a>`
+  ).join('');
+  return (
+    `<div class="brand-menu">` +
+      `<a class="brand" href="${href}" aria-haspopup="true">` +
+        `${lamAlifSvg(mark)}` +
+        `<span class="brand-title">Langscape</span>` +
+        `${sub ? `<span class="${subClass}">${sub}</span>` : ''}` +
+        `${caret}` +
+      `</a>` +
+      `<div class="brand-dropdown" role="menu" aria-label="Langscape sites">` +
+        `<div class="brand-dropdown-panel">${items}</div>` +
+      `</div>` +
+    `</div>`
+  );
+}

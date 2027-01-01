@@ -1,9 +1,12 @@
 import {
+  ATREIDES_BRAND_SWITCHER_CSS,
   ATREIDES_ORBIT_BTN_CSS,
   ATREIDES_SAND_CANVAS_HTML,
   ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
   ATREIDES_SAND_TOKENS_DARK_CSS,
+  LANGSCAPE_SITE_LINKS,
+  brandSwitcherHtml,
   lamAlifSvg,
   orbitButtonSvg,
 } from './brand-mark.mjs';
@@ -80,6 +83,7 @@ body::before {
 }
 ${ATREIDES_SAND_HAZE_CSS}
 ${ATREIDES_ORBIT_BTN_CSS}
+${ATREIDES_BRAND_SWITCHER_CSS}
 
 .shell {
   position: relative;
@@ -90,6 +94,8 @@ ${ATREIDES_ORBIT_BTN_CSS}
 }
 
 .topbar {
+  position: relative;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -853,9 +859,21 @@ const ADMIN_SCRIPT = `
         : null,
     );
     const header = el('header', { className: 'topbar' },
-      el('a', { className: 'brand', href: '/admin' },
-        el('span', { className: 'brand-title' }, 'Langscape'),
-        el('span', { className: 'brand-tag' }, 'Admin'),
+      el('div', { className: 'brand-menu' },
+        el('a', { className: 'brand', href: '/admin', 'aria-haspopup': 'true' },
+          el('span', { className: 'brand-title' }, 'Langscape'),
+          el('span', { className: 'brand-tag' }, 'Admin'),
+        ),
+        el('div', { className: 'brand-dropdown', role: 'menu', 'aria-label': 'Langscape sites' },
+          el('div', { className: 'brand-dropdown-panel' },
+            ...${JSON.stringify(LANGSCAPE_SITE_LINKS)}.map((site) =>
+              el('a', { className: 'brand-item', role: 'menuitem', href: site.href },
+                el('span', { className: 'brand-item-name' }, site.label),
+                el('span', { className: 'brand-item-desc' }, site.desc),
+              ),
+            ),
+          ),
+        ),
       ),
       topRight,
     );
@@ -904,11 +922,7 @@ export function adminPage() {
   ${ATREIDES_SAND_CANVAS_HTML}
   <main class="shell" id="app">
     <header class="topbar">
-      <a class="brand" href="/admin">
-        ${lamAlifSvg(22)}
-        <span class="brand-title">Langscape</span>
-        <span class="brand-tag">Admin</span>
-      </a>
+      ${brandSwitcherHtml({ href: '/admin', sub: 'Admin', subClass: 'brand-tag', mark: { className: 'brand-mark', width: 20, height: 29, strokeWidth: 2.5 } })}
     </header>
     <section class="card"><p class="muted">Loading admin console…</p></section>
   </main>

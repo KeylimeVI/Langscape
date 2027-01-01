@@ -1,11 +1,13 @@
 // Atreides-themed Publish Settings web dashboard served at GET /publish on api.langscape.dev.
 // Strict CSP: zero inline event handlers, nonce-protected module script, safe DOM construction.
 import {
+  ATREIDES_BRAND_SWITCHER_CSS,
   ATREIDES_ORBIT_BTN_CSS,
   ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   ATREIDES_SAND_TOKENS_LIGHT_CSS,
+  brandSwitcherHtml,
   lamAlifSvg,
 } from './brand-mark.mjs';
 import { ATREIDES_FONT_FACES_CSS, ATREIDES_FONT_PRELOADS } from './ui-fonts.mjs';
@@ -202,6 +204,8 @@ a:not(.btn):is(:hover, :focus-visible)::after { width: 100%; }
 }
 
 .topbar {
+  position: relative;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1072,6 +1076,7 @@ details.subtle[open] summary { margin-bottom: 12px; }
 .footer-brand { display: inline-flex; align-items: center; gap: 7px; }
 .footer-links { display: flex; gap: 14px; flex-wrap: wrap; }
 ${ATREIDES_ORBIT_BTN_CSS}
+${ATREIDES_BRAND_SWITCHER_CSS}
 @media (max-width: 800px) {
   html::after, body::after { display: none; }
 }
@@ -2734,11 +2739,7 @@ ${ATREIDES_FONT_PRELOADS}
 <canvas class="sand-drift" aria-hidden="true"></canvas>
 <div class="shell">
   <header class="topbar">
-    <a class="brand" href="/publish">
-      ${lamAlifSvg({ className: 'brand-mark', width: 18, height: 26, strokeWidth: 2.5 })}
-      <span class="brand-title">Langscape</span>
-      <span class="brand-sub">Publish</span>
-    </a>
+    ${brandSwitcherHtml({ current: 'publish', href: '/publish', sub: 'Publish', mark: { className: 'brand-mark', width: 18, height: 26, strokeWidth: 2.5 } })}
     <div class="topbar-right">
       <span id="topbar-user"></span>
       <button id="theme-toggle" class="darkmode" type="button" aria-label="Switch to light mode" title="Switch to light mode">

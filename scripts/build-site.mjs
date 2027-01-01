@@ -20,10 +20,8 @@ const pages = {
   "site/docs/lash/index.html": "docs/lash/index.html",
   "site/assets/site.css": "assets/site.css",
   "site/assets/deck.js": "assets/deck.js",
-  "site/assets/trailer.js": "assets/trailer.js",
+  "site/assets/social-stats.js": "assets/social-stats.js",
   "site/assets/sand.js": "assets/sand.js",
-  "docs/video/langscape-trailer.mp4": "media/langscape-trailer.mp4",
-  "docs/video/langscape-trailer-poster.jpg": "media/trailer-poster.jpg",
   "site/vendor/swiper/swiper-bundle.min.css": "assets/swiper.min.css",
   "site/vendor/swiper/swiper-bundle.min.js": "assets/swiper.min.js",
   "site/vendor/swiper/LICENSE": "assets/swiper-LICENSE.txt",
@@ -32,8 +30,10 @@ const pages = {
     "ibm-plex-mono.woff2", "ibm-plex-mono-OFL.txt", "lam-alif.svg", "obsidian.svg",
     "grain.webp",
   ].map((name) => [`site/assets/${name}`, `assets/${name}`])),
-  ...Object.fromEntries(["writing-systems", "lexurgy", "automations", "syntax-trees"]
-    .flatMap((name) => ["mp4", "webp"].map((ext) => [`site/media/${name}.${ext}`, `media/${name}.${ext}`]))),
+  ...Object.fromEntries([
+    "writing-systems", "glosses", "syntax-trees", "lexurgy",
+    "lash", "phonemes", "publish", "catalogue",
+  ].flatMap((name) => ["mp4", "webp"].map((ext) => [`site/media/clips/${name}.${ext}`, `media/clips/${name}.${ext}`]))),
   "site/media/lash-base-dictionary.webp": "media/lash-base-dictionary.webp",
   "site/media/lash-gloss-surface.webp": "media/lash-gloss-surface.webp",
 };
@@ -147,12 +147,9 @@ function highlightLashBlocks(html) {
 const mark = await readFile(join(root, "site/assets/lam-alif.svg"), "utf8");
 const outline = mark.match(/<path\s+[^>]*\bd="([\s\S]+?)"/)?.[1];
 if (!outline || !/^[\da-z\s,.-]+$/i.test(outline)) throw new Error("Could not read the Langscape mark");
-// Inline the instrument so its moving layers share the page's reduced-motion rules.
-const dial = (await readFile(join(root, "site/assets/astrolabe.svg"), "utf8"))
-  .replace("<!-- monogram -->", `<path id="monogram" pathLength="100" d="${outline}"/>`);
 
 if (previous) await rm(output, { recursive: true });
-await Promise.all(["assets", "docs", "docs/lash", "media"].map((dir) => mkdir(join(output, dir), { recursive: true })));
+await Promise.all(["assets", "docs", "docs/lash", "media", "media/clips"].map((dir) => mkdir(join(output, dir), { recursive: true })));
 // Pages can cache HTML and assets separately. Give changed CSS/JS new URLs so
 // an updated page never picks up styling or behavior from an earlier deployment.
 const fingerprints = new Map();
@@ -169,7 +166,6 @@ await Promise.all(Object.entries(pages).map(async ([input, target]) => {
   if (fingerprints.has(target)) return;
   if (!target.endsWith(".html")) return copyFile(join(root, input), join(output, target));
   let html = await readFile(join(root, input), "utf8");
-  html = html.replace("<!-- astrolabe -->", dial);
   html = highlightLashBlocks(html);
   for (const [original, versioned] of fingerprints) html = html.replaceAll(`${original}\"`, `${versioned}\"`);
   await writeFile(join(output, target), html);

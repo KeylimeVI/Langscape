@@ -1,10 +1,12 @@
 import {
+  ATREIDES_BRAND_SWITCHER_CSS,
   ATREIDES_ORBIT_BTN_CSS,
   ATREIDES_SAND_CANVAS_HTML,
   ATREIDES_SAND_CANVAS_JS,
   ATREIDES_SAND_HAZE_CSS,
   ATREIDES_SAND_TOKENS_DARK_CSS,
   LAM_ALIF_PATH,
+  brandSwitcherHtml,
   lamAlifSvg,
   orbitButtonSvg,
 } from './brand-mark.mjs';
@@ -193,7 +195,7 @@ export function catalogue(sites, {
   <a href="#results" class="skip">Skip to vaults</a>
   <div class="shell">
     <header>
-      <a class="brand" href="/catalogue">${lamAlifSvg({ className: 'brand-mark', width: 20, height: 29, strokeWidth: 2.5 })}<span class="brand-title">Langscape</span><span class="brand-sub">Catalogue</span></a>
+      ${brandSwitcherHtml({ current: 'catalogue', href: '/catalogue', sub: 'Catalogue', mark: { className: 'brand-mark', width: 20, height: 29, strokeWidth: 2.5 } })}
       <div class="header-actions">
         ${authHeaderControl(viewer, providers)}
         <a class="header-link" href="/publish">Publish Settings</a>
@@ -451,6 +453,7 @@ nav{justify-content:center;gap:1.5rem;margin-top:2.2rem;font:400 .76rem/1.4 var(
 nav span[aria-current]{color:var(--muted)}
 footer{padding:1.4rem 0 0;margin-top:3.2rem;font-size:.74rem;letter-spacing:.08em;text-transform:uppercase}
 ${ATREIDES_ORBIT_BTN_CSS}
+${ATREIDES_BRAND_SWITCHER_CSS}
 @media(max-width:800px){
   html::after,body::after{display:none}
 }

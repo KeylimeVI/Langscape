@@ -16,9 +16,36 @@
   <a class="skip-link" href="#docs-title">Skip to guide</a>
   <header class="site-header">
     <nav class="shell nav" aria-label="Main navigation">
-      <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"></span>Langscape</a>
+      <div class="brand-menu">
+        <a class="brand" href="../" aria-haspopup="true">
+          <span class="brand-mark" aria-hidden="true"></span>Langscape
+          <svg class="brand-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+        </a>
+        <div class="brand-dropdown" role="menu" aria-label="Langscape sites">
+          <div class="brand-dropdown-panel">
+            <a class="brand-item" role="menuitem" href="../">
+              <span class="brand-item-name">Langscape</span>
+              <span class="brand-item-desc">Plugin &amp; overview</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="https://api.langscape.dev/publish">
+              <span class="brand-item-name">Langscape Publish</span>
+              <span class="brand-item-desc">Publish &amp; account settings</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="https://api.langscape.dev/catalogue">
+              <span class="brand-item-name">Langscape Catalogue</span>
+              <span class="brand-item-desc">Public conlang vaults</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="./" aria-current="page">
+              <span class="brand-item-name">Documentation</span>
+              <span class="brand-item-desc">Guides &amp; Lash reference</span>
+            </a>
+          </div>
+        </div>
+      </div>
       <div class="nav-actions">
         <a class="nav-features" href="../#features">Features</a>
+        <a class="nav-publish" href="https://api.langscape.dev/publish">Publish</a>
+        <a class="nav-catalogue" href="https://api.langscape.dev/catalogue">Catalogue</a>
         <a class="nav-docs" href="./" aria-current="page"><span>Docs</span><span>Documentation</span></a>
       </div>
     </nav>
