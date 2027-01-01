@@ -3,7 +3,11 @@ import { t } from "../i18n";
 
 export interface PathOption {
   path: string;
+  /** Visible label when it differs from the stored value. */
+  label?: string;
   kind: "folder" | "file";
+  icon?: string;
+  detail?: string;
 }
 
 interface CreateOption {
@@ -119,7 +123,9 @@ export class PathPickerPopover {
     const query = this.input.value.trim().toLowerCase();
     if (!query) return this.settings.options;
     return this.settings.options.filter((option) =>
-      option.path.toLowerCase().includes(query)
+      [option.path, option.label, option.detail].some((value) =>
+        value?.toLowerCase().includes(query)
+      )
     );
   }
 
@@ -152,12 +158,23 @@ export class PathPickerPopover {
       const icon = row.createSpan({ cls: "langscape-path-icon" });
       setIcon(
         icon,
-        item.kind === "folder" ? "folder" : item.kind === "file" ? "file-code" : "plus"
+        item.kind === "create"
+          ? "plus"
+          : item.icon ?? (item.kind === "folder" ? "folder" : "file-code")
       );
       row.createSpan({
         cls: "langscape-path-label",
-        text: item.kind === "create" ? t("pathPicker.create", { path: item.path }) : item.path,
+        text:
+          item.kind === "create"
+            ? t("pathPicker.create", { path: item.path })
+            : item.label ?? item.path,
       });
+      if (item.kind !== "create" && item.detail) {
+        row.createSpan({
+          cls: "langscape-path-detail",
+          text: item.detail,
+        });
+      }
       row.addEventListener("click", () => this.choose(item.path));
     });
   }

@@ -32,11 +32,43 @@ describe("font span syntax", () => {
     expect(findFontSpans("{tengwar}")).toEqual([]);
     expect(findFontSpans("{: x}")).toEqual([]);
     expect(findFontSpans("{tengwar: }")).toEqual([]);
+    expect(findFontSpans("{tengwar:\n  \n}")).toEqual([]);
     expect(findFontSpans("{tengwar: x")).toEqual([]);
-    expect(findFontSpans("{tengwar: x\ny}")).toEqual([]);
+    expect(findFontSpans("{teng\nwar: x}")).toEqual([]);
     expect(findFontSpans("'''tengwar'''")).toEqual([]);
     expect(findFontSpans("'''tengwar elen")).toEqual([]);
     expect(findFontSpans("{font:Tengwar}")).toEqual([]);
+  });
+
+  it("supports newlines and multi-line paragraphs inside font blocks", () => {
+    const multi = findFontSpans("{tengwar: line one\nline two\n\nparagraph two}");
+    expect(multi).toHaveLength(1);
+    expect(multi[0]).toMatchObject({
+      name: "tengwar",
+      content: "line one\nline two\n\nparagraph two",
+    });
+
+    const block = findFontSpans("{tengwar:\nline one\nline two\n}");
+    expect(block).toHaveLength(1);
+    expect(block[0]).toMatchObject({
+      name: "tengwar",
+      content: "line one\nline two",
+    });
+
+    // Live editing preserves leading/trailing newlines inside contentStart..contentEnd.
+    const liveBlock = findFontSpans("{tengwar: \nline one\n}", { includeEmpty: true });
+    expect(liveBlock).toHaveLength(1);
+    expect(liveBlock[0]).toMatchObject({
+      name: "tengwar",
+      content: "\nline one\n",
+    });
+  });
+
+  it("does not let an unclosed unknown brace opener swallow a later known span", () => {
+    const text = "JSON {unknown: oops\n\nLater {tengwar: elen}";
+    const spans = findFontSpans(text, { resolve: (name) => name === "tengwar" });
+    expect(spans).toHaveLength(1);
+    expect(spans[0]).toMatchObject({ name: "tengwar", content: "elen" });
   });
 
   it("supports escaping the opening marker", () => {
@@ -109,6 +141,7 @@ describe("font span syntax", () => {
     expect(formatFontSpan("Noto Sans", "hello")).toBe("{Noto-Sans: hello}");
     expect(formatFontSpan("Noto Sans", "")).toBe("{Noto-Sans: }");
     expect(formatFontSpan("Noto Sans", "   ")).toBe("{Noto-Sans: }");
-    expect(formatFontSpan("Bad|Name", "a'b\nc")).toBe("{BadName: a'b c}");
+    expect(formatFontSpan("Bad|Name", "a'b\nc")).toBe("{BadName: a'b\nc}");
+    expect(formatFontSpan("Noto Sans", "para 1\n\npara 2")).toBe("{Noto-Sans: para 1\n\npara 2}");
   });
 });

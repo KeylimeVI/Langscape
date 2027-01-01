@@ -1,12 +1,14 @@
 import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { FileSystemAdapter, TFile, TFolder, type App } from "obsidian";
+import { FileSystemAdapter, type App } from "obsidian";
+import { vault } from "./memory-vault";
 import { describe, expect, it, vi } from "vitest";
 import { EMPTY_RECIPE, readRecipe, serializeRecipe, type Recipe } from "../../src/recipes/model";
 import { listRecipeFolders, listRecipeSoundChanges } from "../../src/recipes/paths";
 import { listRecipeProperties, runRecipe } from "../../src/recipes/runner";
 import { filterRecipeRules, listRecipeRules } from "../../src/recipes/rules";
+import { previewLash } from "../../src/lash/vault";
 
 const firstLsc = "First:\na => b\n";
 const secondLsc = "Second:\nb => c\n";
@@ -16,51 +18,6 @@ const recipe: Recipe = {
   changes: [{ path: "first.lsc", disabledRules: [] }],
   outputFolder: "Out",
 };
-
-/** Keep the vault index and the adapter distinct so an unindexed file can exist. */
-function vault(files: Record<string, string>, hidden: string[] = []) {
-  const root = makeFolder("/");
-  const values = new Map(Object.entries(files));
-  const entries = new Map<string, TFile | TFolder>([["/", root]]);
-  const folders = new Set<string>(["/"]);
-  const parentPath = (name: string) => name.slice(0, Math.max(0, name.lastIndexOf("/"))) || "/";
-  const addFolder = (name: string): TFolder => {
-    if (folders.has(name)) return entries.get(name) as TFolder;
-    const parent = addFolder(parentPath(name));
-    const target = Object.assign(makeFolder(name), { parent });
-    folders.add(name);
-    entries.set(name, target);
-    parent.children.push(target);
-    return target;
-  };
-  const addFile = (name: string, content: string) => {
-    if (values.has(name) && entries.has(name) || hidden.includes(name)) throw new Error("Already exists");
-    const parent = addFolder(parentPath(name));
-    const file = Object.assign(new (TFile as unknown as new (path: string) => TFile)(name), { parent });
-    parent.children.push(file);
-    entries.set(name, file);
-    values.set(name, content);
-    return file;
-  };
-  for (const [name, content] of values) addFile(name, content);
-  const app = { vault: {
-    getRoot: () => root,
-    getAbstractFileByPath: (path: string) => entries.get(path) ?? null,
-    read: vi.fn(async (file: TFile) => values.get(file.path)!),
-    create: vi.fn(async (name: string, content: string) => addFile(name, content)),
-    modify: vi.fn(async (file: TFile, content: string) => { values.set(file.path, content); }),
-    createFolder: vi.fn(async (name: string) => addFolder(name)),
-    adapter: {
-      exists: async (name: string) => entries.has(name) || hidden.includes(name),
-      stat: async (name: string) => hidden.includes(name) ? { type: "file" } : null,
-    },
-  } };
-  return { app: app as unknown as App, api: app.vault, values };
-}
-
-function makeFolder(name: string): TFolder {
-  return new (TFolder as unknown as new (path: string) => TFolder)(name);
-}
 
 const note = (value: string) => `---\nword: ${value}\n---\n# Body\n`;
 
@@ -252,6 +209,10 @@ it.skipIf(process.platform === "win32")("will not overwrite a source through a l
     const apply = vi.fn();
     await expect(runRecipe({ app, recipe, apply })).rejects.toThrow(/not an ordinary file/);
     await expect(runRecipe({ app, recipe: { ...recipe, outputFolder: "Alias/sub" }, apply })).rejects.toThrow(/is a link/);
+    await expect(previewLash(app, "In/a.md >> Out/a.md", [], apply)).rejects.toThrow(/not an ordinary file/);
+    await expect(previewLash(app, "In/a.md >> Alias/sub/a.md", [], apply)).rejects.toThrow(/is a link/);
+    await mkdir(join(disk, "Out", ".obsidian"));
+    await expect(previewLash(app, "In/a.md >> Out/new.md", [], apply)).rejects.toThrow(/another Obsidian vault/);
     expect(apply).not.toHaveBeenCalled();
     expect(api.modify).not.toHaveBeenCalled();
   } finally {

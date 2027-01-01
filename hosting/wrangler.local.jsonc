@@ -1,0 +1,16 @@
+{
+  "name": "langscape-local",
+  "main": "local.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "vars": {
+    "CATALOGUE_ORIGIN": "http://127.0.0.1:8787",
+    "SITES_ORIGIN": "http://127.0.0.1:8787",
+    "STRIPE_PRICE_MONTHLY": "",
+    "STRIPE_PRICE_YEARLY": "",
+    "GOOGLE_CLIENT_ID": "",
+    "DISCORD_CLIENT_ID": ""
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "langscape-local", "database_id": "local" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-local" }]
+}

@@ -31,6 +31,12 @@ const external = [
   "node:url",
   "crypto",
   "node:crypto",
+  "https",
+  "node:https",
+  "stream",
+  "node:stream",
+  "stream/promises",
+  "node:stream/promises",
   "util",
   "node:util",
 ];
@@ -41,7 +47,10 @@ const context = await esbuild.context({
   external,
   format: "cjs",
   target: "es2020",
-  platform: "node",
+  // Bundle browser builds of dependencies (e.g. fflate, yaml) so Obsidian
+  // Mobile never hits top-level Node built-in requires like `require("module")`.
+  // Desktop-only Node built-ins remain lazy dynamic imports in `external`.
+  platform: "browser",
   // Obsidian loads plugins as CommonJS; lower guarded dynamic imports of Node
   // built-ins to lazy require() calls instead of native ESM import().
   supported: { "dynamic-import": false },

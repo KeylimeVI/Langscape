@@ -38,6 +38,7 @@
   "author": "Langscape contributors",
   "license": "MIT",
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.8.1",
     "@codemirror/language": "^6.11.0",
     "@codemirror/lint": "^6.8.5",
@@ -52,7 +53,7 @@
     "@types/node": "^22.15.0",
     "esbuild": "^0.25.5",
     "jsdom": "^26.1.0",
-    "obsidian": "^1.14.4",
+    "obsidian": "^1.16.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"
   },

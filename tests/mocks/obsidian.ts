@@ -68,6 +68,9 @@ export class Menu {
   showAtPosition(): this {
     return this;
   }
+  hide(): this {
+    return this;
+  }
 }
 
 export class Notice {
@@ -83,6 +86,7 @@ export const Platform = {
 
 export class TFile {
   path: string;
+  name: string;
   extension: string;
   basename: string;
   parent: TFolder | null = null;
@@ -90,6 +94,7 @@ export class TFile {
   constructor(path: string) {
     this.path = path;
     const name = path.split("/").pop() ?? path;
+    this.name = name;
     this.extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
     this.basename = name.replace(/\.[^.]+$/, "");
   }
@@ -338,7 +343,9 @@ export async function requestUrl(): Promise<any> {
   throw new Error("requestUrl is not available in unit tests");
 }
 
-export function setIcon(): void {}
+export function setIcon(el?: HTMLElement, icon?: string): void {
+  if (el && icon) el.dataset.icon = icon;
+}
 
 let mockLanguage: string | null = null;
 

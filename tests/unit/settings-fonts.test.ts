@@ -95,6 +95,7 @@ describe("LangscapeSettingTab fonts UI", () => {
       ...DEFAULT_SETTINGS,
       fontNicknames: { [fontFile.path]: "rl" },
       fontAliases: { [fontFile.path]: "Reedline" },
+      fontDirections: {},
       fontDisableHeaderBold: {},
       customFonts: [],
     };
@@ -130,6 +131,30 @@ describe("LangscapeSettingTab fonts UI", () => {
     const preview = tab.containerEl.querySelector(".langscape-font-setting-preview") as HTMLElement;
     expect(preview).toBeTruthy();
     expect(preview.style.getPropertyValue("--langscape-font-family")).toBe('"Reedline"');
+    expect(preview.getAttribute("data-langscape-dir")).toBeNull();
+
+    // Changing the per-font writing direction updates settings, refreshes fonts, and styles the preview.
+    const directionSelect = tab.containerEl.querySelector(
+      ".langscape-font-direction-select"
+    ) as HTMLSelectElement;
+    expect(directionSelect).toBeTruthy();
+    expect([...directionSelect.options].map((opt) => opt.value)).toEqual([
+      "ltr",
+      "rtl",
+      "rtl-native",
+      "vertical-rl",
+      "vertical-lr",
+    ]);
+    expect(directionSelect.value).toBe("ltr");
+    directionSelect.value = "vertical-rl";
+    directionSelect.dispatchEvent(new settingsDoc.defaultView!.Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      const updatedPreview = tab.containerEl.querySelector(
+        ".langscape-font-setting-preview"
+      ) as HTMLElement | null;
+      expect(updatedPreview?.getAttribute("data-langscape-dir")).toBe("vertical-rl");
+    });
+    expect(settings.fontDirections[fontFile.path]).toBe("vertical-rl");
 
     // Opening the ... menu lets the user toggle disabling bolding in headers.
     const openedMenus: any[] = [];
@@ -154,6 +179,7 @@ describe("LangscapeSettingTab fonts UI", () => {
     });
     expect(settings.fontDisableHeaderBold[fontFile.path]).toBe(true);
 
+    // Re-opening the menu shows the option checked, and clicking it again clears it, then re-enables before delete.
     const refreshedMore = tab.containerEl.querySelector(
       'button[aria-label="More options for Reedline"]'
     ) as HTMLButtonElement;
@@ -173,6 +199,7 @@ describe("LangscapeSettingTab fonts UI", () => {
     await vi.waitFor(() => expect(trashFile).toHaveBeenCalledWith(fontFile));
     expect(settings.fontNicknames[fontFile.path]).toBeUndefined();
     expect(settings.fontAliases[fontFile.path]).toBeUndefined();
+    expect(settings.fontDirections[fontFile.path]).toBeUndefined();
     expect(settings.fontDisableHeaderBold[fontFile.path]).toBeUndefined();
     expect(plugin.saveSettings).toHaveBeenCalled();
     expect(plugin.refreshFonts).toHaveBeenCalled();
@@ -245,13 +272,81 @@ describe("LangscapeSettingTab fonts UI", () => {
 
     const tab = new LangscapeSettingTab(plugin);
     const defs = tab.getSettingDefinitions();
+    expect((defs[0] as any).name).toBe("Langscape");
     expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Fonts")).toBe(true);
+    expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Audio")).toBe(true);
     expect(defs.some((item) => "type" in item && item.type === "group" && item.heading === "Lexurgy")).toBe(true);
+    expect(String((defs[defs.length - 1] as any).name ?? "")).not.toContain("Langscape");
     expect(tab.getControlValue("javaPath")).toBe("/usr/bin/java");
 
     await tab.setControlValue("lexurgyPath", "  /opt/lexurgy  ");
     expect(settings.lexurgyPath).toBe("/opt/lexurgy");
     expect(saveSettings).toHaveBeenCalledTimes(1);
     expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves font settings when fileManager.trashFile resolves to false (Obsidian 1.15.1+)", async () => {
+    const fontFile = new (TFile as any)("Fonts/Keep.ttf") as TFile;
+    const trashFile = vi.fn(async () => false);
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      fontNicknames: { [fontFile.path]: "keep" },
+      fontAliases: { [fontFile.path]: ["kp"] },
+      fontDirections: { [fontFile.path]: "rtl" as const },
+      fontDisableHeaderBold: { [fontFile.path]: true },
+    };
+    const plugin: any = {
+      app: {
+        vault: {
+          getAbstractFileByPath: (p: string) => (p === fontFile.path ? fontFile : null),
+        },
+        fileManager: { trashFile },
+      },
+      manifest: { version: "1.0.7" },
+      settings,
+      fontManager: {
+        attachDocument: vi.fn(),
+        onChange: vi.fn(() => () => {}),
+        list: () => [
+          {
+            id: "keep-1",
+            family: "Keep",
+            displayName: "Keep",
+            nickname: "keep",
+            className: "langscape-font-keep-1",
+            source: "vault",
+            path: fontFile.path,
+            loadStatus: "loaded",
+          },
+        ],
+        sampleFor: () => "sample",
+      },
+      saveSettings: vi.fn(async () => {}),
+      refreshFonts: vi.fn(async () => {}),
+    };
+
+    const tab = new LangscapeSettingTab(plugin);
+    document.body.appendChild(tab.containerEl);
+    tab.display();
+
+    const deleteButton = tab.containerEl.querySelector(
+      'button[aria-label="Delete font"]'
+    ) as HTMLButtonElement;
+    expect(deleteButton).toBeTruthy();
+
+    const confirmSpy = vi.spyOn(modals, "confirmAction").mockResolvedValueOnce(true);
+    deleteButton.click();
+    await vi.waitFor(() => expect(trashFile).toHaveBeenCalledWith(fontFile));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(settings.fontNicknames[fontFile.path]).toBe("keep");
+    expect(settings.fontAliases[fontFile.path]).toEqual(["kp"]);
+    expect(settings.fontDirections[fontFile.path]).toBe("rtl");
+    expect(settings.fontDisableHeaderBold[fontFile.path]).toBe(true);
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+
+    confirmSpy.mockRestore();
+    tab.hide();
+    tab.containerEl.remove();
   });
 });

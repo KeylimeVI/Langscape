@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFontDirectionAttribute,
   applyFontHeaderBoldAttribute,
   fontFaceSource,
   fontFamilyAttribute,
+  fontDirection,
+  fontDirectionAttributes,
   fontHeaderBoldAttributes,
   classNameForId,
   escapeCssString,
   fontFormatFromPath,
+  isRtlDirection,
+  isVerticalDirection,
   makeFontId,
+  normalizeFontDirection,
   slugify,
   type FontRecord,
 } from "../../src/fonts/css";
@@ -46,6 +52,42 @@ describe("font CSS generation", () => {
     expect(makeFontId("a", "Foo")).not.toBe(makeFontId("b", "Foo"));
     expect(classNameForId("Foo Bar!")).toBe("langscape-font-foo-bar-");
     expect(slugify("Þingvellir — 2026")).toBe("ingvellir-2026");
+  });
+
+  it("normalizes writing directions and builds direction attributes", () => {
+    expect(normalizeFontDirection(undefined)).toBe("ltr");
+    expect(normalizeFontDirection("bogus")).toBe("ltr");
+    expect(normalizeFontDirection("rtl")).toBe("rtl");
+    expect(normalizeFontDirection("rtl-native")).toBe("rtl-native");
+    expect(normalizeFontDirection("vertical-rl")).toBe("vertical-rl");
+    expect(normalizeFontDirection("vertical-lr")).toBe("vertical-lr");
+    expect(fontDirection(record())).toBe("ltr");
+    expect(fontDirection(record({ direction: "vertical-rl" }))).toBe("vertical-rl");
+    expect(isRtlDirection("ltr")).toBe(false);
+    expect(isRtlDirection("rtl")).toBe(true);
+    expect(isRtlDirection("rtl-native")).toBe(true);
+    expect(isRtlDirection("vertical-rl")).toBe(false);
+    expect(isVerticalDirection("ltr")).toBe(false);
+    expect(isVerticalDirection("rtl")).toBe(false);
+    expect(isVerticalDirection("vertical-rl")).toBe(true);
+    expect(isVerticalDirection("vertical-lr")).toBe(true);
+    expect(fontDirectionAttributes(record())).toEqual({});
+    expect(fontDirectionAttributes(record({ direction: "rtl" }))).toEqual({
+      "data-langscape-dir": "rtl",
+    });
+    expect(fontDirectionAttributes(record({ direction: "rtl-native" }))).toEqual({
+      "data-langscape-dir": "rtl-native",
+    });
+
+    const attrs = new Map<string, string>();
+    const fakeEl = {
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      removeAttribute: (k: string) => attrs.delete(k),
+    } as unknown as HTMLElement;
+    applyFontDirectionAttribute(fakeEl, record({ direction: "vertical-lr" }));
+    expect(attrs.get("data-langscape-dir")).toBe("vertical-lr");
+    applyFontDirectionAttribute(fakeEl, record({ direction: "ltr" }));
+    expect(attrs.has("data-langscape-dir")).toBe(false);
   });
 
   it("builds and applies header bolding attributes", () => {

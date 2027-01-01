@@ -5,6 +5,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import {
   applyFrontmatterFont,
   createFontLivePreviewExtension,
+  createFontPostProcessor,
   createNoteFontExtension,
   decorateFontSpans,
 } from "../../src/fonts/render";
@@ -20,6 +21,39 @@ const record: FontRecord = {
   path: "Fonts/gothic.ttf",
 };
 
+const rtlRecord: FontRecord = {
+  id: "rtlscript",
+  family: "RTL Script",
+  displayName: "RTL Script",
+  nickname: "rtlscript",
+  direction: "rtl",
+  className: "langscape-font-rtlscript",
+  source: "vault",
+  path: "Fonts/rtl.ttf",
+};
+
+const rtlNativeRecord: FontRecord = {
+  id: "rtlnative",
+  family: "Arabic Script",
+  displayName: "Arabic Script",
+  nickname: "arabic",
+  direction: "rtl-native",
+  className: "langscape-font-rtlnative",
+  source: "vault",
+  path: "Fonts/arabic.ttf",
+};
+
+const verticalRecord: FontRecord = {
+  id: "vertscript",
+  family: "Vertical Script",
+  displayName: "Vertical Script",
+  nickname: "vert",
+  direction: "vertical-rl",
+  className: "langscape-font-vertscript",
+  source: "vault",
+  path: "Fonts/vert.ttf",
+};
+
 const noHeaderBoldRecord: FontRecord = {
   id: "plainhead",
   family: "Plain Header Script",
@@ -31,14 +65,16 @@ const noHeaderBoldRecord: FontRecord = {
   path: "Fonts/plainhead.ttf",
 };
 
+const allRecords = [record, rtlRecord, rtlNativeRecord, verticalRecord, noHeaderBoldRecord];
+
 const manager = {
   find(name: string): FontRecord | undefined {
     const normalized = name.toLowerCase().replace(/-/g, " ").trim();
-    if (normalized === "noto sans gothic" || normalized === "gothic") return record;
-    if (normalized === "plain header script" || normalized === "plainhead") {
-      return noHeaderBoldRecord;
-    }
-    return undefined;
+    return allRecords.find(
+      (item) =>
+        item.displayName.toLowerCase() === normalized ||
+        (item.nickname ?? "").toLowerCase() === normalized
+    );
   },
   sampleFor: () => "sample",
 } as any;
@@ -107,6 +143,90 @@ describe("font post-processing", () => {
     applyFrontmatterFont(root, { "langscape-font": "Noto Sans Gothic" }, manager);
     expect(root.className).toContain("langscape-font-gothic");
     expect(root.className).toContain("langscape-note-font");
+    expect(root.getAttribute("data-langscape-dir")).toBeNull();
+
+    const rtlRoot = document.createElement("div");
+    applyFrontmatterFont(rtlRoot, { "langscape-font": "rtlscript" }, manager);
+    expect(rtlRoot.getAttribute("data-langscape-dir")).toBe("rtl");
+
+    const vertRoot = document.createElement("div");
+    applyFrontmatterFont(vertRoot, { "langscape-font": "vert" }, manager);
+    expect(vertRoot.getAttribute("data-langscape-dir")).toBe("vertical-rl");
+  });
+
+  it("decorates multi-line <br> and literal-newline font blocks in reading view", () => {
+    const brRoot = document.createElement("div");
+    brRoot.innerHTML = "<p>{gothic: line one<br>line two}</p>";
+    decorateFontSpans(brRoot, manager);
+    const brSpan = brRoot.querySelector("span.langscape-font");
+    expect(brSpan).toBeTruthy();
+    expect(brSpan?.classList.contains("langscape-font-block")).toBe(true);
+    expect(brSpan?.classList.contains("langscape-font-multiline")).toBe(false);
+    expect(brSpan?.querySelector("br")).toBeTruthy();
+    expect(brSpan?.innerHTML).toBe("line one<br>line two");
+
+    const nlRoot = document.createElement("div");
+    nlRoot.innerHTML = "<p>{rtlscript: first\nsecond}</p>";
+    decorateFontSpans(nlRoot, manager);
+    const nlSpan = nlRoot.querySelector("span.langscape-font");
+    expect(nlSpan?.textContent).toBe("first\nsecond");
+    expect(nlSpan?.getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(nlSpan?.classList.contains("langscape-font-block")).toBe(true);
+    expect(nlSpan?.classList.contains("langscape-font-multiline")).toBe(true);
+  });
+
+  it("decorates multi-paragraph font blocks inside one container and across reading-view sections", () => {
+    const sameContainer = document.createElement("div");
+    sameContainer.innerHTML = "<p>{vert: Para one.</p><p>Para two.}</p>";
+    decorateFontSpans(sameContainer, manager);
+    const block = sameContainer.querySelector("div.langscape-font.langscape-font-block");
+    expect(block).toBeTruthy();
+    expect(block?.getAttribute("data-langscape-dir")).toBe("vertical-rl");
+    expect([...block!.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+      "Para one.",
+      "Para two.",
+    ]);
+
+    // Cross-section post-processing when Obsidian splits paragraphs at blank lines.
+    const fullDoc = "{rtlscript: Paragraph one.\n\nParagraph two.\n\nParagraph three.}";
+    const postProcess = createFontPostProcessor(manager);
+    const sections = [
+      { html: "<p>{rtlscript: Paragraph one.</p>", lineStart: 0, lineEnd: 0 },
+      { html: "<p>Paragraph two.</p>", lineStart: 2, lineEnd: 2 },
+      { html: "<p>Paragraph three.}</p>", lineStart: 4, lineEnd: 4 },
+    ];
+    const rendered = sections.map((sec) => {
+      const el = document.createElement("div");
+      el.innerHTML = sec.html;
+      postProcess(el, {
+        frontmatter: undefined,
+        getSectionInfo: () => ({
+          text: fullDoc,
+          lineStart: sec.lineStart,
+          lineEnd: sec.lineEnd,
+        }),
+      } as any);
+      return el;
+    });
+
+    expect(rendered[0].querySelector(".langscape-font-block")?.getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(rendered[0].textContent).toBe("Paragraph one.");
+    expect(rendered[1].querySelector(".langscape-font-block")?.getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(rendered[1].textContent).toBe("Paragraph two.");
+    expect(rendered[2].querySelector(".langscape-font-block")?.getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(rendered[2].textContent).toBe("Paragraph three.");
+  });
+
+  it("keeps inline RTL spans inline while upgrading standalone RTL paragraphs to blocks", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<p>Word {rtlscript: abc} here.</p><p>{rtlscript: solo}</p>";
+    decorateFontSpans(root, manager);
+    const spans = root.querySelectorAll("span.langscape-font");
+    expect(spans).toHaveLength(2);
+    expect(spans[0].getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(spans[0].classList.contains("langscape-font-block")).toBe(false);
+    expect(spans[1].getAttribute("data-langscape-dir")).toBe("rtl");
+    expect(spans[1].classList.contains("langscape-font-block")).toBe(true);
   });
 });
 
@@ -296,9 +416,19 @@ describe("font Live Preview editing", () => {
       const initialTooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");
       expect(initialTooltip?.classList.contains("langscape-font-live-preview-hidden")).toBe(true);
 
+      // Focusing the editor reveals the tooltip without synchronously dispatching
+      // a scroll event during CodeMirror's update (which throws in Obsidian 1.16.2+).
+      let syncFocusScrollEvents = 0;
+      const onFocusScroll = () => {
+        syncFocusScrollEvents++;
+      };
+      view.scrollDOM.addEventListener("scroll", onFocusScroll);
+
       // Focus the table cell editor and wait for CodeMirror's focusChangeEffect (10ms).
       view.focus();
       await new Promise((resolve) => setTimeout(resolve, 25));
+      view.scrollDOM.removeEventListener("scroll", onFocusScroll);
+      expect(syncFocusScrollEvents).toBe(0);
 
       // Freshly inserted empty span inside a table cell opens the visible live preview tooltip.
       const tooltip = view.dom.querySelector<HTMLElement>(".langscape-font-live-preview");
@@ -345,6 +475,7 @@ describe("font Live Preview editing", () => {
 
       // Enter stays bypassed inside table cells so Obsidian handles cell commit/navigation.
       expect(runBoundKey(view, "Enter")).toBe(false);
+      expect(runBoundKey(view, "Shift-Enter")).toBe(false);
       expect(view.state.doc.toString()).toBe("{gothic: 𐌰𐍆𐌰}");
 
       // First Escape exits font editing to span.end, closes the preview, and renders custom font.
@@ -371,6 +502,158 @@ describe("font Live Preview editing", () => {
     } finally {
       view.destroy();
       scroller.remove();
+    }
+  });
+
+  it("inserts a newline inside a font block on Shift-Enter while Enter still exits", () => {
+    const doc = "{gothic: line one}";
+    const contentEnd = doc.indexOf("}");
+    const view = createFontEditor(doc, contentEnd);
+    try {
+      expect(runBoundKey(view, "Shift-Enter")).toBe(true);
+      expect(view.state.doc.toString()).toBe("{gothic: line one\n}");
+      expect(view.state.selection.main.head).toBe(contentEnd + 1);
+
+      // Typing on the second line stays in plaintext editing and updates the live preview.
+      view.dispatch({
+        changes: { from: contentEnd + 1, insert: "line two" },
+        selection: { anchor: contentEnd + 1 + "line two".length },
+      });
+      expect(view.state.doc.toString()).toBe("{gothic: line one\nline two}");
+      expect(view.dom.querySelector(".langscape-font-live-preview-text")?.textContent).toBe(
+        "line one\nline two"
+      );
+
+      // Enter at contentEnd exits the multi-line font block onto the following line.
+      expect(runBoundKey(view, "Enter")).toBe(true);
+      expect(view.state.doc.toString()).toBe("{gothic: line one\nline two}\n");
+      expect(view.dom.querySelector(".langscape-font-live-preview")).toBeNull();
+      const renderedMarks = [...view.dom.querySelectorAll(".cm-line .langscape-font")];
+      expect(renderedMarks.map((el) => el.textContent)).toEqual(["line one", "line two"]);
+    } finally {
+      view.destroy();
+    }
+
+    // Pressing Enter in the middle of a single-line or multi-line font block exits to the line
+    // after the block without splitting it into two font blocks.
+    const midDoc = "{gothic: line one\nline two}";
+    const midView = createFontEditor(midDoc, midDoc.indexOf("one") + 1);
+    try {
+      expect(runBoundKey(midView, "Enter")).toBe(true);
+      expect(midView.state.doc.toString()).toBe("{gothic: line one\nline two}\n");
+      expect(midView.state.selection.main.head).toBe(midDoc.length + 1);
+      expect(midView.dom.querySelector(".langscape-font-live-preview")).toBeNull();
+    } finally {
+      midView.destroy();
+    }
+
+    const startDoc = "{gothic: hello world}";
+    const startView = createFontEditor(startDoc, startDoc.indexOf("hello"));
+    try {
+      expect(runBoundKey(startView, "Enter")).toBe(true);
+      expect(startView.state.doc.toString()).toBe("{gothic: hello world}\n");
+      expect(startView.state.selection.main.head).toBe(startDoc.length + 1);
+    } finally {
+      startView.destroy();
+    }
+  });
+
+  it("keeps RTL spans left-positioned and renders multi-line RTL and vertical blocks as compact clickable widgets", () => {
+    const rtlDoc = "{rtlscript: line one\nline two}\n";
+    const rtlView = createFontEditor(rtlDoc, rtlDoc.length);
+    try {
+      // Multi-line mirrored RTL stays compact on the left via a clickable block widget instead of
+      // flipping the full-width .cm-line to the far right edge of the page.
+      expect(rtlView.dom.querySelector(".cm-line.langscape-font-line-rtl-mirror")).toBeNull();
+      const rtlWidget = rtlView.dom.querySelector(
+        '.langscape-font-block-widget[data-langscape-dir="rtl"]'
+      ) as HTMLElement;
+      expect(rtlWidget).toBeTruthy();
+      expect(rtlWidget.classList.contains("langscape-font-block")).toBe(true);
+      expect(rtlWidget.innerHTML).toContain("line one<br>line two");
+
+      // Clicking the RTL block enters plaintext editing with the mirrored live preview tooltip.
+      rtlWidget.click();
+      const preview = rtlView.dom.querySelector(".langscape-font-live-preview-text");
+      expect(preview?.getAttribute("data-langscape-dir")).toBe("rtl");
+      expect(preview?.textContent).toBe("line one\nline two");
+    } finally {
+      rtlView.destroy();
+    }
+
+    // Single-line native RTL stays inline in the normal line flow without pushing to the right edge.
+    const nativeDoc = "{arabic: سلام}\n";
+    const nativeView = createFontEditor(nativeDoc, nativeDoc.length);
+    try {
+      expect(
+        nativeView.dom.querySelector('.cm-line .langscape-font[data-langscape-dir="rtl-native"]')
+      ).toBeTruthy();
+      expect(nativeView.dom.querySelector(".cm-line.langscape-font-line-rtl-native")).toBeNull();
+    } finally {
+      nativeView.destroy();
+    }
+
+    const vertDoc = "{vert: col one\ncol two}\n";
+    const vertView = createFontEditor(vertDoc, vertDoc.length);
+    try {
+      const widget = vertView.dom.querySelector(
+        '.langscape-font-vertical-widget[data-langscape-dir="vertical-rl"]'
+      ) as HTMLElement;
+      expect(widget).toBeTruthy();
+      expect(widget.classList.contains("langscape-font-block")).toBe(true);
+      expect(widget.innerHTML).toContain("col one<br>col two");
+
+      // Clicking the vertical widget enters plaintext editing with the vertical live preview.
+      widget.click();
+      expect(vertView.dom.querySelector(".langscape-font-vertical-widget")).toBeNull();
+      const preview = vertView.dom.querySelector(".langscape-font-live-preview-text");
+      expect(preview?.getAttribute("data-langscape-dir")).toBe("vertical-rl");
+      expect(preview?.textContent).toBe("col one\ncol two");
+
+      // Escape exits back to the vertical block widget.
+      expect(runBoundKey(vertView, "Escape")).toBe(true);
+      expect(
+        vertView.dom.querySelector('.langscape-font-vertical-widget[data-langscape-dir="vertical-rl"]')
+      ).toBeTruthy();
+    } finally {
+      vertView.destroy();
+    }
+  });
+
+  it("applies RTL direction in note-wide frontmatter extension without flipping YAML frontmatter", () => {
+    const doc = "---\nlangscape-font: rtlscript\n---\nhello world";
+    const state = EditorState.create({
+      doc,
+      extensions: [createNoteFontExtension(manager)],
+    });
+    const view = new EditorView({ state });
+    try {
+      const lines = [...view.dom.querySelectorAll(".cm-line")];
+      expect(lines[0].getAttribute("data-langscape-dir")).toBeNull();
+      expect(lines[1].getAttribute("data-langscape-dir")).toBeNull();
+      expect(lines[2].getAttribute("data-langscape-dir")).toBeNull();
+      expect(lines[3].getAttribute("data-langscape-dir")).toBe("rtl");
+      expect(lines[3].classList.contains("langscape-font-line-rtl-mirror")).toBe(true);
+      expect(lines[3].querySelector('.langscape-note-font[data-langscape-dir="rtl"]')?.textContent).toBe(
+        "hello world"
+      );
+    } finally {
+      view.destroy();
+    }
+
+    const nativeDoc = "---\nlangscape-font: arabic\n---\nسلام";
+    const nativeView = new EditorView({
+      state: EditorState.create({
+        doc: nativeDoc,
+        extensions: [createNoteFontExtension(manager)],
+      }),
+    });
+    try {
+      const lines = [...nativeView.dom.querySelectorAll(".cm-line")];
+      expect(lines[3].getAttribute("data-langscape-dir")).toBe("rtl-native");
+      expect(lines[3].classList.contains("langscape-font-line-rtl-native")).toBe(true);
+    } finally {
+      nativeView.destroy();
     }
   });
 

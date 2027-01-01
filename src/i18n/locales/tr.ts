@@ -64,8 +64,6 @@ export const tr: TranslationCatalog = {
   "settings.fonts.sourceWeb": "web",
   "settings.fonts.loadError": "Yazı tipi yüklenemedi: {error}",
   "settings.fonts.setNicknameAria": "Yazı tipi takma adını belirle",
-  "settings.fonts.moreOptionsAria": "{name} için daha fazla seçenek",
-  "settings.fonts.disableHeaderBold": "Başlıklarda kalın yazıyı devre dışı bırak",
   "settings.fonts.deleteFontAria": "Yazı tipini sil",
   "settings.fonts.removeFontAria": "Yazı tipini kaldır",
   "settings.fonts.nicknameModalTitle": "Yazı tipi takma adı",

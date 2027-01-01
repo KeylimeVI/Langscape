@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "langscape",
+  "account_id": "434277fc302c44e4fab52f6a47d773cf",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "api.langscape.dev", "custom_domain": true }
+  ],
+  "vars": {
+    "CATALOGUE_ORIGIN": "https://api.langscape.dev",
+    "LEGACY_CATALOGUE_ORIGIN": "https://langscape.langscape-beta.workers.dev",
+    "SITES_ORIGIN": "https://langscape.dev",
+    "ABUSE_EMAIL": "",
+    "STRIPE_PRICE_MONTHLY": "price_1UpwBcEZxw1qfrnWtGsygTrQ",
+    "STRIPE_PRICE_YEARLY": "price_1UpwCWEZxw1qfrnWRobFCBt8",
+    "GOOGLE_CLIENT_ID": "249551386935-dd5rfq8ntt7vl6oc9035cq5qo6mhu996.apps.googleusercontent.com",
+    "DISCORD_CLIENT_ID": "1585405046512685178"
+  },
+  "containers": [{
+    "class_name": "QuartzBuilder",
+    "scheduling_policy": "durable_object",
+    "images": { "runner": { "dockerfile": "./runner/Dockerfile", "build_context": "./runner" } }
+  }],
+  "durable_objects": {"bindings":[{"name":"BUILDER","class_name":"QuartzBuilder"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["QuartzBuilder"]}],
+  "d1_databases": [{ "binding": "DB", "database_name": "langscape", "database_id": "1fdc31fb-3031-41fd-bf74-668608c4e5c4" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "langscape-snapshots" }],
+  "triggers": {"crons":["*/15 * * * *"]}
+}

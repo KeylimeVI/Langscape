@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Complete reference for Lash code mode in Langscape: operators, note constructors, folder batching, sound-change stages, fonts, dictionary lexers, and reusable scripts.">
+  <meta name="theme-color" content="#050607">
+  <title>Lash Code Reference · Langscape</title>
+  <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/site.css">
+  <script src="../../assets/sand.js" defer></script>
+</head>
+<body>
+  <div class="sand-haze" aria-hidden="true"></div>
+  <canvas class="sand-drift" data-sand-intensity="0.68" aria-hidden="true"></canvas>
+  <a class="skip-link" href="#docs-title">Skip to reference</a>
+  <header class="site-header">
+    <nav class="shell nav" aria-label="Main navigation">
+      <div class="brand-menu">
+        <a class="brand" href="../../" aria-haspopup="true">
+          <span class="brand-mark" aria-hidden="true"></span>Langscape
+          <svg class="brand-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+        </a>
+        <div class="brand-dropdown" role="menu" aria-label="Langscape sites">
+          <div class="brand-dropdown-panel">
+            <a class="brand-item" role="menuitem" href="../../">
+              <span class="brand-item-name">Langscape</span>
+              <span class="brand-item-desc">Plugin &amp; overview</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="https://api.langscape.dev/publish">
+              <span class="brand-item-name">Langscape Publish</span>
+              <span class="brand-item-desc">Publish &amp; account settings</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="https://api.langscape.dev/catalogue">
+              <span class="brand-item-name">Langscape Catalogue</span>
+              <span class="brand-item-desc">Public conlang vaults</span>
+            </a>
+            <a class="brand-item" role="menuitem" href="../" aria-current="page">
+              <span class="brand-item-name">Documentation</span>
+              <span class="brand-item-desc">Guides &amp; Lash reference</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <a class="nav-features" href="../../#features">Features</a>
+        <a class="nav-publish" href="https://api.langscape.dev/publish">Publish</a>
+        <a class="nav-catalogue" href="https://api.langscape.dev/catalogue">Catalogue</a>
+        <a class="nav-docs" href="../"><span>Docs</span><span>Documentation</span></a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="shell docs-layout">
+    <nav class="docs-sidebar" aria-labelledby="toc-title">
+      <p id="toc-title"><strong>Lash code reference</strong></p>
+      <ul>
+        <li><a href="../#lash">← Back to main docs</a></li>
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#operators">Operators</a></li>
+        <li><a href="#notes-properties">Notes &amp; properties</a></li>
+        <li><a href="#batching">Folders &amp; batching</a></li>
+        <li><a href="#stages">Sound changes, fonts &amp; lexer</a></li>
+        <li><a href="#scripts">Pipelines &amp; calling scripts</a></li>
+        <li><a href="#safeguards">Syntax notes &amp; safeguards</a></li>
+      </ul>
+    </nav>
+
+    <article class="docs-content" aria-labelledby="docs-title">
+      <header>
+        <p class="eyebrow">Lash code mode</p>
+        <h1 id="docs-title" tabindex="-1">Lash code reference</h1>
+        <p class="lede">Switch any <code>.lash</code> file to <strong>Code</strong> mode to write pipelines directly with syntax highlighting, live diagnostics, and autocomplete (<code>Tab</code> or <code>Enter</code>). Visual mode and Code mode edit the exact same file.</p>
+      </header>
+
+      <section id="overview">
+        <h2>Overview</h2>
+        <p>A Lash pipeline moves text or Markdown notes from an input, through one or more stages, to a destination or <code>print</code>. Paths are always relative to your vault root, even when the <code>.lash</code> file lives in a subfolder.</p>
+        <p>Arguments are entered one per line in the workbench panel and read as <code>$1</code>, <code>$2</code>, and so on. Only <code>.lsc</code> stages require Lexurgy to be installed. Click <strong>Preview</strong> (<code>Ctrl/Cmd+Enter</code>) to inspect printed output and pending file writes before clicking <strong>Apply</strong>.</p>
+      </section>
+
+      <section id="operators">
+        <h2>Operators</h2>
+        <dl>
+          <dt><code>input &gt; stage</code> or <code>stage &lt; input</code></dt>
+          <dd>Pipe a value into a stage. The arrow points toward the stage, so <code>word &gt; modern.lsc</code> and <code>modern.lsc &lt; word</code> are identical.</dd>
+          <dt><code>value &gt;&gt; destination</code> or <code>destination &lt;&lt; value</code></dt>
+          <dd>Write a value to one or more comma-separated destination files or properties (for example, <code>&gt;&gt; Words/*.md, Backup/*.md</code>). Writes replace the target rather than appending.</dd>
+          <dt><code>target &gt;&lt;&lt; actions</code></dt>
+          <dd>Transform one or more files or properties in place (equivalent to <code>target &gt; actions &gt;&gt; target</code>). Works on whole notes, individual properties, and inside note blocks.</dd>
+          <dt><code>input1, input2 &gt; actions</code></dt>
+          <dd>Run the same pipeline over multiple comma-separated inputs in sequence.</dd>
+          <dt><code>left + right</code></dt>
+          <dd>Merge two Markdown notes in memory without modifying either original. Properties unique to either side are kept; the right side wins on conflicts.</dd>
+        </dl>
+      </section>
+
+      <section id="notes-properties">
+        <h2>Notes &amp; properties</h2>
+        <p>Use <code>note:property</code> to read a frontmatter property from a note (such as <code>Words/love.md:proto</code>). Inside a <code>{ ... }</code> note block, use <code>:property</code> to refer to the current note’s property.</p>
+        <h3>Update a note</h3>
+        <pre><code class="language-lash">Words/love.md &gt;&lt;&lt; {
+  :modern &lt;&lt; (:proto &gt; modern.lsc)
+}</code></pre>
+        <p>The constructed note keeps its body and every property the block doesn’t overwrite. To copy into a separate folder instead of editing in place, pipe into <code>&gt;&gt; Modern/love.md</code>:</p>
+        <pre><code class="language-lash">Protowords/love.md &gt; {
+  :modern &lt;&lt; (:proto &gt; modern.lsc)
+  :old &lt;&lt; :proto
+} &gt;&gt; Words/love.md</code></pre>
+        <h3>Create a note from scratch</h3>
+        <pre><code class="language-lash">{
+  :gloss &lt;&lt; "love"
+  :proto &lt;&lt; $1
+} &gt;&gt; Words/love.md</code></pre>
+        <h3>Merge two notes</h3>
+        <pre><code class="language-lash">(Base/love.md + Overrides/love.md) &gt;&gt; Words/love.md</code></pre>
+      </section>
+
+      <section id="batching">
+        <h2>Folders &amp; batching</h2>
+        <p>Use <code>*</code> as an anonymous wildcard for every direct Markdown note in a folder (subfolders aren’t matched). Within that pipeline, <code>*</code> refers to the current matched note:</p>
+        <pre><code class="language-lash"># Update a Base dictionary folder in place
+Words/*.md &gt;&lt;&lt; {
+  :modern &lt;&lt; (:proto &gt; modern.lsc)
+}
+
+# Or update a single property in place
+Words/*.md:modern &gt;&lt;&lt; modern.lsc</code></pre>
+        <p>To write into a different folder with matching filenames, reuse <code>*</code> in the destination:</p>
+        <pre><code class="language-lash">Protowords/*.md + {
+  *:modern &lt;&lt; (*:proto &gt; modern.lsc)
+  *:old &lt;&lt; *:proto
+} &gt;&gt; Words/*.md</code></pre>
+        <h3>Named captures (<code>$name</code>)</h3>
+        <p>When you want to reuse a match across later pipelines or combine multiple folders, name the capture (such as <code>$word</code> or <code>$style</code>):</p>
+        <pre><code class="language-lash">Proto/$word.md + Registers/$style.md &gt;&gt; Results/$style/$word.md</code></pre>
+        <p>Each new capture loops over its matches; reusing an existing capture substitutes that match’s filename stem rather than starting another search.</p>
+      </section>
+
+      <section id="stages">
+        <h2>Sound changes, fonts &amp; lexer</h2>
+        <h3>Lexurgy sound changes (<code>.lsc</code>)</h3>
+        <p>Place any <code>.lsc</code> file directly in stage position. Lash batches text inputs automatically and keeps each result paired with its note. To skip specific named rules for a single stage without editing the <code>.lsc</code> file, pass the rule names as arguments:</p>
+        <pre><code class="language-lash">Words/*.md:proto &gt; modern.lsc("Syncope", "Lenition") &gt; print</code></pre>
+
+        <h3>Apply a custom font</h3>
+        <p>Use <code>font("name")</code> to wrap text in a vault font. Apply it after sound changes or dictionary lookups so those stages work on plain text:</p>
+        <pre><code class="language-lash">"elen síla" &gt; font("tengwar") &gt; print</code></pre>
+
+        <h3>Dictionary lexer</h3>
+        <p><code>lexer(keys, values)</code> builds a word-level lookup stage from a folder’s note properties. Matching is case-sensitive, prefers the longest key (including multi-word keys), respects word boundaries, and leaves unmatched words untouched:</p>
+        <pre><code class="language-lash">$1 &gt; lexer(Words:gloss, Words:proto) &gt; modern.lsc &gt; font("tengwar") &gt; print</code></pre>
+        <p>The key and value properties can live on the same folder (<code>Words:gloss</code>, <code>Words:proto</code>) or across two folders paired by filename (<code>Protowords:gloss</code>, <code>Words:modern</code>).</p>
+      </section>
+
+      <section id="scripts">
+        <h2>Pipelines &amp; calling scripts</h2>
+        <p>A <code>.lash</code> file can hold multiple pipelines separated by newlines or <code>;</code>. They run in order against an in-memory snapshot of your vault, so later steps see notes created or updated by earlier steps before anything is written to disk:</p>
+        <pre><code class="language-lash">Protowords/*.md + {
+  *:modern &lt;&lt; (*:proto &gt; early.lsc)
+} &gt;&gt; Words/*.md
+
+Words/*.md:modern &gt;&lt;&lt; late.lsc</code></pre>
+        <p>You can also call another <code>.lash</code> script as a reusable stage or standalone step:</p>
+        <ul>
+          <li><code>input &gt; helper.lash</code> passes the piped text or note as <code>$1</code> (extra call arguments become <code>$2</code>, <code>$3</code>, …).</li>
+          <li><code>helper.lash("Words", "Modern")</code> calls a script directly with arguments, which can also be interpolated into paths like <code>$1/*.md</code>.</li>
+          <li>When called for a value, the script’s final pipeline (or its last <code>print</code> stage if it also writes files) provides the return value.</li>
+        </ul>
+      </section>
+
+      <section id="safeguards">
+        <h2>Syntax notes &amp; safeguards</h2>
+        <ul>
+          <li>Use double quotes for literal text (<code>"hello"</code>), backticks for paths or property names with spaces or punctuation (<code>`Old Words`/*.md</code>), and <code>#</code> for comments.</li>
+          <li><code>+</code> binds tighter than <code>&gt;</code> / <code>&lt;</code>, which binds tighter than <code>&gt;&gt;</code> / <code>&lt;&lt;</code>. Use parentheses when mixing arrow directions.</li>
+          <li><code>print</code> displays its input in the workbench and passes the value along; a pipeline with no destination also prints its final result.</li>
+          <li>A failed preview never writes to disk. Duplicate destinations within a pipeline, case/Unicode path collisions, and circular script calls are rejected during preview.</li>
+          <li>After clicking <strong>Apply</strong>, click <strong>Undo</strong> in the workbench to revert the last batch (provided none of the written files were modified afterward).</li>
+        </ul>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"></span>Langscape</a>
+      <a href="../#lash">← Back to documentation</a>
+    </div>
+  </footer>
+</body>
+</html>

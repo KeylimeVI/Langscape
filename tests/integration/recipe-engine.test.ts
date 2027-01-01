@@ -9,6 +9,8 @@ import { LexurgyServer } from "../../src/lexurgy/server";
 import type { Recipe } from "../../src/recipes/model";
 import { runRecipe } from "../../src/recipes/runner";
 import { filterRecipeRules, listRecipeRules } from "../../src/recipes/rules";
+import { previewLash } from "../../src/lash/vault";
+import { vault } from "../unit/memory-vault";
 
 const tools = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.tools");
 const archive = path.join(tools, "lexurgy.zip");
@@ -55,6 +57,45 @@ describe.skipIf(!hasArchive || !java)("recipe engine with official Lexurgy", () 
     server = new LexurgyServer(env.installation!.launch);
     return server;
   }
+
+  it("runs a Lash batch through a real Lexurgy stage, then commits the preview", async () => {
+    const engine = await openServer();
+    const { app, values } = vault({ "Input/a.md": note("aba"), "Input/b.md": note("ba"), "shift.lsc": "shift:\na => e\n" });
+    const plan = await previewLash(app, `Input/$file.md + {
+      $file:modern << ($file:word > shift.lsc)
+    } >> Output/$file.md`, [], (source, words) => engine.run(source, words));
+    expect(values.has("Output/a.md")).toBe(false);
+    await plan.commit();
+    expect(values.get("Output/a.md")).toContain("modern: ebe");
+    expect(values.get("Output/b.md")).toContain("modern: be");
+    await plan.undo();
+    expect(values.has("Output/a.md")).toBe(false);
+    expect(values.has("Output/b.md")).toBe(false);
+
+    // Also exercise the in-place ><< operator on a property through real Lexurgy
+    const inPlace = await previewLash(app, "Input/*.md:word ><< shift.lsc", [], (source, words) =>
+      engine.run(source, words)
+    );
+    await inPlace.commit();
+    expect(values.get("Input/a.md")).toContain("word: ebe");
+    expect(values.get("Input/b.md")).toContain("word: be");
+    await inPlace.undo();
+    expect(values.get("Input/a.md")).toContain("word: aba");
+    expect(values.get("Input/b.md")).toContain("word: ba");
+  });
+
+  it("skips named Lexurgy rules in a Lash stage without altering the rules file", async () => {
+    const engine = await openServer();
+    const changes = "raise:\na => e\ndevoice:\nb => p\n";
+    const { app, values } = vault({ "Input/a.md": note("aba"), "shift.lsc": changes });
+    const plan = await previewLash(app, 'Input/*.md:word ><< shift.lsc("raise")', [], (source, words) =>
+      engine.run(source, words)
+    );
+    expect(values.get("Input/a.md")).toContain("word: aba");
+    await plan.commit();
+    expect(values.get("Input/a.md")).toContain("word: apa");
+    expect(values.get("shift.lsc")).toBe(changes);
+  });
 
   it("disables a complete nested Then/Else rule and feeds the batch to the next file", async () => {
     const first = [

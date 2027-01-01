@@ -1,9 +1,10 @@
-import { editorLivePreviewField, type MarkdownPostProcessorContext } from "obsidian";
+import { editorLivePreviewField } from "obsidian";
 import {
   EditorState,
   Prec,
   StateEffect,
   StateField,
+  type Transaction,
   type Extension,
 } from "@codemirror/state";
 import {
@@ -11,6 +12,7 @@ import {
   type DecorationSet,
   EditorView,
   keymap,
+  repositionTooltips,
   showTooltip,
   type Tooltip,
   type TooltipView,
@@ -20,15 +22,27 @@ import {
 } from "@codemirror/view";
 import type { FontManager } from "./manager";
 import {
+  applyFontDirectionAttribute,
   applyFontHeaderBoldAttribute,
+  fontDirection,
+  fontDirectionAttributes,
   fontFamilyAttribute,
-  fontFamilyValue,
   fontHeaderBoldAttributes,
+  isRtlDirection,
+  isVerticalDirection,
+  type FontDirection,
   type FontRecord,
 } from "./css";
 import { isInCode } from "../utils/codemirror";
-import { findFontSpans, formatFontSpan, parseFontSpanSegments } from "./spans";
+import { findFontSpans } from "./spans";
 import { t } from "../i18n";
+
+export {
+  applyFrontmatterFont,
+  createFontPostProcessor,
+  decorateFontSpans,
+  type FontDecorateOptions,
+} from "./reading-view";
 
 /** Dispatched when vault fonts or nicknames change so open editors re-decorate. */
 export const refreshFontViews = StateEffect.define<null>();
@@ -38,103 +52,6 @@ function hasFontRefreshEffect(update: ViewUpdate): boolean {
   return update.transactions.some((tr) =>
     tr.effects.some((effect) => effect.is(refreshFontViews))
   );
-}
-
-/**
- * Reading view / exported HTML: rewrite inline font spans in text nodes.
- * Markdown already turned everything around it into elements, so walking text
- * nodes is safer than regexing HTML and preserves links, emphasis, etc.
- */
-function hasFontMarkup(text: string): boolean {
-  return (
-    text.includes("{font:") ||
-    /\{\s*[^{}:\n]+\s*:/.test(text) ||
-    text.includes("'''") ||
-    text.includes("\\'''")
-  );
-}
-
-export interface FontDecorateOptions {
-  /** Bases metadata cells are contenteditable even when not actively edited. */
-  includeEditable?: boolean;
-}
-
-export function decorateFontSpans(
-  root: HTMLElement,
-  manager: FontManager,
-  doc: Document = root.ownerDocument,
-  options: FontDecorateOptions = {}
-): void {
-  manager.attachDocument?.(doc);
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent) return NodeFilter.FILTER_REJECT;
-      if (parent.closest("code, pre, script, style, textarea, .langscape-font")) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      if (!options.includeEditable && isEditable(parent)) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      return hasFontMarkup(node.nodeValue ?? "")
-        ? NodeFilter.FILTER_ACCEPT
-        : NodeFilter.FILTER_REJECT;
-    },
-  });
-
-  const nodes: Text[] = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-
-  for (const node of nodes) {
-    const text = node.nodeValue ?? "";
-    if (!hasFontMarkup(text)) continue;
-    const segments = parseFontSpanSegments(text, (name) => Boolean(manager.find(name)));
-    if (segments.length === 1 && segments[0].type === "text") {
-      if (segments[0].text !== text) node.nodeValue = segments[0].text;
-      continue;
-    }
-    const fragment = createFragment();
-    for (const segment of segments) {
-      if (segment.type === "text") {
-        fragment.appendText(segment.text);
-        continue;
-      }
-      const record = segment.name ? manager.find(segment.name) : undefined;
-      if (!record) {
-        fragment.appendText(formatFontSpan(segment.name ?? "", segment.text));
-        continue;
-      }
-      const span = fragment.createSpan({
-        cls: `langscape-font ${record.className}`,
-        text: segment.text,
-        attr: {
-          style: fontFamilyAttribute(record),
-          spellcheck: "false",
-        },
-      });
-      span.dataset.langscapeFont = record.displayName;
-      applyFontHeaderBoldAttribute(span, record);
-    }
-    node.replaceWith(fragment);
-  }
-}
-
-/** Apply a note-level font declared in frontmatter. */
-export function applyFrontmatterFont(
-  el: HTMLElement,
-  frontmatter: unknown,
-  manager: FontManager
-): void {
-  if (!frontmatter || typeof frontmatter !== "object") return;
-  const fm = frontmatter as Record<string, unknown>;
-  const requested = fm["langscape-font"] ?? fm["langscape_font"];
-  if (typeof requested !== "string" || !requested.trim()) return;
-  const record = manager.find(requested);
-  if (!record) return;
-  el.classList.add("langscape-note-font", record.className);
-  el.setCssProps({ "--langscape-font-family": fontFamilyValue(record) });
-  el.dataset.langscapeFont = record.displayName;
-  applyFontHeaderBoldAttribute(el, record);
 }
 
 /**
@@ -160,7 +77,8 @@ export function createNoteFontExtension(manager: FontManager) {
 
       private refresh(view: EditorView): void {
         const head = view.state.doc.sliceString(0, 4096);
-        const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head)?.[1];
+        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(head);
+        const frontmatter = fmMatch?.[1];
         let requested: string | undefined;
         if (frontmatter) {
           for (const line of frontmatter.split(/\r?\n/)) {
@@ -176,20 +94,38 @@ export function createNoteFontExtension(manager: FontManager) {
           this.decorations = Decoration.none;
           return;
         }
-        const decorations = [
-          Decoration.mark({
-            class: `langscape-note-font ${record.className}`,
-            attributes: {
-              style: fontFamilyAttribute(record),
-              ...fontHeaderBoldAttributes(record),
-            },
-          }).range(0, view.state.doc.length),
-        ];
-        for (let line = 1; line <= view.state.doc.lines; line++) {
+        const dir = fontDirection(record);
+        const bodyStart = dir === "ltr" ? 0 : Math.min(fmMatch?.[0].length ?? 0, view.state.doc.length);
+        const decorations = [];
+        if (bodyStart < view.state.doc.length) {
           decorations.push(
-            Decoration.line({ attributes: { spellcheck: "false" } }).range(
-              view.state.doc.line(line).from
-            )
+            Decoration.mark({
+              class: `langscape-note-font ${record.className}`,
+              attributes: {
+                style: fontFamilyAttribute(record),
+                "data-langscape-font": record.displayName,
+                ...fontDirectionAttributes(record),
+                ...fontHeaderBoldAttributes(record),
+              },
+            }).range(bodyStart, view.state.doc.length)
+          );
+        }
+        for (let line = 1; line <= view.state.doc.lines; line++) {
+          const lineInfo = view.state.doc.line(line);
+          const rtlLineDir =
+            isRtlDirection(dir) && lineInfo.from >= bodyStart ? dir : undefined;
+          decorations.push(
+            Decoration.line({
+              class:
+                rtlLineDir === "rtl"
+                  ? "langscape-font-line-rtl-mirror"
+                  : rtlLineDir === "rtl-native"
+                    ? "langscape-font-line-rtl-native"
+                    : undefined,
+              attributes: rtlLineDir
+                ? { spellcheck: "false", "data-langscape-dir": rtlLineDir }
+                : { spellcheck: "false" },
+            }).range(lineInfo.from)
           );
         }
         this.decorations = Decoration.set(decorations, true);
@@ -213,6 +149,7 @@ interface ResolvedFontSpan {
 interface FontTooltipState {
   pos: number;
   recordId: string;
+  direction: FontDirection;
   tooltip: Tooltip;
 }
 
@@ -229,24 +166,28 @@ function isViewFocused(view: EditorView): boolean {
   return !view.dom.isConnected || view.hasFocus;
 }
 
-function findResolvedFontSpansInLine(
-  state: EditorState,
-  manager: FontManager,
-  lineFrom: number,
-  lineText: string
-): ResolvedFontSpan[] {
-  if (lineText.trim().startsWith("{tree:")) return [];
+function hasTransactionRefresh(tr: Transaction): boolean {
+  return tr.effects.some((effect) => effect.is(refreshFontViews));
+}
+
+function findResolvedFontSpans(state: EditorState, manager: FontManager): ResolvedFontSpan[] {
+  if (isSourceMode(state)) return [];
+  const text = state.doc.toString();
   const resolved: ResolvedFontSpan[] = [];
-  for (const span of findFontSpans(lineText, { includeEmpty: true })) {
+  const spans = findFontSpans(text, {
+    includeEmpty: true,
+    resolve: (name) => Boolean(manager.find(name)),
+    canStart: (offset) =>
+      !isInCode(state, offset) && !state.doc.lineAt(offset).text.trim().startsWith("{tree:"),
+  });
+  for (const span of spans) {
     const record = manager.find(span.name);
     if (!record) continue;
-    const start = lineFrom + span.start;
-    if (isInCode(state, start)) continue;
     resolved.push({
-      start,
-      end: lineFrom + span.end,
-      contentStart: lineFrom + span.contentStart,
-      contentEnd: lineFrom + span.contentEnd,
+      start: span.start,
+      end: span.end,
+      contentStart: span.contentStart,
+      contentEnd: span.contentEnd,
       content: span.content,
       record,
     });
@@ -254,16 +195,49 @@ function findResolvedFontSpansInLine(
   return resolved;
 }
 
+function isStandaloneSpan(state: EditorState, span: ResolvedFontSpan): boolean {
+  const startLine = state.doc.lineAt(span.start);
+  const endLine = state.doc.lineAt(span.end);
+  const before = startLine.text.slice(0, span.start - startLine.from);
+  const after = endLine.text.slice(span.end - endLine.from);
+  return before.trim().length === 0 && after.trim().length === 0;
+}
+
+function isSpanSelectedForEdit(
+  state: EditorState,
+  span: ResolvedFontSpan,
+  focused: boolean
+): boolean {
+  return (
+    focused &&
+    state.selection.ranges.some(
+      (range) => range.from >= span.contentStart && range.to <= span.contentEnd
+    )
+  );
+}
+
+function isDirectionalBlockWidgetSpan(
+  state: EditorState,
+  span: ResolvedFontSpan,
+  focused: boolean
+): boolean {
+  const dir = fontDirection(span.record);
+  return (
+    (isVerticalDirection(dir) || isRtlDirection(dir)) &&
+    span.content.includes("\n") &&
+    span.content.trim().length > 0 &&
+    !isSpanSelectedForEdit(state, span, focused)
+  );
+}
+
 function findActiveFontSpan(
   state: EditorState,
-  manager: FontManager,
+  spans: readonly ResolvedFontSpan[],
   focused: boolean
 ): ResolvedFontSpan | null {
   if (!focused || isSourceMode(state)) return null;
   const main = state.selection.main;
-  const line = state.doc.lineAt(main.head);
-  if (main.from < line.from || main.to > line.to) return null;
-  for (const span of findResolvedFontSpansInLine(state, manager, line.from, line.text)) {
+  for (const span of spans) {
     if (main.from >= span.contentStart && main.to <= span.contentEnd) {
       return span;
     }
@@ -333,6 +307,72 @@ class EmptyFontPlaceholderWidget extends WidgetType {
   }
 }
 
+class DirectionalFontBlockWidget extends WidgetType {
+  constructor(
+    private readonly record: FontRecord,
+    private readonly content: string,
+    private readonly contentEnd: number,
+    private readonly isBlock: boolean
+  ) {
+    super();
+  }
+
+  eq(other: DirectionalFontBlockWidget): boolean {
+    return (
+      other.record.id === this.record.id &&
+      other.record.family === this.record.family &&
+      other.record.direction === this.record.direction &&
+      other.record.disableHeaderBold === this.record.disableHeaderBold &&
+      other.content === this.content &&
+      other.contentEnd === this.contentEnd &&
+      other.isBlock === this.isBlock
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const doc = view.dom.ownerDocument;
+    const el = doc.createElement(this.isBlock ? "div" : "span");
+    const isVertical = isVerticalDirection(fontDirection(this.record));
+    el.className = `langscape-font langscape-font-block-widget ${
+      isVertical ? "langscape-font-vertical-widget " : ""
+    }${
+      this.isBlock ? "langscape-font-block " : ""
+    }${this.record.className}`;
+    el.setAttribute("style", fontFamilyAttribute(this.record));
+    el.setAttribute("data-langscape-font", this.record.displayName);
+    el.setAttribute("spellcheck", "false");
+    applyFontDirectionAttribute(el, this.record);
+    applyFontHeaderBoldAttribute(el, this.record);
+
+    const normalized = this.content.replace(/^\r?\n|\r?\n$/g, "");
+    const paragraphs = normalized.split(/\r?\n\s*\r?\n/);
+    for (const para of paragraphs) {
+      const container = doc.createElement(this.isBlock ? "p" : "span");
+      const lines = para.split(/\r?\n/);
+      lines.forEach((line, index) => {
+        if (index > 0) container.appendChild(doc.createElement("br"));
+        container.appendChild(doc.createTextNode(line));
+      });
+      el.appendChild(container);
+    }
+
+    el.addEventListener("click", (event) => {
+      const selected = doc.defaultView?.getSelection()?.toString() ?? "";
+      if (selected.length > 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = Math.min(this.contentEnd, view.state.doc.length);
+      view.dispatch({ selection: { anchor: target } });
+      view.focus();
+    });
+    return el;
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "copy";
+  }
+}
+
 export function renderLivePreviewContent(
   dom: HTMLElement,
   labelEl: HTMLElement,
@@ -349,6 +389,7 @@ export function renderLivePreviewContent(
     previewEl.className = "langscape-font-live-preview-text";
     previewEl.removeAttribute("style");
     previewEl.removeAttribute("data-langscape-font");
+    previewEl.removeAttribute("data-langscape-dir");
     return;
   }
   dom.dataset.langscapeFont = record.displayName;
@@ -359,11 +400,13 @@ export function renderLivePreviewContent(
     previewEl.setAttribute("style", fontFamilyAttribute(record));
     previewEl.setAttribute("data-langscape-font", record.displayName);
     previewEl.setAttribute("spellcheck", "false");
+    applyFontDirectionAttribute(previewEl, record);
     previewEl.textContent = content;
   } else {
     previewEl.className = "langscape-font-live-preview-text is-empty";
     previewEl.removeAttribute("style");
     previewEl.removeAttribute("data-langscape-font");
+    previewEl.removeAttribute("data-langscape-dir");
     previewEl.textContent = t("fonts.render.typeToPreview");
   }
 }
@@ -379,21 +422,89 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
     },
   });
 
+  const fontSpansField = StateField.define<ResolvedFontSpan[]>({
+    create(state) {
+      return findResolvedFontSpans(state, manager);
+    },
+    update(value, tr) {
+      if (
+        !tr.docChanged &&
+        !hasTransactionRefresh(tr) &&
+        isSourceMode(tr.startState) === isSourceMode(tr.state)
+      ) {
+        return value;
+      }
+      return findResolvedFontSpans(tr.state, manager);
+    },
+  });
+
   const activeFontSpanField = StateField.define<ResolvedFontSpan | null>({
     create(state) {
-      return findActiveFontSpan(state, manager, state.field(focusField));
+      return findActiveFontSpan(state, state.field(fontSpansField), state.field(focusField));
     },
     update(value, tr) {
       const refresh = tr.effects.some(
         (effect) => effect.is(refreshFontViews) || effect.is(setFontEditorFocus)
       );
-      if (!tr.docChanged && !tr.selection && !refresh) return value;
-      return findActiveFontSpan(tr.state, manager, tr.state.field(focusField));
+      if (
+        !tr.docChanged &&
+        !tr.selection &&
+        !refresh &&
+        isSourceMode(tr.startState) === isSourceMode(tr.state)
+      ) {
+        return value;
+      }
+      return findActiveFontSpan(
+        tr.state,
+        tr.state.field(fontSpansField),
+        tr.state.field(focusField)
+      );
     },
   });
 
-  const createTooltipForSpan = (span: ResolvedFontSpan): Tooltip => ({
-    pos: span.contentStart,
+  const buildDirectionalBlockDecorations = (state: EditorState): DecorationSet => {
+    if (isSourceMode(state)) return Decoration.none;
+    const focused = state.field(focusField);
+    const ranges = [];
+    for (const span of state.field(fontSpansField)) {
+      if (!isDirectionalBlockWidgetSpan(state, span, focused)) continue;
+      const isBlock = isStandaloneSpan(state, span);
+      ranges.push(
+        Decoration.replace({
+          widget: new DirectionalFontBlockWidget(span.record, span.content, span.contentEnd, isBlock),
+          block: isBlock,
+        }).range(span.start, span.end)
+      );
+    }
+    return Decoration.set(ranges, true);
+  };
+
+  const directionalBlockField = StateField.define<DecorationSet>({
+    create(state) {
+      return buildDirectionalBlockDecorations(state);
+    },
+    update(value, tr) {
+      const refresh = tr.effects.some(
+        (effect) => effect.is(refreshFontViews) || effect.is(setFontEditorFocus)
+      );
+      if (
+        !tr.docChanged &&
+        !tr.selection &&
+        !refresh &&
+        isSourceMode(tr.startState) === isSourceMode(tr.state)
+      ) {
+        return value;
+      }
+      return buildDirectionalBlockDecorations(tr.state);
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+
+  const tooltipAnchorPos = (state: EditorState, span: ResolvedFontSpan): number =>
+    span.content.includes("\n") ? state.doc.lineAt(span.contentEnd).from : span.contentStart;
+
+  const createTooltipForSpan = (pos: number): Tooltip => ({
+    pos,
     above: false,
     strictSide: false,
     create(view: EditorView): TooltipView {
@@ -437,7 +548,11 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
         const hidden = !isViewFocused(currentView);
         renderLivePreviewContent(dom, labelEl, previewEl, active.record, active.content, hidden);
         if (wasHidden && !hidden) {
-          currentView.scrollDOM.dispatchEvent(new Event("scroll"));
+          if (typeof repositionTooltips === "function") {
+            repositionTooltips(currentView);
+          } else {
+            currentView.requestMeasure();
+          }
         }
         wasHidden = hidden;
       };
@@ -461,22 +576,32 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
     create(state) {
       const active = state.field(activeFontSpanField);
       if (!active) return null;
+      const pos = tooltipAnchorPos(state, active);
       return {
-        pos: active.contentStart,
+        pos,
         recordId: active.record.id,
-        tooltip: createTooltipForSpan(active),
+        direction: fontDirection(active.record),
+        tooltip: createTooltipForSpan(pos),
       };
     },
     update(prev, tr) {
       const active = tr.state.field(activeFontSpanField);
       if (!active) return null;
-      if (prev && prev.pos === active.contentStart && prev.recordId === active.record.id) {
+      const dir = fontDirection(active.record);
+      const pos = tooltipAnchorPos(tr.state, active);
+      if (
+        prev &&
+        prev.pos === pos &&
+        prev.recordId === active.record.id &&
+        prev.direction === dir
+      ) {
         return prev;
       }
       return {
-        pos: active.contentStart,
+        pos,
         recordId: active.record.id,
-        tooltip: createTooltipForSpan(active),
+        direction: dir,
+        tooltip: createTooltipForSpan(pos),
       };
     },
     provide: (field) => showTooltip.from(field, (value) => value?.tooltip ?? null),
@@ -489,7 +614,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
 
       constructor(view: EditorView) {
         manager.attachDocument?.(view.dom.ownerDocument);
-        const built = build(view, manager);
+        const built = build(view, fontSpansField, focusField);
         this.decorations = built.decorations;
         this.atomic = built.atomic;
       }
@@ -503,7 +628,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
           hasFontRefreshEffect(update)
         ) {
           manager.attachDocument?.(update.view.dom.ownerDocument);
-          const built = build(update.view, manager);
+          const built = build(update.view, fontSpansField, focusField);
           this.decorations = built.decorations;
           this.atomic = built.atomic;
         }
@@ -525,8 +650,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
           if (isSourceMode(state)) return false;
           if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
           const pos = state.selection.main.head;
-          const line = state.doc.lineAt(pos);
-          for (const span of findResolvedFontSpansInLine(state, manager, line.from, line.text)) {
+          for (const span of state.field(fontSpansField)) {
             if (pos === span.contentStart) {
               if (span.contentStart === span.contentEnd) {
                 view.dispatch({
@@ -552,8 +676,9 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
                   selection: { anchor: span.start },
                 });
               } else {
-                const relEnd = span.contentEnd - line.from;
-                const deleteFrom = line.from + prevCodePointStart(line.text, relEnd);
+                const windowStart = Math.max(span.contentStart, span.contentEnd - 2);
+                const tail = state.doc.sliceString(windowStart, span.contentEnd);
+                const deleteFrom = windowStart + prevCodePointStart(tail, tail.length);
                 view.dispatch({
                   changes: { from: deleteFrom, to: span.contentEnd, insert: "" },
                   selection: { anchor: deleteFrom },
@@ -572,8 +697,7 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
           if (isSourceMode(state)) return false;
           if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
           const pos = state.selection.main.head;
-          const line = state.doc.lineAt(pos);
-          for (const span of findResolvedFontSpansInLine(state, manager, line.from, line.text)) {
+          for (const span of state.field(fontSpansField)) {
             if (pos === span.contentEnd) {
               if (span.contentStart === span.contentEnd) {
                 view.dispatch({
@@ -581,10 +705,9 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
                   selection: { anchor: span.start },
                 });
               } else if (span.end < state.doc.length) {
-                const afterEnd =
-                  span.end < line.to
-                    ? line.from + nextCodePointEnd(line.text, span.end - line.from)
-                    : span.end + 1;
+                const windowEnd = Math.min(state.doc.length, span.end + 2);
+                const head = state.doc.sliceString(span.end, windowEnd);
+                const afterEnd = span.end + nextCodePointEnd(head, 0);
                 view.dispatch({
                   changes: { from: span.end, to: afterEnd, insert: "" },
                 });
@@ -598,8 +721,9 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
                   selection: { anchor: span.start },
                 });
               } else {
-                const relStart = span.contentStart - line.from;
-                const deleteTo = line.from + nextCodePointEnd(line.text, relStart);
+                const windowEnd = Math.min(span.contentEnd, span.contentStart + 2);
+                const head = state.doc.sliceString(span.contentStart, windowEnd);
+                const deleteTo = span.contentStart + nextCodePointEnd(head, 0);
                 view.dispatch({
                   changes: { from: span.contentStart, to: deleteTo, insert: "" },
                   selection: { anchor: span.contentStart },
@@ -618,31 +742,34 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
           if (isSourceMode(state) || isTableCellView(view)) return false;
           if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
           const pos = state.selection.main.head;
-          const line = state.doc.lineAt(pos);
-          for (const span of findResolvedFontSpansInLine(state, manager, line.from, line.text)) {
+          for (const span of state.field(fontSpansField)) {
             if (pos < span.contentStart || pos > span.contentEnd) continue;
-            if (pos === span.contentEnd) {
-              view.dispatch({
-                changes: { from: span.end, to: span.end, insert: "\n" },
-                selection: { anchor: span.end + 1 },
-              });
-              return true;
-            }
-            if (pos === span.contentStart) {
-              view.dispatch({
-                changes: { from: span.start, to: span.start, insert: "\n" },
-                selection: { anchor: span.contentStart + 1 },
-              });
-              return true;
-            }
-            const prefix = state.doc.sliceString(span.start, span.contentStart);
-            const suffix = state.doc.sliceString(span.contentEnd, span.end);
-            const insert = `${suffix}\n${prefix}`;
             view.dispatch({
-              changes: { from: pos, to: pos, insert },
-              selection: { anchor: pos + insert.length },
+              changes: { from: span.end, to: span.end, insert: "\n" },
+              selection: { anchor: span.end + 1 },
+              scrollIntoView: true,
             });
             return true;
+          }
+          return false;
+        },
+      },
+      {
+        key: "Shift-Enter",
+        run(view) {
+          const { state } = view;
+          if (isSourceMode(state) || isTableCellView(view)) return false;
+          if (state.selection.ranges.length !== 1) return false;
+          const { from, to } = state.selection.main;
+          for (const span of state.field(fontSpansField)) {
+            if (from >= span.contentStart && to <= span.contentEnd) {
+              view.dispatch({
+                changes: { from, to, insert: "\n" },
+                selection: { anchor: from + 1 },
+                scrollIntoView: true,
+              });
+              return true;
+            }
           }
           return false;
         },
@@ -664,8 +791,10 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
   return [
     focusField,
     EditorView.focusChangeEffect.of((_state, focusing) => setFontEditorFocus.of(focusing)),
+    fontSpansField,
     activeFontSpanField,
     fontTooltipField,
+    directionalBlockField,
     decorationsPlugin,
     fontEditKeymap,
   ];
@@ -673,7 +802,8 @@ export function createFontLivePreviewExtension(manager: FontManager): Extension 
 
 function build(
   view: EditorView,
-  manager: FontManager
+  fontSpansField: StateField<ResolvedFontSpan[]>,
+  focusField: StateField<boolean>
 ): { decorations: DecorationSet; atomic: DecorationSet } {
   const { state } = view;
   if (isSourceMode(state)) {
@@ -685,77 +815,79 @@ function build(
   const fontLines = new Set<number>();
   const selection = state.selection.ranges;
   const focused = isViewFocused(view);
+  const stateFocused = state.field(focusField);
+  const visibleRanges = view.visibleRanges;
 
-  for (const { from, to } of view.visibleRanges) {
-    const text = state.doc.sliceString(from, to);
-    for (const span of findFontSpans(text, { includeEmpty: true })) {
-      const record = manager.find(span.name);
-      if (!record) continue;
-      const start = from + span.start;
-      if (isInCode(state, start)) continue;
-      // A complete syntax-tree line is rendered by the tree widget. Do not
-      // decorate its font markup in the source line as well.
-      if (state.doc.lineAt(start).text.trim().startsWith("{tree:")) continue;
-      const contentStart = from + span.contentStart;
-      const contentEnd = from + span.contentEnd;
-      const end = from + span.end;
-      const lineStart = state.doc.lineAt(start).from;
-      fontLines.add(lineStart);
+  for (const span of state.field(fontSpansField)) {
+    if (isDirectionalBlockWidgetSpan(state, span, stateFocused)) continue;
+    if (
+      visibleRanges.length > 0 &&
+      !visibleRanges.some((range) => span.end >= range.from && span.start <= range.to)
+    ) {
+      continue;
+    }
 
-      const editing =
-        focused &&
-        selection.some((range) => range.from >= contentStart && range.to <= contentEnd);
+    const { start, contentStart, contentEnd, end, record } = span;
+    const editing =
+      focused &&
+      selection.some((range) => range.from >= contentStart && range.to <= contentEnd);
+    const isMultiline = span.content.includes("\n");
+    const firstLine = state.doc.lineAt(start).number;
+    const lastLine = state.doc.lineAt(end).number;
+    for (let lineNo = firstLine; lineNo <= lastLine; lineNo++) {
+      fontLines.add(state.doc.line(lineNo).from);
+    }
 
-      // Always hide `{fontname: ` and `}` in Live Preview and keep them atomic
-      // so cursor navigation steps cleanly into and out of the edited text.
-      if (contentStart > start) {
-        const replace = Decoration.replace({});
-        decorations.push({ from: start, to: contentStart, decoration: replace });
-        atomicEntries.push({ from: start, to: contentStart, decoration: replace });
-      }
-      if (contentEnd > contentStart) {
-        if (editing) {
-          decorations.push({
-            from: contentStart,
-            to: contentEnd,
-            decoration: Decoration.mark({
-              class: "langscape-font-editing",
-              attributes: {
-                "data-langscape-font": record.displayName,
-                spellcheck: "false",
-              },
-            }),
-          });
-        } else {
-          decorations.push({
-            from: contentStart,
-            to: contentEnd,
-            decoration: Decoration.mark({
-              class: `langscape-font ${record.className}`,
-              attributes: {
-                "data-langscape-font": record.displayName,
-                ...fontHeaderBoldAttributes(record),
-                style: fontFamilyAttribute(record),
-                spellcheck: "false",
-              },
-            }),
-          });
-        }
-      } else if (!editing) {
+    // Always hide `{fontname: ` and `}` in Live Preview and keep them atomic
+    // so cursor navigation steps cleanly into and out of the edited text.
+    if (contentStart > start) {
+      const replace = Decoration.replace({});
+      decorations.push({ from: start, to: contentStart, decoration: replace });
+      atomicEntries.push({ from: start, to: contentStart, decoration: replace });
+    }
+    if (contentEnd > contentStart) {
+      if (editing) {
         decorations.push({
           from: contentStart,
-          to: contentStart,
-          decoration: Decoration.widget({
-            widget: new EmptyFontPlaceholderWidget(record.displayName, contentStart),
-            side: 0,
+          to: contentEnd,
+          decoration: Decoration.mark({
+            class: "langscape-font-editing",
+            attributes: {
+              "data-langscape-font": record.displayName,
+              spellcheck: "false",
+            },
+          }),
+        });
+      } else {
+        decorations.push({
+          from: contentStart,
+          to: contentEnd,
+          decoration: Decoration.mark({
+            class: `langscape-font ${record.className}${isMultiline ? " langscape-font-multiline" : ""}`,
+            attributes: {
+              "data-langscape-font": record.displayName,
+              ...fontDirectionAttributes(record),
+              ...fontHeaderBoldAttributes(record),
+              style: fontFamilyAttribute(record),
+              spellcheck: "false",
+            },
           }),
         });
       }
-      if (end > contentEnd) {
-        const replace = Decoration.replace({});
-        decorations.push({ from: contentEnd, to: end, decoration: replace });
-        atomicEntries.push({ from: contentEnd, to: end, decoration: replace });
-      }
+    } else if (!editing) {
+      decorations.push({
+        from: contentStart,
+        to: contentStart,
+        decoration: Decoration.widget({
+          widget: new EmptyFontPlaceholderWidget(record.displayName, contentStart),
+          side: 0,
+        }),
+      });
+    }
+    if (end > contentEnd) {
+      const replace = Decoration.replace({});
+      decorations.push({ from: contentEnd, to: end, decoration: replace });
+      atomicEntries.push({ from: contentEnd, to: end, decoration: replace });
     }
   }
 
@@ -763,7 +895,9 @@ function build(
     decorations.push({
       from,
       to: from,
-      decoration: Decoration.line({ attributes: { spellcheck: "false" } }),
+      decoration: Decoration.line({
+        attributes: { spellcheck: "false" },
+      }),
     });
   }
   decorations.sort((a, b) => a.from - b.from || a.to - b.to);
@@ -777,29 +911,5 @@ function build(
       atomicEntries.map((entry) => entry.decoration.range(entry.from, entry.to)),
       true
     ),
-  };
-}
-
-function isEditable(element: HTMLElement): boolean {
-  const editable = element.closest<HTMLElement>(
-    '[contenteditable], input, textarea, [role="textbox"]'
-  );
-  if (!editable) return false;
-  const win = editable.ownerDocument.defaultView;
-  if (
-    win &&
-    (editable.instanceOf(win.HTMLInputElement) || editable.instanceOf(win.HTMLTextAreaElement))
-  ) {
-    return true;
-  }
-  return editable.getAttribute("contenteditable") !== "false";
-}
-
-/** Register the post-processor; returns a function for easy testing. */
-export function createFontPostProcessor(manager: FontManager) {
-  return (el: HTMLElement, context: MarkdownPostProcessorContext): void => {
-    manager.attachDocument?.(el.ownerDocument);
-    applyFrontmatterFont(el, context.frontmatter, manager);
-    decorateFontSpans(el, manager);
   };
 }

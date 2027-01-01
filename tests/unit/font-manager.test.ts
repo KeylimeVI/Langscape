@@ -136,13 +136,17 @@ describe("FontManager", () => {
       settings({
         fontAliases: { "Fonts/A.ttf": "Tengwar" },
         fontNicknames: { "Fonts/A.ttf": "teng" },
+        fontDirections: { "Fonts/A.ttf": "rtl", "Other/B.ttf": "vertical-rl" },
       })
     );
     const fonts = await manager.refresh();
     expect(fonts).toHaveLength(2);
     const tengwar = fonts.find((font) => font.path === "Fonts/A.ttf");
+    const other = fonts.find((font) => font.path === "Other/B.ttf");
     expect(tengwar?.displayName).toBe("Tengwar");
     expect(tengwar?.nickname).toBe("teng");
+    expect(tengwar?.direction).toBe("rtl");
+    expect(other?.direction).toBe("vertical-rl");
     expect(manager.find("tengwar")?.path).toBe("Fonts/A.ttf");
     expect(manager.find("teng")?.path).toBe("Fonts/A.ttf");
     expect(manager.find("other")).toBeUndefined();
@@ -153,6 +157,7 @@ describe("FontManager", () => {
     const manager = new FontManager({ vault } as any, () =>
       settings({
         fontNicknames: { web: "webby" },
+        fontDirections: { web: "vertical-lr" },
         customFonts: [
           {
             id: "web",
@@ -172,6 +177,7 @@ describe("FontManager", () => {
       format: "woff2",
       customId: "web",
       nickname: "webby",
+      direction: "vertical-lr",
     });
     expect([...faces][0].source).toBe('url("https://example.com/font.woff2") format("woff2")');
   });

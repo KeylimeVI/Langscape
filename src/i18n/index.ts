@@ -5,7 +5,7 @@ import { cs } from "./locales/cs";
 import { da } from "./locales/da";
 import { de } from "./locales/de";
 import { el } from "./locales/el";
-import { en } from "./locales/en";
+import { en, lashEn } from "./locales/en";
 import { es } from "./locales/es";
 import { fa } from "./locales/fa";
 import { fi } from "./locales/fi";
@@ -174,8 +174,17 @@ export function setLocaleForTesting(locale: SupportedLocale | null): void {
   localeOverride = locale;
 }
 
-export function getCatalog(locale: SupportedLocale): TranslationCatalog {
-  return catalogs[locale] ?? en;
+const resolvedCatalogs = new Map<SupportedLocale, Required<TranslationCatalog>>();
+
+export function getCatalog(locale: SupportedLocale): Required<TranslationCatalog> {
+  const catalog = catalogs[locale];
+  if (!catalog || catalog === en) return en;
+  let resolved = resolvedCatalogs.get(locale);
+  if (!resolved) {
+    resolved = { ...lashEn, ...catalog };
+    resolvedCatalogs.set(locale, resolved);
+  }
+  return resolved;
 }
 
 function interpolate(template: string, params?: TranslationParams): string {

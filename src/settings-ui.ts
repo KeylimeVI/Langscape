@@ -1,18 +1,29 @@
-import { fontFamilyValue, type FontRecord } from "./fonts/css";
+import {
+  applyFontDirectionAttribute,
+  fontDirection,
+  fontFamilyValue,
+  normalizeFontDirection,
+  type FontDirection,
+  type FontRecord,
+} from "./fonts/css";
 import type { CustomFontConfig } from "./fonts/manager";
 import {
   Menu,
   Notice,
   PluginSettingTab,
   TFile,
+  normalizePath,
   setIcon,
   type SettingDefinitionItem,
 } from "obsidian";
 import type { LexurgyService } from "./lexurgy/service";
 import type LangscapePlugin from "./main";
+import { DEFAULT_SETTINGS } from "./settings";
 import { JAVA_DOWNLOAD_URL } from "./lexurgy/java";
 import { LEXURGY_RELEASES_URL, getLexurgySetupHint } from "./lexurgy/setup";
+import { renderPublishPanel, type PublishPanelController } from "./quartz/publish-editor";
 import { confirmAction, promptText } from "./ui/modals";
+import { createDocsLinkButton } from "./utils/docs";
 import { t } from "./i18n";
 
 export class LangscapeSettingTab extends PluginSettingTab {
@@ -20,6 +31,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
   private fontChangeUnsub: (() => void) | null = null;
   private fontListContainer: HTMLElement | null = null;
   private lexurgyStatusEl: HTMLElement | null = null;
+  private publishPanel: PublishPanelController | null = null;
 
   constructor(plugin: LangscapePlugin) {
     super(plugin.app, plugin);
@@ -31,13 +43,35 @@ export class LangscapeSettingTab extends PluginSettingTab {
     const lexurgySetupHint = getLexurgySetupHint();
     const items: SettingDefinitionItem[] = [
       {
+        name: "Langscape",
+        searchable: false,
+        render: (setting) => {
+          this.containerEl.addClass("langscape-settings");
+          setting.settingEl.addClass("langscape-settings-header");
+          setting.infoEl.empty();
+          setting.controlEl.detach();
+          const titleRow = setting.infoEl.createDiv({ cls: "langscape-settings-title-row" });
+          titleRow.createSpan({ cls: "langscape-settings-title", text: "Langscape" });
+          titleRow.createSpan({
+            cls: "langscape-settings-version",
+            text: `v${this.plugin.manifest.version}`,
+          });
+          createDocsLinkButton(titleRow, {
+            section: "root",
+            label: t("docs.button"),
+            ariaLabel: t("docs.openLangscape"),
+            cls: "langscape-settings-docs-link",
+          });
+        },
+      },
+      {
         type: "group",
         heading: t("settings.fonts.heading"),
         items: [
           {
             name: t("settings.fonts.vaultFontsName"),
             desc: t("settings.fonts.vaultFontsDesc"),
-            aliases: ["fonts", "rescan", "writing system", "nickname"],
+            aliases: ["fonts", "rescan", "writing system", "nickname", "direction", "rtl", "vertical"],
             render: (setting) => {
               this.containerEl.addClass("langscape-settings");
               // Obsidian 1.15+ renders Settings in its own window/Document, which does not
@@ -77,6 +111,53 @@ export class LangscapeSettingTab extends PluginSettingTab {
                 if (this.fontChangeUnsub === unsub) this.fontChangeUnsub = null;
                 if (this.fontListContainer === host) this.fontListContainer = null;
               };
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.publish.heading"),
+        items: [
+          {
+            name: t("settings.publish.name"),
+            desc: t("settings.publish.desc"),
+            aliases: ["publish", "site", "quartz", "hosting", "theme", "slug", "pro"],
+            render: (setting) => {
+              this.containerEl.addClass("langscape-settings");
+              setting.settingEl.addClass("langscape-setting-block-row");
+              setting.infoEl.detach();
+              setting.controlEl.detach();
+              this.publishPanel?.dispose();
+              const host = setting.settingEl.createDiv({ cls: "langscape-publish-settings-host" });
+              const controller = renderPublishPanel(
+                host,
+                this.plugin.app,
+                () => this.plugin.fontManager.list(),
+                this.plugin.settings.treeAlignment,
+                { localPreview: this.plugin.localPreview },
+              );
+              this.publishPanel = controller;
+              return () => {
+                controller.dispose();
+                if (this.publishPanel === controller) this.publishPanel = null;
+              };
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.audio.heading"),
+        items: [
+          {
+            name: t("settings.audio.folderName"),
+            desc: t("settings.audio.folderDesc"),
+            aliases: ["audio", "recording", "microphone", "folder", "attachments"],
+            control: {
+              type: "text",
+              key: "audioFolder",
+              placeholder: DEFAULT_SETTINGS.audioFolder,
             },
           },
         ],
@@ -153,21 +234,24 @@ export class LangscapeSettingTab extends PluginSettingTab {
       });
     }
 
-    items.push({
-      name: `Langscape ${this.plugin.manifest.version}`,
-      searchable: false,
-    });
-
     return items;
   }
 
   getControlValue(key: string): unknown {
+    if (key === "audioFolder") return this.plugin.settings.audioFolder;
     if (key === "javaPath") return this.plugin.settings.javaPath;
     if (key === "lexurgyPath") return this.plugin.settings.lexurgyPath;
     return undefined;
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === "audioFolder") {
+      const raw = typeof value === "string" ? value.trim() : "";
+      const cleaned = raw.replace(/^\/+|\/+$/g, "");
+      this.plugin.settings.audioFolder = cleaned ? normalizePath(cleaned) : "";
+      await this.plugin.saveSettings();
+      return;
+    }
     if (key !== "javaPath" && key !== "lexurgyPath") return;
     const trimmed = typeof value === "string" ? value.trim() : "";
     if (key === "javaPath") this.plugin.settings.javaPath = trimmed;
@@ -184,6 +268,8 @@ export class LangscapeSettingTab extends PluginSettingTab {
 
   hide(): void {
     this.unsubscribeFonts();
+    this.publishPanel?.dispose();
+    this.publishPanel = null;
     this.fontListContainer = null;
     this.lexurgyStatusEl = null;
   }
@@ -235,15 +321,12 @@ export class LangscapeSettingTab extends PluginSettingTab {
     const list = host.createDiv({ cls: "langscape-font-settings-list" });
     for (const font of fonts) {
       const row = list.createDiv({ cls: "langscape-font-setting" });
-      const preview = row.createDiv({
-        cls: `langscape-font-setting-preview ${font.className}`,
-      });
-      preview.setCssProps({ "--langscape-font-family": fontFamilyValue(font) });
-      preview.setText(this.plugin.fontManager.sampleFor(font));
-      const info = row.createDiv({ cls: "langscape-font-setting-info" });
-      info.createDiv({ cls: "langscape-font-setting-name", text: font.displayName });
+      const head = row.createDiv({ cls: "langscape-font-setting-head" });
+      const info = head.createDiv({ cls: "langscape-font-setting-info" });
+      const titleRow = info.createDiv({ cls: "langscape-font-setting-title-row" });
+      titleRow.createSpan({ cls: "langscape-font-setting-name", text: font.displayName });
       const code = font.nickname?.trim() || font.displayName.replace(/\s+/g, "-");
-      info.createDiv({
+      titleRow.createSpan({
         cls: "langscape-font-setting-nickname",
         text: `{${code}: text}`,
       });
@@ -260,7 +343,28 @@ export class LangscapeSettingTab extends PluginSettingTab {
           text: t("settings.fonts.loadError", { error: font.loadError }),
         });
       }
-      const actions = row.createDiv({ cls: "langscape-font-setting-actions" });
+      const actions = head.createDiv({ cls: "langscape-font-setting-actions" });
+      const directionSelect = actions.createEl("select", {
+        cls: "dropdown langscape-font-direction-select",
+        attr: {
+          "aria-label": t("settings.fonts.directionAria", { name: font.displayName }),
+        },
+      });
+      const directionOptions: Array<[FontDirection, string]> = [
+        ["ltr", t("settings.fonts.directionLtr")],
+        ["rtl", t("settings.fonts.directionRtl")],
+        ["rtl-native", t("settings.fonts.directionRtlNative")],
+        ["vertical-rl", t("settings.fonts.directionVerticalRl")],
+        ["vertical-lr", t("settings.fonts.directionVerticalLr")],
+      ];
+      for (const [value, label] of directionOptions) {
+        directionSelect.createEl("option", { value, text: label });
+      }
+      directionSelect.value = fontDirection(font);
+      directionSelect.addEventListener("change", () => {
+        void this.updateFontDirection(font, normalizeFontDirection(directionSelect.value));
+      });
+
       const nickname = actions.createEl("button", {
         cls: "clickable-icon",
         attr: { "aria-label": t("settings.fonts.setNicknameAria") },
@@ -298,6 +402,13 @@ export class LangscapeSettingTab extends PluginSettingTab {
           void this.deleteFont(font, isVaultFont, custom);
         });
       }
+
+      const preview = row.createDiv({
+        cls: `langscape-font-setting-preview ${font.className}`,
+      });
+      preview.setCssProps({ "--langscape-font-family": fontFamilyValue(font) });
+      applyFontDirectionAttribute(preview, font);
+      preview.setText(this.plugin.fontManager.sampleFor(font));
     }
   }
 
@@ -328,6 +439,21 @@ export class LangscapeSettingTab extends PluginSettingTab {
     }
     if (clean) this.plugin.settings.fontNicknames[key] = clean;
     else delete this.plugin.settings.fontNicknames[key];
+    await this.plugin.saveSettings();
+    await this.plugin.refreshFonts();
+    if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
+  }
+
+  private async updateFontDirection(font: FontRecord, direction: FontDirection): Promise<void> {
+    const key = font.path ?? font.customId ?? font.id;
+    if (!this.plugin.settings.fontDirections) {
+      this.plugin.settings.fontDirections = {};
+    }
+    if (direction === "ltr") {
+      delete this.plugin.settings.fontDirections[key];
+    } else {
+      this.plugin.settings.fontDirections[key] = direction;
+    }
     await this.plugin.saveSettings();
     await this.plugin.refreshFonts();
     if (this.fontListContainer?.isConnected) this.renderFontList(this.fontListContainer);
@@ -387,10 +513,14 @@ export class LangscapeSettingTab extends PluginSettingTab {
       if (isVaultFont && font.path) {
         const file = this.app.vault.getAbstractFileByPath(font.path);
         if (file instanceof TFile) {
-          await this.app.fileManager.trashFile(file);
+          const trashed = await this.app.fileManager.trashFile(file);
+          if (trashed === false) {
+            throw new Error(`Could not move ${file.path} to trash.`);
+          }
         }
         delete this.plugin.settings.fontNicknames[font.path];
         delete this.plugin.settings.fontAliases[font.path];
+        delete this.plugin.settings.fontDirections?.[font.path];
         delete this.plugin.settings.fontDisableHeaderBold?.[font.path];
         this.plugin.settings.customFonts = this.plugin.settings.customFonts.filter(
           (entry) => entry.path !== font.path && entry.id !== custom?.id
@@ -400,6 +530,7 @@ export class LangscapeSettingTab extends PluginSettingTab {
           (entry) => entry.id !== custom.id
         );
         delete this.plugin.settings.fontNicknames[custom.id];
+        delete this.plugin.settings.fontDirections?.[custom.id];
         delete this.plugin.settings.fontDisableHeaderBold?.[custom.id];
       }
       await this.plugin.saveSettings();

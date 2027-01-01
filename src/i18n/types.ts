@@ -1,4 +1,4 @@
-import type { en } from "./locales/en";
+import type { en, lashEn } from "./locales/en";
 
 export const SUPPORTED_LOCALES = [
   "en",
@@ -38,5 +38,7 @@ export const SUPPORTED_LOCALES = [
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export type TranslationKey = keyof typeof en;
-export type TranslationCatalog = Record<TranslationKey, string>;
+type LashTranslationKey = keyof typeof lashEn;
+export type TranslationCatalog = Record<Exclude<TranslationKey, LashTranslationKey>, string> &
+  Partial<Record<LashTranslationKey, string>>;
 export type TranslationParams = Record<string, string | number>;

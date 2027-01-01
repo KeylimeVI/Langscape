@@ -66,8 +66,6 @@ export const de: TranslationCatalog = {
   "settings.fonts.sourceWeb": "Web",
   "settings.fonts.loadError": "Schriftart konnte nicht geladen werden: {error}",
   "settings.fonts.setNicknameAria": "Kurznamen für Schriftart festlegen",
-  "settings.fonts.moreOptionsAria": "Weitere Optionen für {name}",
-  "settings.fonts.disableHeaderBold": "Fettdruck in Überschriften deaktivieren",
   "settings.fonts.deleteFontAria": "Schriftart löschen",
   "settings.fonts.removeFontAria": "Schriftart entfernen",
   "settings.fonts.nicknameModalTitle": "Schriftart-Kurzname",

@@ -1,13 +1,12 @@
 /**
- * Inline custom-font syntax:
+ * Custom-font syntax:
  *
  *   {tengwar: elen síla}
  *
+ * Font blocks may span multiple lines and paragraphs.
  * The nickname is the token before the colon. The legacy `{font:Name|text}`
  * syntax and the earlier `'''nickname text'''` form are still accepted so
  * existing notes keep working.
- *
- * All forms stay inline and cannot span a line break.
  */
 
 export interface FontSpan {
@@ -32,14 +31,19 @@ export interface FontSpanSegment {
 export interface FindFontSpansOptions {
   /** Also match empty spans such as `{tengwar: }` (used during live editing). */
   includeEmpty?: boolean;
+  /** Optional font-name predicate; unknown openers are skipped without swallowing later spans. */
+  resolve?: (name: string) => boolean;
+  /** Optional guard deciding whether a span may start at an offset (e.g. outside code). */
+  canStart?: (offset: number) => boolean;
 }
 
 const BRACE_OPEN = "{font:";
 const TRIPLE_OPEN = "'''";
 
-/** Find all well-formed font spans in a single line / text node. */
+/** Find all well-formed font spans in a text or document string. */
 export function findFontSpans(text: string, options: FindFontSpansOptions = {}): FontSpan[] {
   const includeEmpty = options.includeEmpty ?? false;
+  const { resolve, canStart } = options;
   const spans: FontSpan[] = [];
   let cursor = 0;
   while (cursor < text.length) {
@@ -51,14 +55,16 @@ export function findFontSpans(text: string, options: FindFontSpansOptions = {}):
     let next: number;
     if (brace >= 0 && (triple < 0 || brace < triple)) {
       next = brace + 1;
-      if (!isEscaped(text, brace)) {
+      if (!isEscaped(text, brace) && (!canStart || canStart(brace))) {
         parsed = text.startsWith(BRACE_OPEN, brace)
-          ? parseBraceSpan(text, brace)
-          : parseNamedBraceSpan(text, brace, includeEmpty);
+          ? parseBraceSpan(text, brace, resolve)
+          : parseNamedBraceSpan(text, brace, includeEmpty, resolve);
       }
     } else {
       next = triple + TRIPLE_OPEN.length;
-      if (!isEscaped(text, triple)) parsed = parseTripleSpan(text, triple);
+      if (!isEscaped(text, triple) && (!canStart || canStart(triple))) {
+        parsed = parseTripleSpan(text, triple, includeEmpty, resolve);
+      }
     }
 
     if (parsed) {
@@ -74,43 +80,60 @@ export function findFontSpans(text: string, options: FindFontSpansOptions = {}):
 function parseNamedBraceSpan(
   text: string,
   open: number,
-  includeEmpty = false
+  includeEmpty = false,
+  resolve?: (name: string) => boolean
 ): FontSpan | undefined {
   const colon = text.indexOf(":", open + 1);
   if (colon < 0) return undefined;
-  const close = text.indexOf("}", colon + 1);
-  if (close < 0) return undefined;
   const name = text.slice(open + 1, colon).trim();
   if (!name || /[{}|\r\n"']/.test(name)) return undefined;
+  if (resolve && !resolve(name)) return undefined;
+  const close = text.indexOf("}", colon + 1);
+  if (close < 0) return undefined;
   let contentStart = colon + 1;
+  let contentEnd = close;
   if (includeEmpty) {
     if (contentStart < close && text[contentStart] === " ") contentStart++;
   } else {
-    while (contentStart < close && /\s/.test(text[contentStart])) contentStart++;
+    while (
+      contentStart < contentEnd &&
+      (text[contentStart] === " " || text[contentStart] === "\t")
+    ) {
+      contentStart++;
+    }
+    if (contentStart < contentEnd && text[contentStart] === "\r") contentStart++;
+    if (contentStart < contentEnd && text[contentStart] === "\n") contentStart++;
+    if (contentEnd > contentStart && text[contentEnd - 1] === "\n") {
+      contentEnd--;
+      if (contentEnd > contentStart && text[contentEnd - 1] === "\r") contentEnd--;
+    }
   }
-  const content = text.slice(contentStart, close);
-  if (/[\r\n]/.test(content)) return undefined;
-  if (!includeEmpty && !content) return undefined;
+  const content = text.slice(contentStart, contentEnd);
+  if (!includeEmpty && !content.trim()) return undefined;
   return {
     start: open,
     end: close + 1,
     contentStart,
-    contentEnd: close,
+    contentEnd,
     name,
     content,
   };
 }
 
 /** Legacy `{font:Name|text}` span. */
-function parseBraceSpan(text: string, open: number): FontSpan | undefined {
+function parseBraceSpan(
+  text: string,
+  open: number,
+  resolve?: (name: string) => boolean
+): FontSpan | undefined {
   const pipe = text.indexOf("|", open + BRACE_OPEN.length);
   if (pipe < 0) return undefined;
-  const close = text.indexOf("}", pipe + 1);
-  if (close < 0) return undefined;
   const name = text.slice(open + BRACE_OPEN.length, pipe).trim();
   if (!name || /[{}|\r\n]/.test(name)) return undefined;
+  if (resolve && !resolve(name)) return undefined;
+  const close = text.indexOf("}", pipe + 1);
+  if (close < 0) return undefined;
   const content = text.slice(pipe + 1, close);
-  if (/[\r\n]/.test(content)) return undefined;
   return {
     start: open,
     end: close + 1,
@@ -122,21 +145,36 @@ function parseBraceSpan(text: string, open: number): FontSpan | undefined {
 }
 
 /** Earlier `'''nickname text'''` span. */
-function parseTripleSpan(text: string, open: number): FontSpan | undefined {
+function parseTripleSpan(
+  text: string,
+  open: number,
+  includeEmpty = false,
+  resolve?: (name: string) => boolean
+): FontSpan | undefined {
   const close = text.indexOf(TRIPLE_OPEN, open + TRIPLE_OPEN.length);
   if (close < 0) return undefined;
   const inner = text.slice(open + TRIPLE_OPEN.length, close);
-  if (!inner || /[\r\n]/.test(inner)) return undefined;
+  if (!inner) return undefined;
 
   const separator = inner.search(/\s/);
   if (separator <= 0) return undefined;
   const name = inner.slice(0, separator).trim();
   if (!name || /[{}|\r\n']/.test(name)) return undefined;
+  if (resolve && !resolve(name)) return undefined;
 
   let contentOffset = separator;
-  while (contentOffset < inner.length && /\s/.test(inner[contentOffset])) contentOffset++;
+  while (
+    contentOffset < inner.length &&
+    (inner[contentOffset] === " " || inner[contentOffset] === "\t")
+  ) {
+    contentOffset++;
+  }
+  if (!includeEmpty) {
+    if (contentOffset < inner.length && inner[contentOffset] === "\r") contentOffset++;
+    if (contentOffset < inner.length && inner[contentOffset] === "\n") contentOffset++;
+  }
   const content = inner.slice(contentOffset);
-  if (!content) return undefined;
+  if (!content.trim()) return undefined;
 
   return {
     start: open,
@@ -152,15 +190,11 @@ export function parseFontSpanSegments(
   text: string,
   resolve: (name: string) => boolean
 ): FontSpanSegment[] {
-  const spans = findFontSpans(text);
+  const spans = findFontSpans(text, { resolve });
   if (spans.length === 0) return [{ type: "text", text: unescapeOpeners(text) }];
   const segments: FontSpanSegment[] = [];
   let cursor = 0;
   for (const span of spans) {
-    if (!resolve(span.name)) {
-      // Unknown font: leave the markup visible so the typo is obvious.
-      continue;
-    }
     if (span.start > cursor) {
       segments.push({ type: "text", text: unescapeOpeners(text.slice(cursor, span.start)) });
     }
@@ -180,7 +214,10 @@ export function formatFontSpan(name: string, content = ""): string {
       .trim()
       .replace(/\s+/g, "-")
       .replace(/[{}|'":\r\n]/g, "") || "font";
-  const safeContent = content.replace(/[}\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  const safeContent = content
+    .replace(/\r\n?/g, "\n")
+    .replace(/\}/g, " ")
+    .trim();
   return `{${safeName}: ${safeContent}}`;
 }
 

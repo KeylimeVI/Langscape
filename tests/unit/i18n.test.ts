@@ -251,11 +251,13 @@ describe("localized plugin UI surfaces", () => {
     const fileMenu = new Menu();
     addLangscapeFileMenu(fileMenu, {
       onNewLexurgyFile: vi.fn(),
-      onNewRecipe: vi.fn(),
+      onNewLashFile: vi.fn(),
+      onNewPhonemeStats: vi.fn(),
     });
     expect((fileMenu as any).items[0].submenu.items.map((item: any) => item.title)).toEqual([
       getCatalog("fr")["menus.newLexurgyFile"],
-      getCatalog("fr")["menus.newRecipe"],
+      en["lash.newScript"],
+      en["phonstats.newFile"],
     ]);
 
     const settingTab = new LangscapeSettingTab({
@@ -265,7 +267,8 @@ describe("localized plugin UI surfaces", () => {
       fontManager: { list: () => [], attachDocument: () => {}, onChange: () => () => {} },
     } as any);
     const definitions = settingTab.getSettingDefinitions();
-    expect((definitions[0] as any).heading).toBe(getCatalog("fr")["settings.fonts.heading"]);
+    const fontsGroup = definitions.find((item: any) => item.type === "group");
+    expect((fontsGroup as any)?.heading).toBe(getCatalog("fr")["settings.fonts.heading"]);
 
     const tree = parseSyntaxTreeLine("{tree: S(NP, VP)}");
     expect(tree).not.toBeNull();
