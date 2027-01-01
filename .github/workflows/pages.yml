@@ -1,6 +1,11 @@
 name: Deploy website
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+      - scripts/build-gh-redirect.mjs
   workflow_dispatch:
 
 permissions:
@@ -19,11 +24,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm run build:site
+      - run: npm run build:gh-redirect
       - uses: actions/upload-pages-artifact@v5
         with:
           name: github-pages
-          path: site-dist
+          path: gh-pages-redirect
 
   deploy:
     needs: build
