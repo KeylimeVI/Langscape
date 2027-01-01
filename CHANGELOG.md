@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- **Lash scripting & visual pipeline builder (`.lash`):** Automate vault-wide sound changes, word generation, and lexicon updates with a visual node builder, live preview, undoable runs, and one-click File Explorer run buttons.
+- **Interlinear glosses (`gloss` / `ngloss`):** Live Preview interactive gloss editor and Reading View renderer with custom vault font support and automatic coexistence with `ling-gloss`.
+- **Phoneme distribution analysis (`.phonstats`):** Interactive phoneme frequency charts and corpus analysis directly inside Obsidian.
+- **Quick audio recording & file picker:** Record pronunciation clips or insert existing vault audio directly from the editor Insert menu.
+- **Langscape Publish & Catalogue:** Publish vaults to `langscape.dev` with Google/Discord sign-in, multi-site management, local desktop preview, custom themes (including Atreides), and the community Catalogue.
+- **Obsidian 1.16 compatibility:** Full desktop and mobile compatibility verified on Obsidian 1.16.2.
+
 ## 1.0.10
 
 - Address Obsidian store automated review findings: replace `innerHTML` in gloss rendering with `parse5` `parseFragment` + Obsidian DOM helpers, remove inline style assignments and `execCommand` fallback in Lash visual controls, upgrade `parse5` to `8.1.1`, use Obsidian `createEl`/`createSvg` helpers and `window` timers, tighten TypeScript types and `Platform.isDesktop` guards, rename the publish command ID to `publish-site`, and remove `:has()` and `!important` from `styles.css`.
