@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10
+
+- Address Obsidian store automated review findings: replace `innerHTML` in gloss rendering with `parse5` `parseFragment` + Obsidian DOM helpers, remove inline style assignments and `execCommand` fallback in Lash visual controls, upgrade `parse5` to `8.1.1`, use Obsidian `createEl`/`createSvg` helpers and `window` timers, tighten TypeScript types and `Platform.isDesktop` guards, rename the publish command ID to `publish-site`, and remove `:has()` and `!important` from `styles.css`.
+
 ## 1.0.9
 
 - Pre-1.1.0 compatibility release for Obsidian 1.16 (desktop and mobile): switch esbuild bundle target to browser so third-party libraries do not emit top-level Node built-in `require()` calls on Obsidian Mobile, avoid synchronous scroll dispatch during CodeMirror editor updates, handle `FileManager#trashFile()` boolean returns, and upgrade `obsidian` API typings to `1.16.0`.
