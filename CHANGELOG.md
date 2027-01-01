@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9
+
+- Pre-1.1.0 compatibility release for Obsidian 1.16 (desktop and mobile): switch esbuild bundle target to browser so third-party libraries do not emit top-level Node built-in `require()` calls on Obsidian Mobile, avoid synchronous scroll dispatch during CodeMirror editor updates, handle `FileManager#trashFile()` boolean returns, and upgrade `obsidian` API typings to `1.16.0`.
+
 ## 1.0.8
 
 - Add a `...` options menu to each font in **Settings → Langscape → Fonts** with a **Disable bolding in headers** toggle so single-weight custom fonts render at normal weight in Markdown headings across Reading View and Live Preview.
