@@ -81,18 +81,18 @@ function parseExclusions(raw: unknown): string[] {
   }
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const { folders, files } = raw as Record<string, unknown>;
-    if ((folders !== undefined && !Array.isArray(folders)) ||
-        (files !== undefined && !Array.isArray(files)) ||
-        (Array.isArray(folders) && !folders.every((item) => typeof item === "string")) ||
-        (Array.isArray(files) && !files.every((item) => typeof item === "string"))) {
+    const isStringList = (value: unknown): value is string[] =>
+      Array.isArray(value) && value.every((item) => typeof item === "string");
+    if ((folders !== undefined && !isStringList(folders)) ||
+        (files !== undefined && !isStringList(files))) {
       throw new Error(t("publish.configInvalid"));
     }
     return [
-      ...(folders as string[] | undefined ?? []).map((folder) => {
+      ...(folders ?? []).map((folder) => {
         const normalized = normalizeExcludeRule(folder);
         return normalized && !normalized.endsWith("/") ? `${normalized}/` : normalized;
       }),
-      ...(files as string[] | undefined ?? []).map(normalizeExcludeRule),
+      ...(files ?? []).map(normalizeExcludeRule),
     ].filter(Boolean);
   }
   throw new Error(t("publish.configInvalid"));
@@ -134,16 +134,33 @@ const MAX_SEGMENT_BYTES = 240;
 const MAX_PATH_PARTS = 31;
 const MAX_MARKDOWN_BYTES = 16 * 1024 * 1024;
 const MAX_VIEW_BYTES = 1_000_000;
-const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\:?#%<>"|*]/;
+const UNSAFE_PATH_CHARS = /[\\:?#%<>"|*]/;
 const RESERVED_SEGMENT = /^(node_modules|__proto__|constructor|prototype)$/i;
 const UNSUPPORTED_FILE = /(?:\.excalidraw(?:\.md)?|\.canvas)$/i;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code > 0x1f) out += value[i];
+  }
+  return out;
+}
 
 function utf8ByteLength(value: string): number {
   return strToU8(value).byteLength;
 }
 
 function portable(path: string): boolean {
-  if (!path || utf8ByteLength(path) > MAX_PATH_BYTES || UNSAFE_PATH_CHARS.test(path)) return false;
+  if (!path || utf8ByteLength(path) > MAX_PATH_BYTES || hasControlChar(path) || UNSAFE_PATH_CHARS.test(path)) return false;
   const parts = path.split("/");
   if (parts.length > MAX_PATH_PARTS) return false;
   return parts.every((part) =>
@@ -188,7 +205,7 @@ export async function planQuartzExport(
   for (const file of files) {
     if (file.extension.toLowerCase() !== "md") continue;
     const cache = app.metadataCache.getFileCache(file);
-    if (isUnsupportedFile(file, cache?.frontmatter as Record<string, unknown> | undefined)) continue;
+    if (isUnsupportedFile(file, cache?.frontmatter)) continue;
     if (file.stat.size > MAX_MARKDOWN_BYTES) continue;
     const embeds: TFile[] = [];
     const viewRefs: TFile[] = [];
@@ -332,7 +349,7 @@ function bundleFontPath(source: FontSource): string {
 
 function safeFontText(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  return value.replace(/[\x00-\x1f\\";{}<>]/g, "").slice(0, 256);
+  return stripControlChars(value).replace(/[\\";{}<>]/g, "").slice(0, 256);
 }
 
 export function quartzSettings(plan: QuartzExport, bundled = false, options?: ArchiveOptions): string {
@@ -358,7 +375,7 @@ export function exportSize(plan: QuartzExport): number {
 
 function homePage(notes: Source[], views: Source[] = []): string {
   const links = [...notes, ...views].map(({ path }) => {
-    const label = path.replace(/\.md$/i, "").replace(/[\\`*_\[\]<>!&]/g, "\\$&");
+    const label = path.replace(/\.md$/i, "").replace(/[\\`*_[\]<>!&]/g, "\\$&");
     const href = path.split("/").map(encodeURIComponent).join("/");
     return `- [${label}](<${href}>)`;
   });
@@ -372,7 +389,7 @@ export async function quartzArchive(
   if (exportSize(plan) > maxBytes) {
     throw new Error(maxBytes === MAX_EXPORT_BYTES ? t("quartz.tooLarge") : t("publish.tooLarge", { limit: formatBytes(maxBytes) }));
   }
-  const archive: Record<string, Uint8Array> = Object.create(null);
+  const archive = Object.create(null) as Record<string, Uint8Array>;
   const seenKeys = new Set<string>(["langscape.json"]);
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0;
@@ -397,7 +414,7 @@ export async function quartzArchive(
     try { text = utf8.decode(data); } catch { return false; }
     if (kind === "phonstats") {
       try {
-        const parsed = JSON.parse(text);
+        const parsed: unknown = JSON.parse(text);
         return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
       } catch {
         return false;

@@ -48,6 +48,8 @@ export class LangscapeSettingTab extends PluginSettingTab {
         render: (setting) => {
           this.containerEl.addClass("langscape-settings");
           setting.settingEl.addClass("langscape-settings-header");
+          setting.settingEl.parentElement?.addClass("langscape-settings-header-items");
+          setting.settingEl.closest(".setting-group")?.addClass("langscape-settings-header-group");
           setting.infoEl.empty();
           setting.controlEl.detach();
           const titleRow = setting.infoEl.createDiv({ cls: "langscape-settings-title-row" });

@@ -29,7 +29,22 @@ export function vault(files: Record<string, string>, hidden: string[] = []) {
     return file;
   };
   for (const [name, content] of values) addFile(name, content);
-  const app = { vault: {
+  const removeEntry = (entry: TFile | TFolder) => {
+    entries.delete(entry.path);
+    values.delete(entry.path);
+    folders.delete(entry.path);
+    if (entry.parent) {
+      entry.parent.children = entry.parent.children.filter((child) => child !== entry);
+    }
+  };
+  const app = {
+    fileManager: {
+      trashFile: vi.fn(async (entry: TFile | TFolder) => {
+        removeEntry(entry);
+        return true;
+      }),
+    },
+    vault: {
     getRoot: () => root,
     getAbstractFileByPath: (path: string) => entries.get(path) ?? null,
     read: vi.fn(async (file: TFile) => values.get(file.path)!),
@@ -40,14 +55,7 @@ export function vault(files: Record<string, string>, hidden: string[] = []) {
       return result;
     }),
     modify: vi.fn(async (file: TFile, content: string) => { values.set(file.path, content); }),
-    delete: vi.fn(async (entry: TFile | TFolder) => {
-      entries.delete(entry.path);
-      values.delete(entry.path);
-      folders.delete(entry.path);
-      if (entry.parent) {
-        entry.parent.children = entry.parent.children.filter((child) => child !== entry);
-      }
-    }),
+    delete: vi.fn(async (entry: TFile | TFolder) => { removeEntry(entry); }),
     createFolder: vi.fn(async (name: string) => addFolder(name)),
     adapter: {
       exists: async (name: string) =>

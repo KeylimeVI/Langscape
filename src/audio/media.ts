@@ -82,10 +82,19 @@ export function buildRecordingFilename(extension: string, now: Date = new Date()
   return `Recording ${date} ${time}.${ext}`;
 }
 
+function replaceControlCharsWithSpace(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    out += code <= 0x1f ? " " : value[i];
+  }
+  return out;
+}
+
 export function sanitizeAudioFilename(rawName: string, fallbackExtension = "webm"): string {
   const leaf = rawName.split(/[\\/]/).pop() ?? "";
-  const cleaned = leaf
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+  const cleaned = replaceControlCharsWithSpace(leaf)
+    .replace(/[<>:"/\\|?*]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\.+/, "")

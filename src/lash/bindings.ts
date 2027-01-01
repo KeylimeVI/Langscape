@@ -140,8 +140,9 @@ function expandRows(
       throw new Error(`Declare only one new variable per input path: ${template}`);
     }
     const name = fresh[0][0];
-    const start = template.slice(0, fresh[0].index);
-    const end = template.slice(fresh[0].index! + name.length);
+    const matchIndex = fresh[0].index;
+    const start = template.slice(0, matchIndex);
+    const end = template.slice(matchIndex + name.length);
     const next: Row[] = [];
     for (const row of rows) {
       const prefix = pathFor(start, row.bindings, row.callId, resolveArg);

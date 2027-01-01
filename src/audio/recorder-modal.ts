@@ -65,6 +65,7 @@ export class AudioRecorderModal extends Modal {
 
   onOpen(): void {
     const { contentEl } = this;
+    this.modalEl?.addClass("langscape-audio-recorder-modal-shell");
     contentEl.empty();
     contentEl.addClass("langscape-audio-recorder-modal");
     contentEl.createEl("h2", { text: t("audio.recorder.title") });

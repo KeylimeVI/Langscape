@@ -874,15 +874,15 @@ export class LashView extends TextFileView {
       });
       setIcon(copyAllIcon, "copy");
       const copyAllLabel = copyAllBtn.createSpan({ text: t("lash.copyAll") });
-      let copyAllTimer: ReturnType<typeof setTimeout> | null = null;
+      let copyAllTimer: number | null = null;
       copyAllBtn.addEventListener("click", () => {
         void copyTextToClipboard(data.output.join("\n"), doc).then((ok) => {
           if (!ok) return;
           copyAllBtn.classList.add("is-copied");
           setIcon(copyAllIcon, "check");
           copyAllLabel.textContent = t("lash.copied");
-          if (copyAllTimer !== null) clearTimeout(copyAllTimer);
-          copyAllTimer = setTimeout(() => {
+          if (copyAllTimer !== null) window.clearTimeout(copyAllTimer);
+          copyAllTimer = window.setTimeout(() => {
             copyAllTimer = null;
             if (!copyAllBtn.isConnected) return;
             copyAllBtn.classList.remove("is-copied");
@@ -917,15 +917,15 @@ export class LashView extends TextFileView {
           },
         });
         setIcon(copyLineBtn, "copy");
-        let lineTimer: ReturnType<typeof setTimeout> | null = null;
+        let lineTimer: number | null = null;
         copyLineBtn.addEventListener("click", (event) => {
           event.stopPropagation();
           void copyTextToClipboard(result, doc).then((ok) => {
             if (!ok) return;
             copyLineBtn.classList.add("is-copied");
             setIcon(copyLineBtn, "check");
-            if (lineTimer !== null) clearTimeout(lineTimer);
-            lineTimer = setTimeout(() => {
+            if (lineTimer !== null) window.clearTimeout(lineTimer);
+            lineTimer = window.setTimeout(() => {
               lineTimer = null;
               if (!copyLineBtn.isConnected) return;
               copyLineBtn.classList.remove("is-copied");

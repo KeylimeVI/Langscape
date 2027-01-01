@@ -338,7 +338,7 @@ export async function evaluateLash(
       }
       bucket.indices.push(index);
     });
-    const results: string[] = new Array(input.length);
+    const results = new Array<string>(input.length);
     for (const { kFolder, vFolder, indices } of groups.values()) {
       const lex = await buildFolderLexer(kFolder, keys.key, vFolder, values.key);
       for (const idx of indices) results[idx] = lex(text(input[idx]));
@@ -645,7 +645,7 @@ export async function evaluateLash(
         : undefined;
 
     function collectSingleReturn(execRows: Row[], results: Value[], line: number): Value[] {
-      const returned: Value[] = new Array(invocationCount);
+      const returned = new Array<Value>(invocationCount);
       const counts = new Array<number>(invocationCount).fill(0);
       for (const [index, row] of execRows.entries()) {
         counts[row.callId]++;

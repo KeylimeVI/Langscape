@@ -51,6 +51,7 @@ export class AudioFilePickerModal extends Modal {
 
   onOpen(): void {
     const { contentEl } = this;
+    this.modalEl?.addClass("langscape-audio-picker-modal-shell");
     contentEl.empty();
     contentEl.addClass("langscape-audio-picker-modal");
     contentEl.createEl("h2", { text: t("audio.picker.title") });
@@ -286,7 +287,10 @@ export class AudioFilePickerModal extends Modal {
     if (typeof this.app.vault?.getResourcePath !== "function") return;
 
     this.stopPreview();
-    const audio = this.contentEl.ownerDocument.createElement("audio");
+    const audio = createEl("audio");
+    if (audio.ownerDocument !== this.contentEl.ownerDocument) {
+      this.contentEl.ownerDocument.adoptNode(audio);
+    }
     audio.src = this.app.vault.getResourcePath(file);
     audio.addEventListener("ended", () => {
       if (this.playingPath === file.path) {

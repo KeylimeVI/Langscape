@@ -330,7 +330,7 @@ class GlossEditController {
   private dragCleanup: (() => void) | null = null;
   private addMenuOpen = false;
   private addMenuPinned = false;
-  private addMenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  private addMenuCloseTimer: number | null = null;
   private readonly onDocPointerDown: (event: PointerEvent) => void;
   private readonly onWinScrollOrResize: (event: Event) => void;
 
@@ -347,19 +347,16 @@ class GlossEditController {
     const doc = dom.ownerDocument;
     const win = doc.defaultView;
 
-    const headerEl = doc.createElement("div");
-    headerEl.className = "langscape-gloss-editor-header";
-    dom.appendChild(headerEl);
-
-    this.previewEl = doc.createElement("div");
-    this.previewEl.className = "langscape-gloss-editor-preview";
-    headerEl.appendChild(this.previewEl);
-
-    this.deleteBtnEl = doc.createElement("button");
-    this.deleteBtnEl.type = "button";
-    this.deleteBtnEl.className = "langscape-gloss-delete-btn";
-    this.deleteBtnEl.setAttribute("aria-label", t("gloss.deleteGloss"));
-    this.deleteBtnEl.setAttribute("data-tooltip-position", "top");
+    const headerEl = dom.createDiv({ cls: "langscape-gloss-editor-header" });
+    this.previewEl = headerEl.createDiv({ cls: "langscape-gloss-editor-preview" });
+    this.deleteBtnEl = headerEl.createEl("button", {
+      cls: "langscape-gloss-delete-btn",
+      attr: {
+        type: "button",
+        "aria-label": t("gloss.deleteGloss"),
+        "data-tooltip-position": "top",
+      },
+    });
     safeSetIcon(this.deleteBtnEl, "trash-2", "×");
     this.deleteBtnEl.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -370,27 +367,20 @@ class GlossEditController {
       event.stopPropagation();
       void this.deleteGloss();
     });
-    headerEl.appendChild(this.deleteBtnEl);
 
-    this.rowsEl = doc.createElement("div");
-    this.rowsEl.className = "langscape-gloss-editor-rows";
-    dom.appendChild(this.rowsEl);
-
-    const footerEl = doc.createElement("div");
-    footerEl.className = "langscape-gloss-editor-footer";
-    dom.appendChild(footerEl);
-
-    this.addWrapEl = doc.createElement("div");
-    this.addWrapEl.className = "langscape-gloss-add-wrap";
-    footerEl.appendChild(this.addWrapEl);
-
-    this.addBtnEl = doc.createElement("button");
-    this.addBtnEl.type = "button";
-    this.addBtnEl.className = "langscape-gloss-add-btn";
-    this.addBtnEl.setAttribute("aria-label", t("gloss.addLine"));
-    this.addBtnEl.setAttribute("data-tooltip-position", "top");
-    this.addBtnEl.setAttribute("aria-haspopup", "menu");
-    this.addBtnEl.setAttribute("aria-expanded", "false");
+    this.rowsEl = dom.createDiv({ cls: "langscape-gloss-editor-rows" });
+    const footerEl = dom.createDiv({ cls: "langscape-gloss-editor-footer" });
+    this.addWrapEl = footerEl.createDiv({ cls: "langscape-gloss-add-wrap" });
+    this.addBtnEl = this.addWrapEl.createEl("button", {
+      cls: "langscape-gloss-add-btn",
+      attr: {
+        type: "button",
+        "aria-label": t("gloss.addLine"),
+        "data-tooltip-position": "top",
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+      },
+    });
     safeSetIcon(this.addBtnEl, "plus", "+");
     this.addBtnEl.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -416,25 +406,25 @@ class GlossEditController {
       }
     });
     this.addBtnEl.addEventListener("keydown", (event) => {
-      const kb = event as KeyboardEvent;
-      if (kb.key === "ArrowDown" || kb.key === "Enter" || kb.key === " ") {
-        kb.preventDefault();
-        kb.stopPropagation();
+      if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
         this.addMenuPinned = true;
         this.setAddMenuOpen(true);
         const first = this.addMenuEl.querySelector<HTMLButtonElement>(".langscape-gloss-add-option");
         first?.focus();
-      } else if (kb.key === "Escape") {
-        kb.preventDefault();
-        kb.stopPropagation();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         this.setAddMenuOpen(false);
       }
     });
-    this.addWrapEl.appendChild(this.addBtnEl);
 
-    this.addMenuEl = doc.createElement("div");
-    this.addMenuEl.className = "langscape-gloss-add-menu";
-    this.addMenuEl.setAttribute("role", "menu");
+    this.addMenuEl = createDiv({
+      cls: "langscape-gloss-add-menu",
+      attr: { role: "menu" },
+    });
+    if (this.addMenuEl.ownerDocument !== doc) doc.adoptNode(this.addMenuEl);
     this.addMenuEl.addEventListener("mouseenter", () => {
       this.cancelAddMenuClose();
     });
@@ -444,7 +434,7 @@ class GlossEditController {
       }
     });
     this.addMenuEl.addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Escape") {
+      if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         this.setAddMenuOpen(false);
@@ -506,14 +496,14 @@ class GlossEditController {
 
   private cancelAddMenuClose(): void {
     if (this.addMenuCloseTimer !== null) {
-      clearTimeout(this.addMenuCloseTimer);
+      window.clearTimeout(this.addMenuCloseTimer);
       this.addMenuCloseTimer = null;
     }
   }
 
   private scheduleAddMenuClose(): void {
     this.cancelAddMenuClose();
-    this.addMenuCloseTimer = setTimeout(() => {
+    this.addMenuCloseTimer = window.setTimeout(() => {
       this.addMenuCloseTimer = null;
       this.setAddMenuOpen(false);
     }, 180);
@@ -608,19 +598,17 @@ class GlossEditController {
     }
     const record = this.manager.find(mounted.fontName);
     const label = record?.nickname || record?.displayName || mounted.fontName;
-    const doc = pill.ownerDocument;
     pill.hidden = false;
     pill.dataset.font = mounted.fontName;
     pill.setAttribute("aria-label", t("gloss.removeFontTooltip", { font: label }));
     pill.setAttribute("data-tooltip-position", "top");
-    const nameSpan = doc.createElement("span");
-    nameSpan.className = "langscape-gloss-font-pill-name";
-    nameSpan.textContent = label;
-    const clearSpan = doc.createElement("span");
-    clearSpan.className = "langscape-gloss-font-pill-clear";
-    clearSpan.setAttribute("aria-hidden", "true");
-    clearSpan.textContent = "×";
-    pill.replaceChildren(nameSpan, clearSpan);
+    pill.empty();
+    pill.createSpan({ cls: "langscape-gloss-font-pill-name", text: label });
+    pill.createSpan({
+      cls: "langscape-gloss-font-pill-clear",
+      text: "×",
+      attr: { "aria-hidden": "true" },
+    });
   }
 
   private syncRows(): void {
@@ -689,8 +677,7 @@ class GlossEditController {
 
     visible.forEach((entry, visibleIndex) => {
       const { row } = entry;
-      const rowEl = doc.createElement("div");
-      rowEl.className = "langscape-gloss-row";
+      const rowEl = this.rowsEl.createDiv({ cls: "langscape-gloss-row" });
       rowEl.dataset.rowIndex = String(visibleIndex);
       if (row.kind === "command") {
         rowEl.dataset.command = row.command;
@@ -698,16 +685,17 @@ class GlossEditController {
         rowEl.dataset.rowKind = row.kind;
       }
 
-      const handle = doc.createElement("button");
-      handle.type = "button";
-      handle.className = "langscape-gloss-drag-handle";
-      handle.setAttribute("aria-label", t("gloss.dragRow"));
-      handle.title = t("gloss.dragRow");
+      const handle = rowEl.createEl("button", {
+        cls: "langscape-gloss-drag-handle",
+        attr: {
+          type: "button",
+          "aria-label": t("gloss.dragRow"),
+          title: t("gloss.dragRow"),
+        },
+      });
       safeSetIcon(handle, "grip-vertical", "⋮⋮");
-      rowEl.appendChild(handle);
 
-      const badge = doc.createElement("span");
-      badge.className = "langscape-gloss-row-badge";
+      const badge = rowEl.createSpan({ cls: "langscape-gloss-row-badge" });
       if (row.kind === "command") {
         const codeName = `\\${row.command}${row.star ? "*" : ""}`;
         badge.textContent = row.star ? `${commandLabel(row.command)}*` : commandLabel(row.command);
@@ -721,17 +709,12 @@ class GlossEditController {
       } else {
         badge.textContent = t("gloss.rowRaw");
       }
-      rowEl.appendChild(badge);
 
       const decoded = decodeRowFont(row, this.manager);
       const multiline = decoded.displayValue.includes("\n");
       const input: HTMLInputElement | HTMLTextAreaElement = multiline
-        ? doc.createElement("textarea")
-        : doc.createElement("input");
-      if (input instanceof HTMLInputElement) {
-        input.type = "text";
-      }
-      input.className = "langscape-gloss-row-input";
+        ? rowEl.createEl("textarea", { cls: "langscape-gloss-row-input" })
+        : rowEl.createEl("input", { cls: "langscape-gloss-row-input", type: "text" });
       input.value = decoded.displayValue;
       input.placeholder = rowPlaceholder(row);
       input.setAttribute(
@@ -742,20 +725,21 @@ class GlossEditController {
       if (input instanceof HTMLTextAreaElement) {
         resizeTextarea(input);
       }
-      rowEl.appendChild(input);
 
-      const fontPill = doc.createElement("button");
-      fontPill.type = "button";
-      fontPill.className = "langscape-gloss-font-pill";
-      rowEl.appendChild(fontPill);
+      const fontPill = rowEl.createEl("button", {
+        cls: "langscape-gloss-font-pill",
+        attr: { type: "button" },
+      });
 
-      const removeBtn = doc.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "langscape-gloss-row-remove";
-      removeBtn.setAttribute("aria-label", t("gloss.removeRow"));
-      removeBtn.title = t("gloss.removeRow");
+      const removeBtn = rowEl.createEl("button", {
+        cls: "langscape-gloss-row-remove",
+        attr: {
+          type: "button",
+          "aria-label": t("gloss.removeRow"),
+          title: t("gloss.removeRow"),
+        },
+      });
       safeSetIcon(removeBtn, "x", "×");
-      rowEl.appendChild(removeBtn);
 
       const mounted: MountedRow = {
         rowEl,
@@ -859,17 +843,16 @@ class GlossEditController {
       });
 
       handle.addEventListener("pointerdown", (event) => {
-        this.startRowDrag(event as PointerEvent, mounted);
+        this.startRowDrag(event, mounted);
       });
       handle.addEventListener("keydown", (event) => {
-        const kb = event as KeyboardEvent;
-        if (kb.key === "ArrowUp") {
-          kb.preventDefault();
-          kb.stopPropagation();
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          event.stopPropagation();
           this.moveMountedRow(mounted, -1, true);
-        } else if (kb.key === "ArrowDown") {
-          kb.preventDefault();
-          kb.stopPropagation();
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          event.stopPropagation();
           this.moveMountedRow(mounted, 1, true);
         }
       });
@@ -877,25 +860,25 @@ class GlossEditController {
   }
 
   private rebuildAddMenu(): void {
-    const doc = this.dom.ownerDocument;
     const visible = visibleRowsFor(this.fence.source);
     const commands = availableAddCommands(this.fence.kind, visible);
     this.addMenuEl.replaceChildren();
 
     for (const command of commands) {
-      const option = doc.createElement("button");
-      option.type = "button";
-      option.className = "langscape-gloss-add-option";
-      option.setAttribute("role", "menuitem");
-      option.setAttribute("aria-label", `\\${command}`);
-      option.setAttribute("data-tooltip-position", "right");
+      const option = this.addMenuEl.createEl("button", {
+        cls: "langscape-gloss-add-option",
+        attr: {
+          type: "button",
+          role: "menuitem",
+          "aria-label": `\\${command}`,
+          "data-tooltip-position": "right",
+        },
+      });
       option.dataset.command = command;
-
-      const labelSpan = doc.createElement("span");
-      labelSpan.className = "langscape-gloss-add-label";
-      labelSpan.textContent = commandLabel(command);
-
-      option.append(labelSpan);
+      option.createSpan({
+        cls: "langscape-gloss-add-label",
+        text: commandLabel(command),
+      });
       option.addEventListener("mousedown", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -905,7 +888,6 @@ class GlossEditController {
         event.stopPropagation();
         this.addRow(command);
       });
-      this.addMenuEl.appendChild(option);
     }
   }
 
@@ -1327,7 +1309,8 @@ class GlossBlockWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const doc = view.dom.ownerDocument;
-    const dom = doc.createElement("div");
+    const dom = createDiv();
+    if (dom.ownerDocument !== doc) doc.adoptNode(dom);
     dom.dataset.langscapeGlossKind = this.fence.kind;
     if (this.selected) {
       dom.className = "langscape-gloss-widget langscape-gloss-editor";

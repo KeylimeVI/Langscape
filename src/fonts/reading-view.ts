@@ -87,9 +87,18 @@ function isEditable(element: HTMLElement): boolean {
   return editable.getAttribute("contenteditable") !== "false";
 }
 
+function createElementInDoc<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K
+): HTMLElementTagNameMap[K] {
+  const el = createEl(tag);
+  if (el.ownerDocument !== doc) doc.adoptNode(el);
+  return el;
+}
+
 function shouldSkipElement(el: Element, options: FontDecorateOptions): boolean {
   if (el.closest(SKIP_ELEMENT_SELECTOR)) return true;
-  if (!options.includeEditable && el instanceof HTMLElement && isEditable(el)) return true;
+  if (!options.includeEditable && el.instanceOf(HTMLElement) && isEditable(el)) return true;
   return false;
 }
 
@@ -336,7 +345,7 @@ function wrapDomRangeInFontSpan(
   }
 
   const extracted = range.extractContents();
-  const span = doc.createElement("span");
+  const span = createElementInDoc(doc, "span");
   applyFontElementAttrs(span, record, isBlock, isMultiline);
   span.appendChild(extracted);
   range.insertNode(span);
@@ -431,7 +440,7 @@ function decorateMultiBlockSpans(
     if (shouldSkipElement(el, options)) return;
     if (el.children.length >= 2) containers.push(el);
     for (const child of [...el.children]) {
-      if (child instanceof HTMLElement) collectContainers(child);
+      if (child.instanceOf(HTMLElement)) collectContainers(child);
     }
   };
   collectContainers(root);
@@ -473,7 +482,7 @@ function decorateMultiBlockSpans(
         continue;
       }
 
-      const wrapper = doc.createElement("div");
+      const wrapper = createElementInDoc(doc, "div");
       applyFontElementAttrs(wrapper, opener.record, true, false);
       const closeChild = container.children[closeChildIndex] as HTMLElement;
       const middleChildren: HTMLElement[] = [];
@@ -489,7 +498,7 @@ function decorateMultiBlockSpans(
       if (hasPrefix) {
         const afterOpen = collectInlinePieces(startChild, options);
         const boundary = locateDomBoundary(afterOpen.pieces, opener.start, "start");
-        const tailEl = doc.createElement(startChild.tagName.toLowerCase());
+        const tailEl = createElementInDoc(doc, startChild.tagName.toLowerCase() as keyof HTMLElementTagNameMap);
         if (boundary) {
           const range = doc.createRange();
           range.setStart(boundary.container, boundary.offset);
@@ -517,7 +526,7 @@ function decorateMultiBlockSpans(
       if (hasSuffix) {
         const afterClose = collectInlinePieces(closeChild, options);
         const boundary = locateDomBoundary(afterClose.pieces, closeOffset, "end");
-        const headEl = doc.createElement(closeChild.tagName.toLowerCase());
+        const headEl = createElementInDoc(doc, closeChild.tagName.toLowerCase() as keyof HTMLElementTagNameMap);
         if (boundary) {
           const range = doc.createRange();
           range.setStart(closeChild, 0);
@@ -708,7 +717,7 @@ function wrapElementContentsInFontBlock(
   ) {
     return;
   }
-  const wrapper = doc.createElement("div");
+  const wrapper = createElementInDoc(doc, "div");
   applyFontElementAttrs(wrapper, record, true, false);
   while (el.firstChild) {
     wrapper.appendChild(el.firstChild);
@@ -721,12 +730,11 @@ function decorateCrossSectionSpans(
   context: MarkdownPostProcessorContext,
   manager: FontManager
 ): void {
-  const getSectionInfo = context?.getSectionInfo;
-  if (typeof getSectionInfo !== "function") return;
+  if (typeof context?.getSectionInfo !== "function") return;
   const info =
-    getSectionInfo.call(context, el) ??
-    (el.firstElementChild instanceof HTMLElement
-      ? getSectionInfo.call(context, el.firstElementChild)
+    context.getSectionInfo(el) ??
+    (el.firstElementChild?.instanceOf(HTMLElement)
+      ? context.getSectionInfo(el.firstElementChild)
       : null);
   if (!info || typeof info.text !== "string") return;
 

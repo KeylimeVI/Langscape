@@ -129,12 +129,18 @@ export function publishingOrigin(value: string): string {
   return url.origin;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 function readSavedSiteSecret(app: App): SavedAccountSiteSecret | null {
   const raw = app.secretStorage?.getSecret?.(SECRET_ID);
   if (!raw) return null;
   try {
-    const saved = JSON.parse(raw);
-    if (typeof saved?.endpoint !== "string" || typeof saved?.slug !== "string" || !saved.slug) return null;
+    const saved = asRecord(JSON.parse(raw));
+    if (!saved || typeof saved.endpoint !== "string" || typeof saved.slug !== "string" || !saved.slug) return null;
     const endpoint = publishingOrigin(saved.endpoint);
     return { endpoint, slug: saved.slug };
   } catch { return null; }
@@ -144,8 +150,8 @@ function readSavedAccountSecret(app: App): { endpoint: string; sessionToken: str
   const raw = app.secretStorage?.getSecret?.(ACCOUNT_SECRET_ID);
   if (!raw) return null;
   try {
-    const saved = JSON.parse(raw);
-    if (typeof saved?.endpoint !== "string" || typeof saved?.sessionToken !== "string" || !saved.sessionToken) return null;
+    const saved = asRecord(JSON.parse(raw));
+    if (!saved || typeof saved.endpoint !== "string" || typeof saved.sessionToken !== "string" || !saved.sessionToken) return null;
     return { endpoint: publishingOrigin(saved.endpoint), sessionToken: saved.sessionToken };
   } catch { return null; }
 }
@@ -183,7 +189,7 @@ export function savedEndpoint(app: App): string {
   const savedSite = readSavedSiteSecret(app);
   if (savedSite) return savedSite.endpoint;
   try {
-    const local = app.loadLocalStorage?.(ORIGIN_KEY);
+    const local: unknown = app.loadLocalStorage?.(ORIGIN_KEY);
     if (typeof local === "string" && local.trim()) return publishingOrigin(local);
   } catch { /* ignore invalid stored endpoint */ }
   return DEFAULT_PUBLISH_ORIGIN;
@@ -368,7 +374,7 @@ async function apiRequest(origin: string, token: string | null, opts: {
   headers?: Record<string, string>;
   body?: ArrayBuffer | string;
   contentType?: string;
-}): Promise<any> {
+}): Promise<unknown> {
   const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   // requestUrl has no redirect option. Use fixed root routes on the trusted origin only.
@@ -382,10 +388,10 @@ async function apiRequest(origin: string, token: string | null, opts: {
       ...(opts.body !== undefined && { body: opts.body, contentType: opts.contentType }),
     });
   } catch { throw new Error(t("publish.network")); }
-  let result;
+  let result: unknown;
   try { result = response.json; } catch { throw new Error(t("publish.invalidResponse")); }
   if (response.status < 200 || response.status >= 300) {
-    const error = result?.error;
+    const error = asRecord(result)?.error;
     if (response.status >= 400 && typeof error === "string" && error && (!token || !error.includes(token))) {
       throw new ApiError(error.slice(0, 300), response.status);
     }
@@ -443,47 +449,53 @@ function buildPublisher(origin: string, sessionToken: string, app: App, site: Si
       const chunkSize = site.chunkSize ?? DEFAULT_CHUNK_SIZE;
       if (zip.byteLength <= chunkSize) {
         onProgress?.({ uploadedBytes: 0, totalBytes: zip.byteLength, phase: "direct" });
-        const result = await apiRequest(origin, sessionToken, {
+        const result = asRecord(await apiRequest(origin, sessionToken, {
           path: kind,
           method: "POST",
           headers: siteHeaders({ "X-Langscape-Metadata": encodedMetadata }),
           body: zip.slice().buffer,
           contentType: "application/zip",
-        });
+        }));
         onProgress?.({ uploadedBytes: zip.byteLength, totalBytes: zip.byteLength, phase: "direct" });
         return publicUrl(result?.url);
       }
 
       onProgress?.({ uploadedBytes: 0, totalBytes: zip.byteLength, phase: "init" });
-      const init = await apiRequest(origin, sessionToken, {
+      const init = asRecord(await apiRequest(origin, sessionToken, {
         path: "uploads",
         method: "POST",
         headers: siteHeaders(),
         body: JSON.stringify({ size: zip.byteLength, kind }),
         contentType: "application/json",
-      });
+      }));
       if (!init || typeof init.uploadId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(init.uploadId)) {
         throw new Error(t("publish.invalidResponse"));
       }
-      const partSize = Number.isSafeInteger(init.chunkSize) && init.chunkSize > 0 ? init.chunkSize : chunkSize;
+      const initChunkSize = init.chunkSize;
+      const partSize = typeof initChunkSize === "number" && Number.isSafeInteger(initChunkSize) && initChunkSize > 0
+        ? initChunkSize
+        : chunkSize;
       const parts: { partNumber: number; etag: string }[] = [];
       let offset = 0;
       let partNumber = 1;
       while (offset < zip.byteLength) {
         const end = Math.min(offset + partSize, zip.byteLength);
         const slice = zip.slice(offset, end);
-        const part = await apiRequest(origin, sessionToken, {
+        const part = asRecord(await apiRequest(origin, sessionToken, {
           path: `uploads/${init.uploadId}/${partNumber}`,
           method: "PUT",
           headers: siteHeaders(),
           body: slice.buffer,
           contentType: "application/octet-stream",
-        });
+        }));
         if (!part || typeof part.etag !== "string" || !part.etag) {
           throw new Error(t("publish.invalidResponse"));
         }
+        const respPartNumber = part.partNumber;
         parts.push({
-          partNumber: Number.isSafeInteger(part.partNumber) ? part.partNumber : partNumber,
+          partNumber: typeof respPartNumber === "number" && Number.isSafeInteger(respPartNumber)
+            ? respPartNumber
+            : partNumber,
           etag: part.etag,
         });
         offset = end;
@@ -491,13 +503,13 @@ function buildPublisher(origin: string, sessionToken: string, app: App, site: Si
         onProgress?.({ uploadedBytes: offset, totalBytes: zip.byteLength, phase: "chunk" });
       }
       onProgress?.({ uploadedBytes: zip.byteLength, totalBytes: zip.byteLength, phase: "complete" });
-      const complete = await apiRequest(origin, sessionToken, {
+      const complete = asRecord(await apiRequest(origin, sessionToken, {
         path: `uploads/${init.uploadId}/complete`,
         method: "POST",
         headers: siteHeaders({ "X-Langscape-Metadata": encodedMetadata }),
         body: JSON.stringify({ kind, parts }),
         contentType: "application/json",
-      });
+      }));
       return publicUrl(complete?.url);
     },
     async syncManifest(manifest: VaultManifest): Promise<void> {
@@ -510,11 +522,11 @@ function buildPublisher(origin: string, sessionToken: string, app: App, site: Si
       });
     },
     async unpublish(): Promise<void> {
-      const result = await apiRequest(origin, sessionToken, {
+      const result = asRecord(await apiRequest(origin, sessionToken, {
         path: "site",
         method: "DELETE",
         headers: siteHeaders(),
-      });
+      }));
       if (result?.ok !== true) throw new Error(t("publish.invalidResponse"));
       site.published = false;
       site.listed = false;
@@ -526,12 +538,12 @@ export async function exchangeAuthCode(app: App, endpoint: string, code: string)
   const origin = publishingOrigin(endpoint);
   const cleaned = code.trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(cleaned)) throw new Error(t("publish.authInvalidCode"));
-  const result = await apiRequest(origin, null, {
+  const result = asRecord(await apiRequest(origin, null, {
     path: "auth/exchange",
     method: "POST",
     body: JSON.stringify({ code: cleaned }),
     contentType: "application/json",
-  });
+  }));
   const sessionToken = result?.sessionToken;
   if (typeof sessionToken !== "string" || !/^lsa_[a-f0-9]{64}$/.test(sessionToken)) {
     throw new Error(t("publish.invalidResponse"));
@@ -593,10 +605,10 @@ export async function createAccountSite(
   const origin = publishingOrigin(endpoint);
   const sessionToken = savedAccountSession(app, origin);
   if (!sessionToken) throw new Error(t("publish.authSignInRequired"));
-  const result = await apiRequest(origin, sessionToken, {
+  const result = asRecord(await apiRequest(origin, sessionToken, {
     path: "account/sites",
     method: "POST",
-  });
+  }));
   const site = validateSite(result?.site);
   const state = validateAccountState(result);
   app.secretStorage?.setSecret?.(SECRET_ID, JSON.stringify({ endpoint: origin, slug: site.slug }));
@@ -628,12 +640,12 @@ export async function startAccountCheckout(
   const origin = publishingOrigin(endpoint);
   const sessionToken = savedAccountSession(app, origin);
   if (!sessionToken) throw new Error(t("publish.authSignInRequired"));
-  const result = await apiRequest(origin, sessionToken, {
+  const result = asRecord(await apiRequest(origin, sessionToken, {
     path: "account/billing/checkout",
     method: "POST",
     body: JSON.stringify({ interval }),
     contentType: "application/json",
-  });
+  }));
   return publicUrl(result?.url);
 }
 
@@ -641,10 +653,10 @@ export async function openAccountBillingPortal(app: App, endpoint: string): Prom
   const origin = publishingOrigin(endpoint);
   const sessionToken = savedAccountSession(app, origin);
   if (!sessionToken) throw new Error(t("publish.authSignInRequired"));
-  const result = await apiRequest(origin, sessionToken, {
+  const result = asRecord(await apiRequest(origin, sessionToken, {
     path: "account/billing/portal",
     method: "POST",
-  });
+  }));
   return publicUrl(result?.url);
 }
 
@@ -656,12 +668,12 @@ export async function startAccountProviderLink(
   const origin = publishingOrigin(endpoint);
   const sessionToken = savedAccountSession(app, origin);
   if (!sessionToken) throw new Error(t("publish.authSignInRequired"));
-  const result = await apiRequest(origin, sessionToken, {
+  const result = asRecord(await apiRequest(origin, sessionToken, {
     path: "account/link-provider",
     method: "POST",
     body: JSON.stringify({ provider }),
     contentType: "application/json",
-  });
+  }));
   return publicUrl(result?.url);
 }
 
@@ -678,14 +690,14 @@ export async function createWebHandoffUrl(
   const headers: Record<string, string> = {};
   if (accountSlug) headers["X-Langscape-Site"] = accountSlug;
 
-  const result = await apiRequest(origin, sessionToken, {
+  const result = asRecord(await apiRequest(origin, sessionToken, {
     path: "web/handoff",
     method: "POST",
     headers,
     ...(vaultManifest
       ? { body: JSON.stringify({ vaultManifest }), contentType: "application/json" }
       : {}),
-  });
+  }));
   return publicUrl(result?.url);
 }
 
@@ -703,16 +715,16 @@ export async function exchangeWebHandoffCode(
   const origin = publishingOrigin(endpoint);
   const cleaned = code.trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(cleaned)) throw new Error(t("publish.authInvalidCode"));
-  const result = await apiRequest(origin, null, {
+  const result = asRecord(await apiRequest(origin, null, {
     path: "web/handoff/exchange",
     method: "POST",
     body: JSON.stringify({ code: cleaned }),
     contentType: "application/json",
-  });
-  if (result?.mode !== "account") {
+  }));
+  if (!result || result.mode !== "account") {
     throw new Error(t("publish.invalidResponse"));
   }
-  const sessionToken = result?.sessionToken;
+  const sessionToken = result.sessionToken;
   if (typeof sessionToken !== "string" || !/^lsa_[a-f0-9]{64}$/.test(sessionToken)) {
     throw new Error(t("publish.invalidResponse"));
   }

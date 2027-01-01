@@ -257,7 +257,7 @@ export function addLangscapeNoteMenu(menu: Menu, actions: NoteMenuActions): void
       const submenu = getItemSubmenu(item);
       if (submenu) {
         item.setTitle(t("menus.audio")).setIcon("audio-lines");
-        registerMenuSortHook(menu).nestedSubmenuItems.push(item as InternalMenuItem);
+        registerMenuSortHook(menu).nestedSubmenuItems.push(item);
         const closeAndRun = (callback: () => void) => {
           menu.hide?.();
           callback();

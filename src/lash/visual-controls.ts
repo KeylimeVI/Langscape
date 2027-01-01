@@ -77,23 +77,21 @@ export function nextArgumentIndex(sources: readonly VisualSource[]): number {
 }
 
 export function renderArrow(parent: HTMLElement): void {
-  const doc = parent.ownerDocument;
   const span = parent.createSpan({ cls: "langscape-f-arrow", attr: { "aria-hidden": "true" } });
-  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 16 26");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "26");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.75");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  const stem = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-  stem.setAttribute("d", "M8 2V22");
-  const head = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-  head.setAttribute("d", "M3.75 17.5L8 22.5L12.25 17.5");
-  svg.append(stem, head);
-  span.appendChild(svg);
+  const svg = span.createSvg("svg", {
+    attr: {
+      viewBox: "0 0 16 26",
+      width: "16",
+      height: "26",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.75",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    },
+  });
+  svg.createSvg("path", { attr: { d: "M8 2V22" } });
+  svg.createSvg("path", { attr: { d: "M3.75 17.5L8 22.5L12.25 17.5" } });
 }
 
 export async function copyTextToClipboard(text: string, doc: Document): Promise<boolean> {
@@ -103,24 +101,10 @@ export async function copyTextToClipboard(text: string, doc: Document): Promise<
       await nav.clipboard.writeText(text);
       return true;
     } catch {
-      // Fall back to execCommand below
+      return false;
     }
   }
-  const textarea = doc.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  textarea.style.pointerEvents = "none";
-  doc.body.appendChild(textarea);
-  textarea.select();
-  try {
-    return doc.execCommand?.("copy") ?? false;
-  } catch {
-    return false;
-  } finally {
-    textarea.remove();
-  }
+  return false;
 }
 
 export function makeAddMoreBtn(
@@ -282,19 +266,21 @@ export function makePickerPill(opts: {
     opts.icon
   );
   btn.createSpan({ cls: "langscape-v-pill-text", text: opts.label });
-  btn.addEventListener("click", async () => {
-    const data = await opts.loadVaultData();
-    const chosen = await pickPath(
-      {
-        title: opts.title,
-        placeholder: opts.placeholder,
-        options: opts.getOptions(data),
-        allowCustom: opts.allowCustom,
-        initialValue: opts.initialValue,
-      },
-      btn
-    );
-    if (chosen !== null) opts.onPick(chosen);
+  btn.addEventListener("click", () => {
+    void (async () => {
+      const data = await opts.loadVaultData();
+      const chosen = await pickPath(
+        {
+          title: opts.title,
+          placeholder: opts.placeholder,
+          options: opts.getOptions(data),
+          allowCustom: opts.allowCustom,
+          initialValue: opts.initialValue,
+        },
+        btn
+      );
+      if (chosen !== null) opts.onPick(chosen);
+    })();
   });
   return btn;
 }

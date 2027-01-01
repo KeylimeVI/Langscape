@@ -107,7 +107,13 @@ export function parseLash(source: string): Pipeline[] {
     }
     if (text.startsWith('"')) {
       let value: string;
-      try { value = JSON.parse(text); } catch { return fail("Invalid string escape."); }
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed !== "string") return fail("Invalid string escape.");
+        value = parsed;
+      } catch {
+        return fail("Invalid string escape.");
+      }
       cursor++;
       return { kind: "text", value, line };
     }

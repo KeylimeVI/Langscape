@@ -331,7 +331,8 @@ class DirectionalFontBlockWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const doc = view.dom.ownerDocument;
-    const el = doc.createElement(this.isBlock ? "div" : "span");
+    const el = createEl(this.isBlock ? "div" : "span");
+    if (el.ownerDocument !== doc) doc.adoptNode(el);
     const isVertical = isVerticalDirection(fontDirection(this.record));
     el.className = `langscape-font langscape-font-block-widget ${
       isVertical ? "langscape-font-vertical-widget " : ""
@@ -347,13 +348,12 @@ class DirectionalFontBlockWidget extends WidgetType {
     const normalized = this.content.replace(/^\r?\n|\r?\n$/g, "");
     const paragraphs = normalized.split(/\r?\n\s*\r?\n/);
     for (const para of paragraphs) {
-      const container = doc.createElement(this.isBlock ? "p" : "span");
+      const container = el.createEl(this.isBlock ? "p" : "span");
       const lines = para.split(/\r?\n/);
       lines.forEach((line, index) => {
-        if (index > 0) container.appendChild(doc.createElement("br"));
-        container.appendChild(doc.createTextNode(line));
+        if (index > 0) container.createEl("br");
+        container.appendText(line);
       });
-      el.appendChild(container);
     }
 
     el.addEventListener("click", (event) => {

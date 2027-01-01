@@ -1,4 +1,5 @@
 import type { App } from "obsidian";
+import { html as parse5Html, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import {
   renderGloss,
   type GlossKind,
@@ -51,6 +52,55 @@ export function createObsidianGlossOptions(manager: FontManager): GlossRenderOpt
   };
 }
 
+type ParsedNode = DefaultTreeAdapterTypes.Node;
+
+const GLOSS_TAGS = ["div", "span"] as const;
+type GlossTag = (typeof GLOSS_TAGS)[number];
+const glossTagSet = new Set<string>(GLOSS_TAGS);
+
+function isGlossTag(tag: string): tag is GlossTag {
+  return glossTagSet.has(tag);
+}
+
+function isAllowedGlossAttr(name: string): boolean {
+  return (
+    name === "class" ||
+    name === "style" ||
+    name === "dir" ||
+    name === "spellcheck" ||
+    name === "title" ||
+    name.startsWith("data-") ||
+    name.startsWith("aria-")
+  );
+}
+
+function appendParsedGlossNode(
+  node: ParsedNode,
+  parent: DocumentFragment | HTMLElement
+): void {
+  if ("value" in node && node.nodeName === "#text") {
+    parent.appendText(node.value);
+    return;
+  }
+  if (
+    !("tagName" in node) ||
+    node.namespaceURI !== parse5Html.NS.HTML ||
+    !isGlossTag(node.tagName)
+  ) {
+    return;
+  }
+  const attrs: Record<string, string> = {};
+  for (const attr of node.attrs) {
+    if (isAllowedGlossAttr(attr.name)) {
+      attrs[attr.name] = attr.value;
+    }
+  }
+  const el = parent.createEl(node.tagName, { attr: attrs });
+  for (const child of node.childNodes) {
+    appendParsedGlossNode(child, el);
+  }
+}
+
 export function renderGlossIntoElement(
   target: HTMLElement,
   source: string,
@@ -61,9 +111,15 @@ export function renderGlossIntoElement(
   const doc = target.ownerDocument;
   manager.attachDocument?.(doc);
   const { html, errors } = renderGloss(source, kind, createObsidianGlossOptions(manager));
-  const template = doc.createElement("template");
-  template.innerHTML = html;
-  target.replaceChildren(template.content);
+  const parsed = parseFragment(html);
+  const fragment = createFragment();
+  for (const child of parsed.childNodes) {
+    appendParsedGlossNode(child, fragment);
+  }
+  if (fragment.ownerDocument !== doc) {
+    doc.adoptNode(fragment);
+  }
+  target.replaceChildren(fragment);
   if (options?.emptyText) {
     const emptyEl = target.querySelector<HTMLElement>(".ling-gloss-empty");
     if (emptyEl) emptyEl.textContent = options.emptyText;
@@ -89,8 +145,8 @@ export function createGlossPostProcessor(app: App, manager: FontManager) {
       const kind: GlossKind = code.classList.contains("language-ngloss") ? "ngloss" : "gloss";
       const source = (code.textContent ?? "").replace(/\r?\n$/, "");
       const doc = pre.ownerDocument;
-      const host = doc.createElement("div");
-      host.className = "langscape-gloss-rendered";
+      const host = createDiv({ cls: "langscape-gloss-rendered" });
+      if (host.ownerDocument !== doc) doc.adoptNode(host);
       renderGlossIntoElement(host, source, kind, manager);
       pre.replaceWith(host);
     }

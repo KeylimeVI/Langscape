@@ -584,7 +584,7 @@ export default class LangscapePlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "publish-with-langscape",
+      id: "publish-site",
       name: t("publish.command"),
       callback: () => new PublishModal(this.app, this.fontManager.list(), this.settings.treeAlignment, this.localPreview).open(),
     });

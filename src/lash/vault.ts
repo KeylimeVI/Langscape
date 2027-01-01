@@ -23,10 +23,18 @@ function parent(path: string): string {
   return path.slice(0, Math.max(0, path.lastIndexOf("/"))) || "/";
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function validatePath(path: string, configDir: string) {
   const invalid = path.split("/").some(part => !part || part.startsWith(".") || part.trim() !== part ||
     part.endsWith(".") || part.toLowerCase() === configDir?.toLowerCase() ||
-    /[<>:"\\|?*\x00-\x1f\x7f]/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part));
+    hasControlChar(part) || /[<>:"\\|?*]/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part));
   if (invalid || normalizePath(path) !== path) throw new Error(`Invalid vault path '${path}'.`);
 }
 
@@ -175,13 +183,9 @@ export async function previewLash(
             await vault.process(file, current => current === after && file.path === path ? before : changedSinceApply(path));
           } else {
             if (await vault.read(file) !== after || file.path !== path) changedSinceApply(path);
-            if (typeof app.fileManager?.trashFile === "function") {
-              const trashed = await app.fileManager.trashFile(file);
-              if (trashed === false) {
-                throw new Error(`Could not move ${path} to trash.`);
-              }
-            } else {
-              await vault.delete(file);
+            const trashed = await app.fileManager.trashFile(file);
+            if (trashed === false) {
+              throw new Error(`Could not move ${path} to trash.`);
             }
           }
           reverted++;
@@ -195,7 +199,7 @@ export async function previewLash(
             }
             const folder = vault.getAbstractFileByPath(folderPath);
             if (folder && "children" in folder && (folder as { children: unknown[] }).children.length === 0) {
-              await vault.delete(folder);
+              await app.fileManager.trashFile(folder);
             }
           } catch {
             // Leaving an empty folder behind is harmless if cleanup fails.

@@ -1,3 +1,4 @@
+import { Platform } from "obsidian";
 import { t } from "../i18n";
 import { preparePreviewRuntime, type PreviewRuntime } from "./preview-runtime";
 import type { SitePlan } from "./themes";
@@ -19,18 +20,29 @@ export class LocalPreview {
   }
 
   async launch(archive: Uint8Array, title: string, plan: SitePlan, onInstalling?: () => void): Promise<string> {
+    if (!Platform.isDesktop) {
+      throw new Error(t("publish.localPreviewUnsupported"));
+    }
     this.stop();
     const lifetime = new AbortController();
     this.active = lifetime;
     try {
       const { node, entry } = await this.prepare(lifetime.signal, onInstalling);
-      const { dirname } = await import("node:path");
-      const { spawn } = await import("node:child_process");
+      let pathMod: typeof import("node:path") | undefined;
+      let childProcessMod: typeof import("node:child_process") | undefined;
+      if (Platform.isDesktop) {
+        [pathMod, childProcessMod] = await Promise.all([
+          import("node:path"),
+          import("node:child_process"),
+        ]);
+      }
+      if (!pathMod || !childProcessMod) throw new Error(t("publish.localPreviewUnsupported"));
+      const { spawn } = childProcessMod;
       if (lifetime.signal.aborted) throw new Error(t("publish.localPreviewStopped"));
 
       return await new Promise<string>((resolve, reject) => {
         const child = spawn(node, [entry, title, plan, String(archive.byteLength)], {
-          cwd: dirname(entry),
+          cwd: pathMod.dirname(entry),
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
           // No publisher credentials, NODE_OPTIONS, NODE_PATH or Electron flags.
@@ -46,13 +58,14 @@ export class LocalPreview {
         });
         let output = "";
         let ready = false;
-        const timeout = setTimeout(() => {
+        const timers = typeof window !== "undefined" ? window : globalThis;
+        const timeout = timers.setTimeout(() => {
           reject(new Error(t("publish.localPreviewTimeout")));
           lifetime.abort();
         }, 240_000);
         // EOF tells the companion to abort its build or stop serving and clean up.
         const stop = () => {
-          clearTimeout(timeout);
+          timers.clearTimeout(timeout);
           child.stdin.destroy();
           reject(new Error(t("publish.localPreviewStopped")));
         };
@@ -61,7 +74,7 @@ export class LocalPreview {
         child.on("error", () => reject(new Error(t("publish.localPreviewRuntime"))));
         child.once("close", (code) => {
           lifetime.signal.removeEventListener("abort", stop);
-          clearTimeout(timeout);
+          timers.clearTimeout(timeout);
           if (this.active === lifetime) this.active = undefined;
           if (!ready) reject(new Error(t(code === 2 ? "publish.localPreviewInvalid"
             : code === 3 ? "publish.localPreviewTooLarge"
@@ -79,7 +92,7 @@ export class LocalPreview {
             return;
           }
           ready = true;
-          clearTimeout(timeout);
+          timers.clearTimeout(timeout);
           resolve(url);
         });
         child.stdin.write(archive);

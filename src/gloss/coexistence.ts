@@ -15,7 +15,8 @@ interface ObsidianPluginManager {
  * keeping compatible insertion and publishing active.
  */
 export function isLingGlossActive(app: App | undefined): boolean {
-  const manager = (app as (App & { plugins?: ObsidianPluginManager }) | undefined)?.plugins;
+  const raw: unknown = app ? Reflect.get(app, "plugins") : undefined;
+  const manager = raw && typeof raw === "object" ? (raw as ObsidianPluginManager) : undefined;
   if (!manager) return false;
   if (manager.enabledPlugins) {
     if (manager.enabledPlugins instanceof Set) {

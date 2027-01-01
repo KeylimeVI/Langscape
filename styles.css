@@ -1169,14 +1169,14 @@ span.langscape-font[data-langscape-dir^="vertical-"]:not(.langscape-font-block):
   margin: 0;
 }
 
-.setting-items:has(> .langscape-settings-header) {
+.setting-items.langscape-settings-header-items {
   border: none;
   background: transparent;
   box-shadow: none;
   padding: 0;
 }
 
-.setting-group:has(.langscape-settings-header) {
+.setting-group.langscape-settings-header-group {
   margin: 0 0 14px;
 }
 
@@ -3476,7 +3476,7 @@ body.langscape-v-selecting,
 body.langscape-v-selecting * {
   user-select: none;
   -webkit-user-select: none;
-  cursor: crosshair !important;
+  cursor: crosshair;
 }
 
 .langscape-v-marquee {
@@ -3492,7 +3492,7 @@ body.langscape-v-dragging,
 body.langscape-v-dragging * {
   user-select: none;
   -webkit-user-select: none;
-  cursor: grabbing !important;
+  cursor: grabbing;
 }
 
 .langscape-f-chip.is-draggable,
@@ -4277,7 +4277,7 @@ body.langscape-v-dragging * {
    Quick audio recorder & audio file picker
    ========================================================================== */
 
-.modal:has(.langscape-audio-recorder-modal) {
+.modal.langscape-audio-recorder-modal-shell {
   width: min(340px, 92vw);
 }
 
@@ -4409,7 +4409,7 @@ body.langscape-v-dragging * {
   text-align: center;
 }
 
-.modal:has(.langscape-audio-picker-modal) {
+.modal.langscape-audio-picker-modal-shell {
   width: min(460px, 92vw);
 }
 
@@ -4555,8 +4555,12 @@ body.langscape-v-dragging * {
   overflow-wrap: anywhere;
 }
 
-.langscape-publish [hidden] {
-  display: none !important;
+.langscape-publish [hidden],
+.langscape-publish .langscape-publish-card[hidden],
+.langscape-publish .langscape-publish-panel[hidden],
+.langscape-publish .langscape-publish-actions[hidden],
+.langscape-publish .langscape-publish-status[hidden] {
+  display: none;
 }
 
 .langscape-publish .setting-item-description {
@@ -6176,8 +6180,8 @@ button.langscape-ps-phoneme-pill.is-clickable:hover {
   font-style: italic;
 }
 
-.ling-gloss-level-a.ling-style-cjk {
-  font-style: normal !important;
+.ling-gloss-element .ling-gloss-level-a.ling-style-cjk {
+  font-style: normal;
 }
 
 .ling-gloss-postamble {
@@ -6218,22 +6222,22 @@ button.langscape-ps-phoneme-pill.is-clickable:hover {
   text-align: center;
 }
 
-.ling-gloss-source.ling-style-right {
-  flex-grow: 1 !important;
-  text-align: right !important;
+.ling-gloss-postamble .ling-gloss-source.ling-style-right {
+  flex-grow: 1;
+  text-align: right;
 }
 
-.ling-gloss-source.ling-style-line {
-  flex-grow: 1 !important;
-  flex-basis: 100% !important;
+.ling-gloss-postamble .ling-gloss-source.ling-style-line {
+  flex-grow: 1;
+  flex-basis: 100%;
 }
 
-.ling-gloss-source.ling-style-alt::before {
-  content: "[" !important;
+.ling-gloss-postamble .ling-gloss-source.ling-style-alt::before {
+  content: "[";
 }
 
-.ling-gloss-source.ling-style-alt::after {
-  content: "]" !important;
+.ling-gloss-postamble .ling-gloss-source.ling-style-alt::after {
+  content: "]";
 }
 
 .ling-gloss-error {

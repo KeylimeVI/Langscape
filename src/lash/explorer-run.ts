@@ -237,13 +237,19 @@ export function registerLashExplorerRunner(
       return;
     }
 
-    const btn = titleEl.ownerDocument.createElement("button");
-    btn.type = "button";
-    btn.className = "langscape-lash-explorer-run clickable-icon";
-    btn.dataset.path = path;
     const tooltip = t("lash.explorer.runTooltip");
-    btn.setAttribute("aria-label", tooltip);
-    btn.setAttribute("title", tooltip);
+    const btn = createEl("button", {
+      cls: "langscape-lash-explorer-run clickable-icon",
+      attr: {
+        type: "button",
+        "aria-label": tooltip,
+        title: tooltip,
+      },
+    });
+    if (btn.ownerDocument !== titleEl.ownerDocument) {
+      titleEl.ownerDocument.adoptNode(btn);
+    }
+    btn.dataset.path = path;
     setIcon(btn, "play");
 
     const stopPropagation = (event: Event): void => {
@@ -277,7 +283,7 @@ export function registerLashExplorerRunner(
   };
 
   const scanNode = (node: Node): void => {
-    if (!(node instanceof HTMLElement)) return;
+    if (!node.instanceOf(HTMLElement)) return;
     if (node.classList.contains("langscape-lash-explorer-run")) return;
     if (node.classList.contains("nav-file-tag") && node.parentElement?.matches(".nav-file-title[data-path]")) {
       decorateTitle(node.parentElement);
@@ -296,7 +302,7 @@ export function registerLashExplorerRunner(
     if (observers.has(container) || typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        if (mutation.type === "attributes" && mutation.target instanceof HTMLElement) {
+        if (mutation.type === "attributes" && mutation.target.instanceOf(HTMLElement)) {
           if (mutation.target.matches(".nav-file-title[data-path]")) {
             decorateTitle(mutation.target);
           }
@@ -322,7 +328,7 @@ export function registerLashExplorerRunner(
     const activeContainers = new Set<HTMLElement>();
     for (const leaf of leaves) {
       const container = leaf.view?.containerEl;
-      if (container instanceof HTMLElement) {
+      if (container?.instanceOf(HTMLElement)) {
         activeContainers.add(container);
         attachExplorer(container);
       }

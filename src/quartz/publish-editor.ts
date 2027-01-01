@@ -46,27 +46,10 @@ export interface PublishPanelController {
 }
 
 function openExternalUrl(doc: Document, url: string) {
-  const browser = () => {
-    try {
-      const view = doc.defaultView;
-      if (view) {
-        view.open(url, "_blank", "noopener,noreferrer");
-        return;
-      }
-    } catch { /* ignore */ }
-  };
   try {
-    const shell = typeof require === "function"
-      ? (require("electron") as { shell?: { openExternal?: (target: string) => Promise<void> } }).shell
-      : undefined;
-    if (shell?.openExternal) {
-      void shell.openExternal(url).catch(browser);
-      return;
-    }
-  } catch {
-    // Electron is unavailable (e.g. mobile or unit tests).
-  }
-  browser();
+    const view = doc.defaultView ?? (typeof window !== "undefined" ? window : null);
+    view?.open(url, "_blank", "noopener,noreferrer");
+  } catch { /* ignore */ }
 }
 
 function folderPaths(files: { path: string }[]): string[] {
@@ -423,7 +406,7 @@ export function renderPublishPanel(
       render();
 
       try {
-        const active = publisher!;
+        const active = publisher;
         const site = await active.refreshSite();
         const { zip, manifest, title } = await packageVault(site);
         await active.syncManifest(manifest).catch(() => {

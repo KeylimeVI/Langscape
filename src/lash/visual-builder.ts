@@ -176,7 +176,7 @@ export class LashVisualBuilder {
   private lastPointerX = 120;
   private lastPointerY = 120;
   private suppressNextClick = false;
-  private suppressNextClickTimer: ReturnType<typeof setTimeout> | null = null;
+  private suppressNextClickTimer: number | null = null;
   private dragState: {
     startX: number;
     startY: number;
@@ -190,7 +190,7 @@ export class LashVisualBuilder {
   private redoStack: string[] = [];
   private lastSnapshot = "";
   private inlineGroupActive = false;
-  private inlineGroupTimer: ReturnType<typeof setTimeout> | null = null;
+  private inlineGroupTimer: number | null = null;
 
   constructor(private readonly options: LashVisualBuilderOptions) {
     this.root = options.parent.createDiv({ cls: "langscape-lash-visual-scroll" });
@@ -531,7 +531,7 @@ export class LashVisualBuilder {
   private clearSuppressNextClick(): void {
     this.suppressNextClick = false;
     if (this.suppressNextClickTimer !== null) {
-      clearTimeout(this.suppressNextClickTimer);
+      window.clearTimeout(this.suppressNextClickTimer);
       this.suppressNextClickTimer = null;
     }
   }
@@ -546,7 +546,7 @@ export class LashVisualBuilder {
 
   private endInlineGroup(): void {
     if (this.inlineGroupTimer !== null) {
-      clearTimeout(this.inlineGroupTimer);
+      window.clearTimeout(this.inlineGroupTimer);
       this.inlineGroupTimer = null;
     }
     this.inlineGroupActive = false;
@@ -597,8 +597,8 @@ export class LashVisualBuilder {
         this.inlineGroupActive = true;
       }
       this.lastSnapshot = next;
-      if (this.inlineGroupTimer !== null) clearTimeout(this.inlineGroupTimer);
-      this.inlineGroupTimer = setTimeout(() => {
+      if (this.inlineGroupTimer !== null) window.clearTimeout(this.inlineGroupTimer);
+      this.inlineGroupTimer = window.setTimeout(() => {
         this.inlineGroupTimer = null;
         this.inlineGroupActive = false;
       }, 800);
@@ -685,7 +685,7 @@ export class LashVisualBuilder {
     this.syncPasteStepButton();
     buttonEl.classList.add("is-copied");
     setIcon(buttonEl, "check");
-    setTimeout(() => {
+    window.setTimeout(() => {
       if (!buttonEl.isConnected) return;
       buttonEl.classList.remove("is-copied");
       setIcon(buttonEl, "copy");
@@ -918,7 +918,7 @@ export class LashVisualBuilder {
     if (!wasActive) return;
     this.clearSuppressNextClick();
     this.suppressNextClick = true;
-    this.suppressNextClickTimer = setTimeout(() => {
+    this.suppressNextClickTimer = window.setTimeout(() => {
       this.suppressNextClick = false;
       this.suppressNextClickTimer = null;
     }, 0);
@@ -1047,7 +1047,7 @@ export class LashVisualBuilder {
     this.clearDragOnly();
     this.clearSuppressNextClick();
     this.suppressNextClick = true;
-    this.suppressNextClickTimer = setTimeout(() => {
+    this.suppressNextClickTimer = window.setTimeout(() => {
       this.suppressNextClick = false;
       this.suppressNextClickTimer = null;
     }, 0);
